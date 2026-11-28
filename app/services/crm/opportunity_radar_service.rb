@@ -368,10 +368,13 @@ class Crm::OpportunityRadarService
   def build_transcript(conversation, stage_name = nil)
     # reorder: o default_scope do Message (created_at ASC) vence um .order
     # comum, então pegava as N mensagens mais ANTIGAS e a IA nunca via as novas
+    # LIFE 28/11: foto, PDF e áudio sem legenda entram também. A conta de luz
+    # chega quase sempre como foto; antes a IA nunca via o "envio da conta".
     messages = conversation.messages
                            .where(message_type: [:incoming, :outgoing])
                            .where(private: false)
-                           .where.not(content: [nil, ''])
+                           .where("messages.content <> '' OR EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = messages.id)")
+                           .includes(:attachments)
                            .reorder(created_at: :desc)
                            .limit(MAX_MESSAGES)
                            .reverse
@@ -381,11 +384,19 @@ class Crm::OpportunityRadarService
     waiting_min = ((Time.current - conversation.waiting_since) / 60).round
     lines = messages.map do |m|
       author = m.incoming? ? Segmento.termo(:cliente).upcase : Segmento.termo(:empresa).upcase
-      "[#{m.created_at.strftime('%d/%m %H:%M')}] #{author}: #{m.content.to_s.strip.truncate(500)}"
+      "[#{m.created_at.strftime('%d/%m %H:%M')}] #{author}: #{message_text(m)}"
     end
 
     stage_line = stage_name.present? ? "Etapa da jornada (coluna do CRM): #{stage_name}.\n" : ''
     "#{Segmento.termo_cap(:cliente)} #{conversation.contact&.name || 'sem nome'} aguarda resposta há #{waiting_min} minutos.\n" \
       "#{stage_line}Conversa:\n\n#{lines.join("\n")}"
+  end
+
+  # texto da mensagem + uma linha por anexo (o que a foto mostra, o texto do
+  # PDF ou da conta, a transcrição do áudio), como o Atendente já lê
+  def message_text(message)
+    parts = [message.content.to_s.strip.presence&.truncate(500)]
+    parts += message.attachments.map { |a| Crm::MediaReadingService.transcript_label(a).truncate(600) }
+    parts.compact.join(' ')
   end
 end
