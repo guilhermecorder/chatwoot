@@ -29,10 +29,11 @@ RSpec.describe Crm::AgendaSlots do
   it 'abre um dia em que a médica não atende — só naquela data', :aggregate_failures do
     slots = described_class.free_slots_on(account, thursday, unit: 'tatuape')
     expect(slots.map { |s| s[:doctor] }.uniq).to eq(['Dra. Roberta Negri'])
-    expect(slots.map { |s| s[:time] }).to include('09:00', '13:20')
+    # 🗂️ 28/11: a avaliação vai na grade própria, de 15 em 15
+    expect(slots.map { |s| s[:time] }).to include('09:00', '13:15')
     expect(slots.map { |s| s[:time] }).not_to include('13:30')
-    expect(described_class.slot_available?(account, date: thursday, time: '09:10', unit: 'tatuape')).to be(true)
-    expect(described_class.doctor_at(account, thursday, '09:10', 'tatuape')).to eq('Dra. Roberta Negri')
+    expect(described_class.slot_available?(account, date: thursday, time: '09:15', unit: 'tatuape')).to be(true)
+    expect(described_class.doctor_at(account, thursday, '09:15', 'tatuape')).to eq('Dra. Roberta Negri')
     # a quinta seguinte continua sem a Dra. (a rotina da semana não mudou)
     expect(described_class.free_slots_on(account, thursday + 7, unit: 'tatuape')).to be_empty
     # a faixa normal do Dr. Gustavo na quinta segue valendo
@@ -42,14 +43,14 @@ RSpec.describe Crm::AgendaSlots do
 
   it 'soma um turno a um dia em que ela já atende (manhã da rotina + tarde pontual)', :aggregate_failures do
     times = described_class.free_slots_on(account, friday, unit: 'tatuape').map { |s| s[:time] }
-    expect(times).to include('10:30', '12:55', '13:00', '17:20')
+    expect(times).to include('10:30', '12:45', '13:00', '17:15')
     expect(times).not_to include('17:30')
     expect(described_class.doctor_at(account, friday, '15:00', 'tatuape')).to eq('Dra. Roberta Negri')
     expect(described_class.free_slots_on(account, friday + 7, unit: 'tatuape').map { |s| s[:time] }).not_to include('13:00')
   end
 
   it 'um sábado aberto de propósito vale; o sábado seguinte não', :aggregate_failures do
-    expect(described_class.free_slots_on(account, saturday).map { |s| s[:time] }).to eq(%w[08:00 08:30 09:00 09:30])
+    expect(described_class.free_slots_on(account, saturday).map { |s| s[:time] }).to eq(%w[08:00 08:15 08:30 08:45 09:00 09:15 09:30 09:45])
     expect(described_class.free_slots_on(account, saturday + 7)).to be_empty
   end
 

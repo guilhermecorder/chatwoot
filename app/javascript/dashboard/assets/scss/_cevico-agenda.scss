@@ -524,6 +524,24 @@
   outline: 2px dotted rgba(255, 255, 255, 0.65);
   outline-offset: -3px;
 }
+/* 🗂️ agendas independentes (28/11): cabeçalho de cada grade do médico —
+   avaliação (azul do tipo) e retorno + pós-op (dourado do retorno) */
+.cv-page .cv-ag-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 8px;
+  padding: 5px 8px 5px 10px;
+  border-radius: 10px;
+  border-left: 4px solid var(--lane, #1d4ed8);
+  background: color-mix(in srgb, var(--lane, #1d4ed8) 9%, transparent);
+  color: var(--lane-ink, #1d4ed8);
+}
+.cv-page .cv-ag-lane-head:first-of-type { margin-top: 4px; }
+.cv-page .cv-ag-lane-ev { --lane: #1d4ed8; --lane-ink: #1d4ed8; }
+.cv-page .cv-ag-lane-fu { --lane: #e8be16; --lane-ink: #8a6d00; }
+.dark .cv-page .cv-ag-lane-ev { --lane-ink: #93b4ff; }
+.dark .cv-page .cv-ag-lane-fu { --lane-ink: #f2d45c; }
 /* item 319: paciente marcado FORA da faixa do médico — mesmo balão, contorno tracejado */
 .cv-page .cv-ag-slot-out { outline: 2px dashed rgb(var(--w-rgb) / 0.55); outline-offset: 1px; opacity: 0.92; }
 .cv-page .cv-ag-slot-locked {

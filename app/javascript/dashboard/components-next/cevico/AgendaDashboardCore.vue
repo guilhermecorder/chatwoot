@@ -9,7 +9,7 @@ import DashKpi from 'dashboard/components-next/cevico/DashKpi.vue';
 import { useCevicoGoals } from 'dashboard/composables/useCevicoGoals';
 import CrmAPI from 'dashboard/api/crm';
 import {
-  DOCTORS, MODALITIES, resolveWindows, resolveBlocked, resolveBlockedDays,
+  DOCTORS, MODALITIES, resolveWindows, resolveBlocked, resolveBlockedDays, resolveLaneSteps,
   resolveSurgeryWindows, blockKey, scanAgenda,
 } from 'dashboard/helper/cevicoAgenda';
 
@@ -87,6 +87,9 @@ const scan = (tasks, windows, opts) =>
     blockedSet: new Set(resolveBlocked(crmSettings.value).map(b => blockKey(b.date, b.time, b.unit))),
     blockedDays: new Set(resolveBlockedDays(crmSettings.value)),
     freeLimit: 0,
+    // 🗂️ agendas independentes (28/11): faixa do médico = grade de avaliação + de retorno/pós-op
+    laneSteps: resolveLaneSteps(crmSettings.value),
+    blockedList: resolveBlocked(crmSettings.value),
     ...opts,
   });
 const fillNext7 = computed(() =>

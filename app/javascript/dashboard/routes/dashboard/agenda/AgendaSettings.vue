@@ -663,12 +663,28 @@ const savePrices = async () => {
 // ⏱️ item 367: teto de avaliações por hora em cada unidade (padrão 4)
 // 🩺 Agendamento Eficiente 1.0 (27/11): + avaliações a cada 15 min (padrão 1)
 // e o que a tela faz quando a equipe passa do limite (bloquear × só avisar)
-const evalForm = ref({ hourly: 4, quarter: 1, screenMode: 'block' });
+// 🗂️ agendas independentes (28/11): + de quantos em quantos minutos é cada grade
+// do médico (avaliação 15, retorno/pós-op 10)
+const evalForm = ref({
+  hourly: 4,
+  quarter: 1,
+  screenMode: 'block',
+  evalStep: 15,
+  followStep: 10,
+});
 const evalSaved = computed(() => ({
   hourly: settings.value?.agenda_hourly_evaluations || 4,
   quarter: settings.value?.agenda_quarter_evaluations || 1,
   screenMode: settings.value?.agenda_evaluation_screen_mode || 'block',
+  evalStep: settings.value?.agenda_lane_steps?.avaliacao || 15,
+  followStep: settings.value?.agenda_lane_steps?.retorno || 10,
 }));
+// 🗂️ agendas independentes (28/11): o "a cada X min" da faixa só vale na faixa sem
+// encaixe (agenda única); nas outras mandam os minutos de cada agenda
+const blockText = w =>
+  isSoloWindow(w)
+    ? `a cada ${w.block} min · agenda única`
+    : `avaliação a cada ${evalSaved.value.evalStep} · retorno/pós-op a cada ${evalSaved.value.followStep} min`;
 watch(
   evalSaved,
   v => {
@@ -680,7 +696,9 @@ const evalDirty = computed(
   () =>
     Number(evalForm.value.hourly) !== evalSaved.value.hourly ||
     Number(evalForm.value.quarter) !== evalSaved.value.quarter ||
-    evalForm.value.screenMode !== evalSaved.value.screenMode
+    evalForm.value.screenMode !== evalSaved.value.screenMode ||
+    Number(evalForm.value.evalStep) !== evalSaved.value.evalStep ||
+    Number(evalForm.value.followStep) !== evalSaved.value.followStep
 );
 const saveHourly = async () => {
   const n = Math.round(Number(evalForm.value.hourly));
@@ -693,12 +711,20 @@ const saveHourly = async () => {
     useAlert('Avaliações a cada 15 minutos: use 1, 2 ou 3.');
     return;
   }
+  const evalStep = Math.round(Number(evalForm.value.evalStep));
+  const followStep = Math.round(Number(evalForm.value.followStep));
+  if (![evalStep, followStep].every(m => m >= 5 && m <= 60)) {
+    useAlert('Minutos de cada agenda: use um número de 5 a 60.');
+    return;
+  }
   busy.value = 'hourly';
   try {
     await CrmAPI.updateAgendaEvaluations({
       hourly: n,
       quarter: q,
       screenMode: evalForm.value.screenMode,
+      evalStep,
+      followStep,
     });
     await refresh();
     useAlert(
@@ -1192,14 +1218,16 @@ onMounted(() => {
               <span class="i-lucide-gauge text-sm text-n-slate-10 mt-0.5" />
               <div class="flex-1 min-w-0">
                 <p class="text-xs font-bold text-n-slate-12">
-                  Agendamento eficiente: ritmo das avaliações
+                  Agendas independentes e ritmo das avaliações
                 </p>
                 <p class="text-[11px] text-n-slate-10">
-                  A avaliação (consulta nova) é a mais demorada, então ela chega
-                  espaçada. Retorno, pós-operatório e exame NÃO entram nesta
-                  conta: podem ficar no mesmo horário. Os robôs seguem sempre; a
-                  régua de 85% (Agenda equilibrada, abaixo) continua valendo
-                  junto.
+                  Cada faixa do médico tem DUAS agendas independentes, que se
+                  sobrepõem na tela sem disputar horário: a de avaliação
+                  (consulta nova, a mais demorada) e a de retorno +
+                  pós-operatório. Exame e cirurgia têm agenda própria. A faixa
+                  marcada "sem encaixe" segue como agenda única (um paciente
+                  por horário, de qualquer tipo). Os robôs seguem sempre; a
+                  régua de 85% (abaixo) mede a agenda de avaliação.
                 </p>
               </div>
             </div>
@@ -1237,6 +1265,28 @@ onMounted(() => {
                   </option>
                   <option value="warn">Só avisar e deixar marcar</option>
                 </select>
+              </label>
+              <label class="flex flex-col gap-1 text-[11px] text-n-slate-11">
+                <span class="font-semibold">Agenda de avaliação: a cada (min)</span>
+                <input
+                  v-model.number="evalForm.evalStep"
+                  type="number"
+                  min="5"
+                  max="60"
+                  class="text-center"
+                  :disabled="!canEdit('agenda.configuracao')"
+                />
+              </label>
+              <label class="flex flex-col gap-1 text-[11px] text-n-slate-11">
+                <span class="font-semibold">Retorno e pós-op: a cada (min)</span>
+                <input
+                  v-model.number="evalForm.followStep"
+                  type="number"
+                  min="5"
+                  max="60"
+                  class="text-center"
+                  :disabled="!canEdit('agenda.configuracao')"
+                />
               </label>
             </div>
             <div v-if="canEdit('agenda.configuracao')" class="flex justify-end">
@@ -1417,7 +1467,7 @@ onMounted(() => {
                   <select
                     v-model.number="w.block"
                     class="cv-input !h-8 text-xs !w-auto"
-                    title="De quanto em quanto tempo entra um paciente"
+                    title="Vale só na faixa SEM ENCAIXE (agenda única). Nas outras, avaliação e retorno/pós-op seguem os minutos das agendas (Agendas independentes, acima)"
                   >
                     <option
                       v-for="b in [5, 10, 15, 20, 30]"
@@ -1453,7 +1503,7 @@ onMounted(() => {
                     w.doctor
                   }}</span>
                   <span class="cv-chip cv-slate">{{ unitLabel(w.unit) }}</span>
-                  <span class="text-xs text-n-slate-10 ml-auto">{{ w.start }}–{{ w.end }} · a cada {{ w.block }} min</span>
+                  <span class="text-xs text-n-slate-10 ml-auto">{{ w.start }}–{{ w.end }} · {{ blockText(w) }}</span>
                 </template>
               </div>
               <!-- 🗓️ item 415: vigência da faixa -->

@@ -45,31 +45,34 @@ RSpec.describe Crm::AgendaSlots do
     expect(free_times.grep(/\A08:/)).to eq(%w[08:45])
   end
 
-  context 'with faixa de 10 em 10 minutos' do
+  # 🗂️ agendas independentes (28/11): o bloco salvo na faixa deixou de valer para o
+  # médico — avaliação sempre na grade de 15 e retorno/pós-op na de 10
+  context 'with faixa salva de 10 em 10 minutos' do
     let(:block) { 10 }
 
-    it 'avaliação às 08:00 tira 08:10 (mesmo quarto de hora), mas 08:20 continua', :aggregate_failures do
+    it 'a avaliação segue de 15 em 15', :aggregate_failures do
+      expect(free_times.grep(/\A08:/)).to eq(%w[08:00 08:15 08:30 08:45])
       book('08:00')
-      expect(free_times.grep(/\A08:/)).to eq(%w[08:20 08:30 08:40 08:50])
+      expect(free_times.grep(/\A08:/)).to eq(%w[08:15 08:30 08:45])
       expect(described_class.slot_available?(account, date: day, time: '08:10', unit: 'paulista')).to be(false)
     end
 
-    it 'as 4 por hora continuam cabendo', :aggregate_failures do
-      %w[08:00 08:20 08:30].each { |time| book(time) }
-      expect(free_times.grep(/\A08:/)).to eq(%w[08:50])
+    it 'avaliação antiga fora da grade (08:10) ocupa o horário das 08:00 até 08:14', :aggregate_failures do
+      book('08:10')
+      expect(free_times.grep(/\A08:/)).to eq(%w[08:15 08:30 08:45])
     end
 
     it 'remarcar retorno não segue o ritmo das avaliações' do
       book('08:00')
-      expect(free_times(modality: 'retorno').grep(/\A08:/)).to include('08:10')
+      expect(free_times(modality: 'retorno').grep(/\A08:/)).to eq(%w[08:00 08:10 08:20 08:30 08:40 08:50])
     end
 
     context 'with até 2 avaliações a cada 15 minutos' do
       let(:extra) { { 'quarter_evaluations' => 2 } }
 
-      it 'volta a oferecer 08:10 (mas nunca o mesmo minuto)', :aggregate_failures do
+      it 'robô continua sem encaixar no mesmo horário (o 2º só pela equipe)' do
         book('08:00')
-        expect(free_times.grep(/\A08:/)).to eq(%w[08:10 08:20 08:30 08:40 08:50])
+        expect(free_times.grep(/\A08:/)).to eq(%w[08:15 08:30 08:45])
       end
     end
   end
@@ -84,7 +87,7 @@ RSpec.describe Crm::AgendaSlots do
 
   it 'a regra escrita para os robôs fala dos 15 minutos e deixa retorno/pós-op/exame de fora', :aggregate_failures do
     rule = described_class.hourly_rule(account)
-    expect(rule).to include('4 avaliações', 'uma a cada 15 minutos', 'retorno, pós-operatório e exame não entram')
+    expect(rule).to include('4 avaliações', 'uma a cada 15 minutos', 'agenda própria', 'não ocupam horário de avaliação')
   end
 
   describe '.evaluation_excess (nota do Secretário)' do

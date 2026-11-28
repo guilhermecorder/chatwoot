@@ -10112,3 +10112,19 @@ Nasceu do experimento da caixa **CONFIRMAÇÃO DE CONSULTA (+55 11 91873-9220)**
 **Sem migration.** Worktree `~/cevico-wt/agendamento-eficiente` (ramo `feat/agendamento-eficiente`, a partir de `efd0c04`). Reversão: imagem anterior; ou pôr "a cada 15 min" = 3 e "Só avisar" (fica praticamente como antes).
 
 **Arquivos:** `app/services/crm/agenda_slots.rb`, `appointment_applier.rb`, `settings_controller.rb`, `helper/cevicoAgenda.js` (`evaluationLoad`, `spacedEvaluationSlots`), `agenda/AgendaBoard.vue`, `agenda/AgendaSettings.vue`, `api/crm.js`; testes `spec/services/crm/agenda_slots_eficiente_spec.rb`, `helper/specs/cevicoAgendaEvaluations.spec.js` (+ ajustes em `agenda_slots_hourly_spec` e `agenda_slots_load_balance_spec`).
+
+## 429. 🗂️ AGENDAS INDEPENDENTES: avaliação × retorno/pós-op × exame × cirurgia, cada uma com a própria grade (28/11; "a agenda de avaliações é uma página em branco… 4 horários por hora, a cada 15 minutos… cirurgia e exame são totalmente independentes… pós-operatório e retorno, ao invés de disputar a mesma agenda das avaliações, têm a própria agenda… de 10 em 10 minutos… não deve haver choque de agenda… por visualização, consegue sobrepor e enxergar melhor")
+
+**O problema (print de 28/11):** no Bloco do médico, retorno e pós-op ocupavam a mesma grade de 10 min da avaliação. Robô e equipe enxergavam "horário ocupado" (ou hora cheia) por causa de retorno, e a ocupação misturava os dois.
+
+**Como ficou:**
+- Cada faixa do médico vira DUAS grades sobrepostas: **Avaliações** (consulta nova + consulta sem tipo + OftalmoFácil de avaliação + consulta externa) a cada **15 min**, e **Retorno e pós-operatório** a cada **10 min**. Uma não ocupa a outra, nem para os robôs nem na tela. Exame e cirurgia já tinham agenda própria (itens 219 e 330).
+- Minutos de cada grade: Agenda → Configurações → Faixas → "Agendas independentes e ritmo das avaliações" (`evaluation_block` 15, `followup_block` 10; 5–60). O "a cada X min" de cada faixa passa a valer só na faixa SEM ENCAIXE.
+- **Faixa sem encaixe (item 415, Dra. Roberta) segue AGENDA ÚNICA**: bloco da faixa, um paciente por horário de qualquer tipo (ela existe para o retorno ocupar o horário de quem atrasa). Chip "agenda única · sem encaixe" no bloco.
+- Faixa reservada (`only`): "só pós-op" = só a grade de retorno; "só avaliação" = só a de avaliação.
+- Robôs (`Crm::AgendaSlots`): `lane_of`, `lane_steps_from`, `lane_busy`, `lane_count`, `slot_locked?`; `slot_context` põe as faixas na grade do tipo (`lane_window`); avaliação antiga fora da grade (08:10) ocupa o horário das 08:00 (08:00–08:14). Robô nunca encaixa (1 por horário em cada grade). Teto por hora e 1 a cada 15 min seguem. Régua de 85% (item 422) passa a medir a grade de avaliação. Prompt: "retorno e pós-operatório têm agenda própria… não ocupam horário de avaliação".
+- Cadeado de horário: o feito numa grade guarda `lane` e fecha só ela; os antigos (sem `lane`) fecham as duas, pelo intervalo (cadeado das 08:10 fecha a avaliação das 08:00 e o retorno das 08:10).
+- Tela: Bloco do médico com um cabeçalho por agenda (azul = avaliação, dourado = retorno/pós-op; % de cada uma; chips de hora só na de avaliação); clicar na grade de retorno já abre "Retorno"; conflito/encaixe no formulário só entre a mesma agenda; ocupação do topo, do Início e do painel da Agenda contam as duas grades (horários livres sugeridos = só de avaliação).
+
+**Testes:** `agenda_slots_independentes_spec.rb` (novo) + specs antigos de vagas ajustados à grade nova; `helper/specs/cevicoAgendaLanes.spec.js` (novo); request de cadeados com `lane`.
+**Sem migration.** Worktree `~/cevico-wt/agendas-independentes` (ramo `feat/agendas-independentes`, a partir de `7d3fa30`). Reversão: imagem anterior (`:7d3fa30`).

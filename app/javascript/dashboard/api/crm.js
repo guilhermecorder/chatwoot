@@ -378,11 +378,14 @@ class CrmAPI extends ApiClient {
   }
 
   // 🩺 Agendamento Eficiente 1.0: avaliações por hora, a cada 15 min e o que a tela faz
-  updateAgendaEvaluations({ hourly, quarter, screenMode }) {
+  // 🗂️ agendas independentes (28/11): + minutos da grade de avaliação e da de retorno/pós-op
+  updateAgendaEvaluations({ hourly, quarter, screenMode, evalStep, followStep }) {
     return axios.post(`${this.url}/settings/update_agenda`, {
       hourly_evaluations: hourly,
       quarter_evaluations: quarter,
       evaluation_screen_mode: screenMode,
+      ...(evalStep ? { evaluation_block: evalStep } : {}),
+      ...(followStep ? { followup_block: followStep } : {}),
     });
   }
 

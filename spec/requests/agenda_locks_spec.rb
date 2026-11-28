@@ -27,6 +27,17 @@ RSpec.describe 'Agenda — fechar/reabrir horário e médico pela equipe', type:
     expect(cfg['windows']).to eq([{ 'dow' => 1 }])
   end
 
+  # 🗂️ agendas independentes (28/11): o cadeado da grade leva a agenda; agenda inventada some
+  it 'cadeado guarda a agenda (avaliação ou retorno) e ignora agenda desconhecida', :aggregate_failures do
+    post "#{base}/update_agenda_locks",
+         params: { blocked: [{ date: '2026-10-27', time: '08:15', unit: 'paulista', lane: 'avaliacao' },
+                             { date: '2026-10-27', time: '08:10', unit: 'paulista', lane: 'inventada' }] },
+         headers: agent.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(cfg['blocked']).to eq([{ 'date' => '2026-10-27', 'time' => '08:15', 'unit' => 'paulista', 'lane' => 'avaliacao' },
+                                  { 'date' => '2026-10-27', 'time' => '08:10', 'unit' => 'paulista' }])
+  end
+
   it 'reabrir = mandar a lista sem o item; mandar só um campo não apaga o outro', :aggregate_failures do
     CrmSetting.find_by(account: account).update!(agenda_config: cfg.merge('blocked' => [{ 'date' => '2026-10-27', 'time' => '14:00' }],
                                                                           'closed_doctors' => ['Dr. Henrique Gemelli']))

@@ -21,14 +21,15 @@ RSpec.describe Crm::AgendaSlots do
     expect(described_class.slot_available?(account, date: wednesday, time: '14:15', unit: 'paulista')).to be(true)
   end
 
+  # 🗂️ 28/11: retorno/pós-op na grade própria, de 10 em 10 minutos
   it 'a faixa das 13h continua existindo para o pós-operatório', :aggregate_failures do
-    expect(paulista.call('pos_op')).to eq(%w[13:00 13:15 13:30 13:45])
-    expect(described_class.slot_available?(account, date: wednesday, time: '13:15', unit: 'paulista', modality: 'pos_op')).to be(true)
+    expect(paulista.call('pos_op')).to eq(%w[13:00 13:10 13:20 13:30 13:40 13:50])
+    expect(described_class.slot_available?(account, date: wednesday, time: '13:10', unit: 'paulista', modality: 'pos_op')).to be(true)
   end
 
   it 'IA remarcando pós-operatório usa SÓ a faixa dedicada; sem faixa dedicada, qualquer faixa que aceite', :aggregate_failures do
-    expect(paulista.call('pos_op')).to eq(%w[13:00 13:15 13:30 13:45])
-    expect(described_class.slot_available?(account, date: wednesday, time: '14:15', unit: 'paulista', modality: 'pos_op')).to be(false)
+    expect(paulista.call('pos_op')).to eq(%w[13:00 13:10 13:20 13:30 13:40 13:50])
+    expect(described_class.slot_available?(account, date: wednesday, time: '14:10', unit: 'paulista', modality: 'pos_op')).to be(false)
     expect(described_class.free_slots_on(account, wednesday, unit: 'tatuape', modality: 'pos_op')).to eq([]) # não há faixa dedicada lá
     expect(paulista.call('retorno').first).to eq('14:00') # retorno não tem faixa dedicada → faixas gerais
 
@@ -42,7 +43,7 @@ RSpec.describe Crm::AgendaSlots do
     wins = [{ 'dow' => 3, 'unit' => 'paulista', 'doctor' => 'Dr. Henrique Gemelli', 'start' => '13:00', 'end' => '15:00', 'block' => 30,
               'only' => ['inventado'] }]
     CrmSetting.create!(account: account, agenda_config: { 'windows' => wins })
-    expect(paulista.call).to eq(%w[13:00 13:30 14:00 14:30])
+    expect(paulista.call).to eq(%w[13:00 13:15 13:30 13:45 14:00 14:15 14:30 14:45]) # avaliação: grade de 15 min
     expect(described_class.rules_text(account)).not_to include('faixa reservada')
   end
 

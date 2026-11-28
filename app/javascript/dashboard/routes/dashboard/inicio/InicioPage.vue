@@ -79,6 +79,7 @@ import {
   DOCTORS,
   resolveWindows,
   resolveBlocked,
+  resolveLaneSteps,
   resolveBlockedDays,
   resolveSurgeryWindows,
   blockKey,
@@ -4569,6 +4570,9 @@ const scan = opts =>
       )
     ),
     blockedDays: new Set(resolveBlockedDays(crmSettings.value)),
+    // 🗂️ agendas independentes (28/11): mesma conta da Agenda — avaliação e retorno/pós-op em grades próprias
+    laneSteps: resolveLaneSteps(crmSettings.value),
+    blockedList: resolveBlocked(crmSettings.value),
     ...opts,
   });
 

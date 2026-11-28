@@ -64,33 +64,35 @@ RSpec.describe Crm::AgendaSlots do
     it 'remarcar retorno não segue o espaçamento das avaliações' do
       book(wed, '09:00')
       book(wed, '09:00')
-      expect(free_times(wed, modality: 'retorno')).to include('08:45', '09:15')
+      expect(free_times(wed, modality: 'retorno')).to include('08:50', '09:00', '09:10') # grade própria, de 10 em 10
     end
   end
 
   describe 'carga do período' do
     it 'conta encaixe (2 no mesmo horário = 2) e pode passar de 100' do
-      %w[08:00 08:15 08:30 08:45 09:00 09:15 09:30 09:45].each { |t| book(wed, t) }
-      book(wed, '09:45', modality: 'retorno')
-      expect(described_class.day_loads(account, wed).first[:load]).to eq(113) # 9 pacientes ÷ 8 horários
+      %w[08:00 08:15 08:30 08:45 09:00 09:15 09:30 09:45 09:45].each { |t| book(wed, t) }
+      expect(described_class.day_loads(account, wed).first[:load]).to eq(113) # 9 avaliações ÷ 8 horários
     end
 
-    it 'exame e teleconsulta não contam; retorno e pós-op contam' do
+    # 🗂️ agendas independentes (28/11): a carga é da grade de avaliação
+    it 'exame, teleconsulta, retorno e pós-op não pesam na grade de avaliação', :aggregate_failures do
       book(wed, '08:00', modality: 'exames')
       book(wed, '08:15', modality: 'teleconsulta')
       book(wed, '08:30', modality: 'retorno')
       book(wed, '08:45', modality: 'pos_op')
-      expect(described_class.day_loads(account, wed).first[:load]).to eq(25)
+      expect(described_class.day_loads(account, wed).first[:load]).to eq(0)
+      book(wed, '09:00')
+      expect(described_class.day_loads(account, wed).first[:load]).to eq(13) # 1 ÷ 8
     end
 
     it 'no limite do encaixe (95) nenhum robô marca mais no período', :aggregate_failures do
       %w[08:00 08:15 08:30 08:45 09:00 09:15 09:30].each { |t| book(wed, t) } # 7 de 8 = 88
       expect(free_times(wed)).to eq(['09:45'])
-      book(wed, '08:00', modality: 'retorno') # 8 de 8 = 100
+      book(wed, '08:00') # encaixe pela equipe: 8 de 8 = 100
       expect(free_times(wed)).to eq([])
       expect(described_class.slot_available?(account, date: wed, time: '09:45', unit: 'tatuape')).to be(false)
-      # remarcar retorno/pós-op não segue o limite da consulta nova (nem o ritmo das avaliações)
-      expect(free_times(wed, modality: 'retorno')).to include('09:45')
+      # remarcar retorno/pós-op não segue o limite da consulta nova (agenda própria)
+      expect(free_times(wed, modality: 'retorno')).to include('08:00', '09:50')
     end
   end
 

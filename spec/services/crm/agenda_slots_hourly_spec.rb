@@ -27,16 +27,16 @@ RSpec.describe Crm::AgendaSlots do
   end
 
   it 'com 4 avaliações na hora, a hora some para a consulta nova', :aggregate_failures do
-    %w[08:00 08:10 08:20 08:30].each { |time| book(time) }
+    %w[08:00 08:15 08:30 08:45].each { |time| book(time) }
 
     expect(free_times.grep(/\A08:/)).to eq([])
-    expect(free_times).to include('09:00', '10:50')
-    expect(described_class.slot_available?(account, date: day, time: '08:40', unit: 'tatuape')).to be(false)
+    expect(free_times).to include('09:00', '10:45')
+    expect(described_class.slot_available?(account, date: day, time: '08:45', unit: 'tatuape')).to be(false)
   end
 
   it 'com 3 avaliações ainda cabe a quarta' do
-    %w[08:00 08:10 08:20].each { |time| book(time) }
-    expect(free_times.grep(/\A08:/)).to eq(%w[08:30 08:40 08:50])
+    %w[08:00 08:15 08:30].each { |time| book(time) }
+    expect(free_times.grep(/\A08:/)).to eq(%w[08:45])
   end
 
   it 'exame, retorno, pós-op e teleconsulta não contam; consulta do OftalmoFácil conta', :aggregate_failures do
@@ -46,14 +46,14 @@ RSpec.describe Crm::AgendaSlots do
     book('09:30', modality: 'teleconsulta')
     expect(free_times.grep(/\A09:/)).not_to be_empty
 
-    %w[10:00 10:10].each { |time| book(time) }
-    %w[10:20 10:30].each { |time| book(time, source: 'oftalmofacil') }
+    %w[10:00 10:15].each { |time| book(time) }
+    %w[10:30 10:45].each { |time| book(time, source: 'oftalmofacil') }
     expect(free_times.grep(/\A10:/)).to eq([])
   end
 
   it 'o teto vem da configuração (fora de 1–20 volta para 4)', :aggregate_failures do
     CrmSetting.find_by(account: account).update!(agenda_config: config.merge('hourly_evaluations' => 2))
-    %w[08:00 08:10].each { |time| book(time) }
+    %w[08:00 08:15].each { |time| book(time) }
     expect(free_times.grep(/\A08:/)).to eq([])
     expect(described_class.hourly_cap(account)).to eq(2)
 
@@ -64,15 +64,15 @@ RSpec.describe Crm::AgendaSlots do
   it 'a lista dos robôs espalha: uma vaga por hora, as horas mais vazias primeiro', :aggregate_failures do
     expect(free_times(per_window: 3)).to eq(%w[08:00 09:00 10:00])
 
-    %w[08:00 08:10 08:20].each { |time| book(time) }
+    %w[08:00 08:15 08:30].each { |time| book(time) }
     book('09:00')
     # 10h está vazia, 9h tem 1 e 8h tem 3: as duas vagas saem de 10h e 9h
-    # (09:10 está no mesmo quarto de hora da 09:00 — Agendamento Eficiente 1.0)
-    expect(free_times(per_window: 2)).to eq(%w[09:20 10:00])
+    expect(free_times(per_window: 2)).to eq(%w[09:15 10:00])
   end
 
-  it 'remarcar retorno não respeita o teto das avaliações' do
-    %w[08:00 08:10 08:20 08:30].each { |time| book(time) }
-    expect(free_times(modality: 'retorno').grep(/\A08:/)).to eq(%w[08:40 08:50])
+  # 🗂️ agendas independentes (28/11): retorno tem a grade própria, de 10 em 10
+  it 'remarcar retorno não respeita o teto das avaliações (agenda própria)' do
+    %w[08:00 08:15 08:30 08:45].each { |time| book(time) }
+    expect(free_times(modality: 'retorno').grep(/\A08:/)).to eq(%w[08:00 08:10 08:20 08:30 08:40 08:50])
   end
 end

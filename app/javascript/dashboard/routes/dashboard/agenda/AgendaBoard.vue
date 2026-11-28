@@ -88,6 +88,15 @@ import {
   effectiveAppointmentPrice,
   presetAppointmentPrice,
   priceLabel,
+  laneOfTask,
+  laneOfForm,
+  windowLanes,
+  laneWindow,
+  lockCovers,
+  resolveLaneSteps,
+  LANE_LABELS,
+  EVALUATION_LANE,
+  FOLLOWUP_LANE,
 } from 'dashboard/helper/cevicoAgenda';
 import AgendaSettings from './AgendaSettings.vue';
 import PatientSuggest from 'dashboard/components-next/cevico/PatientSuggest.vue';
@@ -504,8 +513,16 @@ const blockedList = computed(() => resolveBlocked(crmSettings.value));
 const blockedSet = computed(
   () => new Set(blockedList.value.map(b => blockKey(b.date, b.time, b.unit)))
 );
+// 🗂️ agendas independentes (28/11): na grade de avaliação ou de retorno/pós-op o
+// cadeado é DAQUELA agenda (cadeado antigo, sem agenda, fecha as duas)
+const locksAt = (day, win, slot) =>
+  blockedList.value.filter(b =>
+    lockCovers(b, { date: dateKey(day), unit: win.unit, slot, win })
+  );
 const isBlocked = (day, win, slot) =>
-  blockedSet.value.has(blockKey(dateKey(day), slot, win.unit));
+  win.lane
+    ? locksAt(day, win, slot).length > 0
+    : blockedSet.value.has(blockKey(dateKey(day), slot, win.unit));
 
 const isSavingBlock = ref(false);
 const toggleBlock = async (day, win, slot) => {
@@ -513,15 +530,18 @@ const toggleBlock = async (day, win, slot) => {
   isSavingBlock.value = true;
   try {
     const key = { date: dateKey(day), time: slot, unit: win.unit };
-    const exists = blockedList.value.some(
-      b => b.date === key.date && b.time === key.time && b.unit === key.unit
-    );
+    const covering = win.lane
+      ? locksAt(day, win, slot)
+      : blockedList.value.filter(
+          b => b.date === key.date && b.time === key.time && b.unit === key.unit
+        );
+    const exists = covering.length > 0;
     const next = exists
-      ? blockedList.value.filter(
-          b =>
-            !(b.date === key.date && b.time === key.time && b.unit === key.unit)
-        )
-      : [...blockedList.value, { ...key, doctor: win.doctor }];
+      ? blockedList.value.filter(b => !covering.includes(b))
+      : [
+          ...blockedList.value,
+          { ...key, doctor: win.doctor, ...(win.lane ? { lane: win.lane } : {}) },
+        ];
     await CrmAPI.updateAgendaBlocked(next);
     await store.dispatch('crm/fetchSettings');
     useAlert(exists ? 'Horário reaberto' : 'Horário fechado 🔒');
@@ -715,9 +735,11 @@ const countsLoad = t =>
   !NOT_LOAD.includes(t.modality) &&
   t.unit &&
   t.unit !== ONLINE_UNIT;
-const patientsAt = (dayKey, unit, start, block, skipId) =>
+// 🗂️ agendas independentes: com `lane`, só os pacientes daquela agenda
+const patientsAt = (dayKey, unit, start, block, skipId, lane = null) =>
   (liveTasksByDay.value[dayKey] || []).filter(t => {
     if (t.id === skipId || t.unit !== unit || !countsLoad(t)) return false;
+    if (lane && laneOfTask(t) !== lane) return false;
     const m = taskStartMin(t);
     return m >= start && m < start + block;
   }).length;
@@ -729,6 +751,20 @@ const evaluationsAt = (dayKey, unit, start, block, skipId) =>
   evaluationMinutes(dayKey, unit, skipId).filter(
     m => m >= start && m < start + block
   ).length;
+// 🗂️ AGENDAS INDEPENDENTES (28/11): a faixa do médico vira duas grades — avaliação
+// (a cada 15 min) e retorno + pós-op (a cada 10 min). Exame, sala cirúrgica e a
+// faixa SEM ENCAIXE (item 415, agenda única) seguem com a grade da própria faixa.
+const laneSteps = computed(() => resolveLaneSteps(crmSettings.value));
+const gridsOf = win => {
+  const lanes = windowLanes(win);
+  return lanes.length
+    ? lanes.map(lane => laneWindow(win, lane, laneSteps.value))
+    : [win];
+};
+const gridKey = w => `${w.doctor || w.unit}|${w.start}|${w.lane || ''}`;
+const laneTitle = lw =>
+  `${LANE_LABELS[lw.lane]} · a cada ${lw.block} min` +
+  (lw.lane === EVALUATION_LANE ? ` · até ${hourlyCap.value} por hora` : '');
 const crowdingWarning = ({ date, time, unit, doctor, skipId, evaluation }) => {
   const lb = loadBalance.value;
   if (!lb.enabled || !date || !time) return '';
@@ -742,10 +778,13 @@ const crowdingWarning = ({ date, time, unit, doctor, skipId, evaluation }) => {
     windowAt(windows.value, { ...spot, doctor }) ||
     windowAt(windows.value, spot);
   if (!win || !win.doctor) return '';
-  const block = Number(win.block) || 15;
-  const first = toMin(win.start);
+  // 🗂️ a carga é da grade da agenda do agendamento (avaliação ou retorno/pós-op)
+  const wantLane = evaluation ? EVALUATION_LANE : FOLLOWUP_LANE;
+  const grid = gridsOf(win).find(g => g.lane === wantLane) || win;
+  const block = Number(grid.block) || 15;
+  const first = toMin(grid.start);
   const at = first + Math.floor((toMin(time) - first) / block) * block;
-  const count = m => patientsAt(date, unit, m, block, skipId);
+  const count = m => patientsAt(date, unit, m, block, skipId, grid.lane);
   const evals = m => evaluationsAt(date, unit, m, block, skipId);
   const here = evals(at) + 1;
   const around = [at - block, at + block].map(evals);
@@ -761,13 +800,15 @@ const crowdingWarning = ({ date, time, unit, doctor, skipId, evaluation }) => {
         : `O horário das ${hmOfMin(at)} fica colado num horário que já tem 2 avaliações: elas chegam acumuladas.`
     );
   }
-  const slots = slotsFor(win).map(toMin);
+  const slots = slotsFor(grid).map(toMin);
   const load = Math.round(
     ((slots.reduce((sum, m) => sum + count(m), 0) + 1) * 100) / slots.length
   );
   if (load > lb.ceiling) {
     msgs.push(
-      `O período de ${win.doctor} nesse dia vai ficar com ${load}% (o teto combinado é ${lb.ceiling}%).`
+      grid.lane
+        ? `A agenda de ${LANE_LABELS[grid.lane].toLowerCase()} de ${win.doctor} nesse dia vai ficar com ${load}% (o teto combinado é ${lb.ceiling}%).`
+        : `O período de ${win.doctor} nesse dia vai ficar com ${load}% (o teto combinado é ${lb.ceiling}%).`
     );
   }
   if (!msgs.length) return '';
@@ -795,7 +836,8 @@ const evaluationsInHour = (dayKey, hh, unit, skipId) =>
 const hourLoad = (day, win, hh) =>
   evaluationsInHour(format(day, 'yyyy-MM-dd'), hh, win.unit);
 const hoursOfWin = win => [...new Set(slotsFor(win).map(s => s.slice(0, 2)))];
-const countsHourly = win => Boolean(win.doctor) && !win.exam;
+const countsHourly = win =>
+  Boolean(win.doctor) && !win.exam && (!win.lane || win.lane === EVALUATION_LANE);
 const hourFull = (day, win, slot) =>
   countsHourly(win) && hourLoad(day, win, slot.slice(0, 2)) >= hourlyCap.value;
 // 🩺 AGENDAMENTO EFICIENTE 1.0 (27/11, combinado com o Dr. Henrique): além do
@@ -838,6 +880,8 @@ const occupiesWindow = (t, win) => {
   const fromHub = t.source === 'oftalmofacil';
   const unitOk = t.unit ? t.unit === win.unit : !fromHub;
   if (!unitOk) return false;
+  // 🗂️ agendas independentes: na grade de uma agenda, só os agendamentos dela
+  if (win.lane) return laneOfTask(t) === win.lane;
   if (isSurgeryWin(win)) return isSurgeryTask(t);
   if (isSurgeryTask(t)) return false;
   return win.exam ? kindOf(t) === 'exames' : kindOf(t) !== 'exames';
@@ -847,7 +891,8 @@ const occupiesWindow = (t, win) => {
 const isSoftTask = t =>
   !isSurgeryTask(t) && ['retorno', 'pos_op'].includes(t.modality);
 const softTitle = (t, win) => {
-  if (!isSoftTask(t)) return '';
+  // 🗂️ agendas independentes: na grade própria o retorno/pós-op não recebe encaixe de avaliação
+  if (!isSoftTask(t) || win.lane) return '';
   return isSoloWindow(win)
     ? ' · retorno/pós-op (faixa sem encaixe)'
     : ' · retorno/pós-op (pode receber encaixe de avaliação)';
@@ -873,7 +918,7 @@ const taskAtSlot = (day, win, slot) => tasksAtSlotAll(day, win, slot)[0];
 // em nenhum bloco de nenhuma faixa (ex.: 10:30 numa faixa 08:30–10:00) aparece
 // no fim do bloco do médico dele — ou, sem médico igual, na faixa mais próxima.
 const outsideTasksByWin = day => {
-  const wins = windowsForDay(day);
+  const wins = windowsForDay(day).flatMap(gridsOf);
   const placed = new Set();
   wins.forEach(w =>
     slotsFor(w).forEach(slot =>
@@ -897,11 +942,12 @@ const outsideTasksByWin = day => {
     const home = (sameDoctor.length ? sameDoctor : homes).reduce((a, b) =>
       gap(b) < gap(a) ? b : a
     );
-    map.set(home, [...(map.get(home) || []), t]);
+    map.set(gridKey(home), [...(map.get(gridKey(home)) || []), t]);
   });
   return map;
 };
-const outsideTasks = (day, win) => outsideTasksByWin(day).get(win) || [];
+const outsideTasks = (day, win) =>
+  outsideTasksByWin(day).get(gridKey(win)) || [];
 
 // 🗂️ item 307 (01/10): CONFIGURAÇÕES DA AGENDA — abrir e fechar, faixas de
 // horário (com o "serve para"), regras para a IA e conferência do dia num
@@ -1409,6 +1455,9 @@ const occScan = (from, days) =>
     freeLimit: 0,
     // ⚖️ item 422: régua ligada = encaixe conta na ocupação (mesma conta dos robôs)
     countStacked: Boolean(loadBalance.value.enabled),
+    // 🗂️ agendas independentes: cada faixa do médico conta as duas grades
+    laneSteps: laneSteps.value,
+    blockedList: blockedList.value,
   });
 const showOccupancy = computed(() => {
   if (isTele.value || isPersonalView.value) return false;
@@ -1796,12 +1845,19 @@ const openCreateOnDay = (day, prefill = {}) => {
   showModal.value = true;
 };
 // clique num bloco livre da janela → pré-preenchido com unidade e médico
+// 🗂️ clicou na grade de retorno/pós-op → já nasce retorno (ou o tipo da faixa reservada)
+const slotModality = win => {
+  if (win.lane === FOLLOWUP_LANE)
+    return reservedFor(win).find(key => key !== 'avaliacao') || 'retorno';
+  if (win.lane === EVALUATION_LANE) return 'avaliacao';
+  return reservedFor(win)[0];
+};
 const openCreateSlot = (day, win, slot) =>
   openCreateOnDay(day, {
     time: slot,
     unit: win.unit,
     doctor: win.doctor,
-    modality: reservedFor(win)[0],
+    modality: slotModality(win),
   });
 // clique na coluna de horas (semana/dia)
 const onColumnCreate = ({ day, minutes, band }) => {
@@ -1884,6 +1940,21 @@ const openEdit = task => {
   showModal.value = true;
 };
 
+// a faixa do médico que cobre o horário do formulário (null fora de faixa)
+const formWindow = computed(() => {
+  if (!form.value.date || !form.value.time || !form.value.unit) return null;
+  const spot = {
+    dow: new Date(`${form.value.date}T12:00:00`).getDay(),
+    unit: form.value.unit,
+    minutes: toMin(form.value.time),
+    date: form.value.date,
+  };
+  return (
+    windowAt(windows.value, { ...spot, doctor: form.value.doctor }) ||
+    windowAt(windows.value, spot) ||
+    null
+  );
+});
 // item 255: CONFLITO de horário no formulário — quem já está no mesmo local
 // sobrepondo o horário escolhido (qualquer camada, inclusive Oftalmofácil)
 const formConflicts = computed(() => {
@@ -1892,12 +1963,29 @@ const formConflicts = computed(() => {
   if (fk === 'teleconsultas') return [];
   const unit = form.value.unit;
   const start = toMin(form.value.time);
-  const end = start + (DEFAULT_DURATION[fk] || 15);
+  // 🗂️ agendas independentes: só conflita quem é da MESMA agenda (avaliação ×
+  // retorno/pós-op × exame × cirurgia não disputam horário) — salvo na faixa
+  // sem encaixe (agenda única), onde avaliação e retorno/pós-op se encontram.
+  // Na faixa do médico cada um dura os minutos da grade (15 avaliação, 10 retorno):
+  // o retorno das 08:40 não "encosta" no pós-op das 08:30
+  const lane = laneOfForm(fk, form.value.modality);
+  const solo = isSoloWindow(formWindow.value);
+  const gridMin =
+    formWindow.value && !solo && laneSteps.value[lane]
+      ? Number(laneSteps.value[lane])
+      : null;
+  const end = start + (gridMin || DEFAULT_DURATION[fk] || 15);
+  const sameAgenda = t =>
+    laneOfTask(t) === lane ||
+    (solo &&
+      [EVALUATION_LANE, FOLLOWUP_LANE].includes(lane) &&
+      [EVALUATION_LANE, FOLLOWUP_LANE].includes(laneOfTask(t)));
   return (liveTasksByDay.value[form.value.date] || []).filter(t => {
     if (editingTask.value && t.id === editingTask.value.id) return false;
+    if (!sameAgenda(t)) return false;
     if (t.unit ? t.unit !== unit : t.source === 'oftalmofacil') return false;
     const tStart = taskStartMin(t);
-    return tStart < end && tStart + taskDuration(t) > start;
+    return tStart < end && tStart + (gridMin || taskDuration(t)) > start;
   });
 });
 const hubConflicts = computed(() =>
@@ -1997,12 +2085,14 @@ const evaluationProblem = computed(() => {
     windowAt(windows.value, spot);
   const todayKey = format(new Date(), 'yyyy-MM-dd');
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
-  // sugestões: horários da faixa ainda por vir e sem cadeado
-  const slots = win
-    ? slotsFor(win)
-        .filter(
-          hm => !blockedSet.value.has(blockKey(form.value.date, hm, win.unit))
-        )
+  // sugestões: horários da grade de avaliação ainda por vir e sem cadeado
+  const grid = win
+    ? gridsOf(win).find(g => g.lane === EVALUATION_LANE) || win
+    : null;
+  const formDay = new Date(`${form.value.date}T12:00:00`);
+  const slots = grid
+    ? slotsFor(grid)
+        .filter(hm => !isBlocked(formDay, grid, hm))
         .map(toMin)
         .filter(m => form.value.date !== todayKey || m > nowMin)
     : [];
@@ -4554,13 +4644,19 @@ class="text-xs"/></span>
                         '--cv-deep': winColor(win),
                       }"
                       >{{ winUnitLabel(win) }}</span>
-                    <span class="text-xs text-n-slate-10"><template v-if="win.turno">{{ win.turno }} · </template>{{ win.start }}–{{ win.end }} · {{ win.block }} min</span>
+                    <span class="text-xs text-n-slate-10"><template v-if="win.turno">{{ win.turno }} · </template>{{ win.start }}–{{ win.end }}<template v-if="gridsOf(win).length === 1 && !gridsOf(win)[0].lane"> · {{ win.block }} min</template></span>
+                    <span
+                      v-if="isSoloWindow(win)"
+                      class="cv-chip cv-slate"
+                      title="Faixa SEM ENCAIXE: agenda única, um paciente por horário de qualquer tipo (avaliação, retorno ou pós-op)"
+                      >agenda única · sem encaixe</span>
                     <span
                       v-if="reservedFor(win).length"
                       class="cv-chip cv-amber"
                       title="Faixa reservada: a IA não oferece consulta nova aqui e a equipe é avisada ao marcar outro tipo"
                       >só {{ reservedLabelOf(win) }}</span>
                     <span
+                      v-if="!gridsOf(win)[0].lane"
                       class="text-[10px] px-2 py-0.5 rounded-full font-bold text-white ml-auto"
                       :style="{
                         backgroundColor: occColor(
@@ -4574,177 +4670,209 @@ class="text-xs"/></span>
                     <button
                       v-if="canEdit('agenda.bloqueios')"
                       class="cv-btn cv-btn-ghost cv-btn-sm cv-btn-danger"
+                      :class="gridsOf(win)[0].lane ? 'ml-auto' : ''"
                       title="Fechar o dia inteiro (feriado, congresso, folga...)"
                       @click="toggleBlockDay(cursor)"
                     >
                       <span class="i-lucide-lock text-[10px]" /> fechar dia
                     </button>
                   </div>
-                  <!-- ⏱️ item 367: avaliações em cada hora × o teto (hora cheia em vermelho) -->
-                  <div
-                    v-if="countsHourly(win)"
-                    class="flex flex-wrap gap-1.5 mb-2"
-                  >
-                    <span
-                      v-for="hh in hoursOfWin(win)"
-                      :key="hh"
-                      class="cv-chip"
-                      :class="
-                        hourLoad(cursor, win, hh) >= hourlyCap
-                          ? 'cv-ag-full'
-                          : 'cv-slate'
-                      "
-                      :title="
-                        hourLoad(cursor, win, hh) >= hourlyCap
-                          ? 'Hora cheia: os robôs não marcam mais avaliações aqui; a equipe pode encaixar, confirmando'
-                          : 'Avaliações marcadas nesta hora'
-                      "
+                  <!-- 🗂️ agendas independentes (28/11): uma grade por agenda — avaliação
+                       (15 min) e retorno + pós-op (10 min); faixa sem encaixe = grade única -->
+                  <template v-for="lw in gridsOf(win)" :key="gridKey(lw)">
+                    <div
+                      v-if="lw.lane"
+                      class="cv-ag-lane-head"
+                      :class="lw.lane === 'retorno' ? 'cv-ag-lane-fu' : 'cv-ag-lane-ev'"
                     >
-                      {{ hh }}h · {{ hourLoad(cursor, win, hh) }}/{{ hourlyCap
-                      }}<template v-if="hourLoad(cursor, win, hh) >= hourlyCap">
-                        · cheia</template>
-                    </span>
-                  </div>
-                  <div
-                    class="grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-2"
-                  >
-                    <template v-for="slot in slotsFor(win)" :key="slot">
-                      <!-- item 319: um balão POR PACIENTE (antes o encaixe virava "+2" escondido) -->
-                      <template v-if="taskAtSlot(cursor, win, slot)">
+                      <span
+                        :class="
+                          lw.lane === 'retorno'
+                            ? 'i-lucide-refresh-ccw'
+                            : 'i-lucide-user-round-search'
+                        "
+                        class="text-xs shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span class="text-xs font-semibold text-n-slate-12">{{
+                        laneTitle(lw)
+                      }}</span>
+                      <span
+                        class="text-[10px] px-2 py-0.5 rounded-full font-bold text-white ml-auto"
+                        :style="{
+                          backgroundColor: occColor(winOccupancy(cursor, lw).pct),
+                        }"
+                        :title="`${winOccupancy(cursor, lw).filled} de ${winOccupancy(cursor, lw).total} horários ocupados nesta agenda`"
+                      >
+                        {{ winOccupancy(cursor, lw).pct }}%
+                      </span>
+                    </div>
+                    <!-- ⏱️ item 367: avaliações em cada hora × o teto (hora cheia em vermelho) -->
+                    <div
+                      v-if="countsHourly(lw)"
+                      class="flex flex-wrap gap-1.5 mb-2"
+                    >
+                      <span
+                        v-for="hh in hoursOfWin(lw)"
+                        :key="hh"
+                        class="cv-chip"
+                        :class="
+                          hourLoad(cursor, lw, hh) >= hourlyCap
+                            ? 'cv-ag-full'
+                            : 'cv-slate'
+                        "
+                        :title="
+                          hourLoad(cursor, lw, hh) >= hourlyCap
+                            ? 'Hora cheia: os robôs não marcam mais avaliações aqui; a equipe pode encaixar, confirmando'
+                            : 'Avaliações marcadas nesta hora'
+                        "
+                      >
+                        {{ hh }}h · {{ hourLoad(cursor, lw, hh) }}/{{ hourlyCap
+                        }}<template v-if="hourLoad(cursor, lw, hh) >= hourlyCap">
+                          · cheia</template>
+                      </span>
+                    </div>
+                    <div
+                      class="grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-2"
+                    >
+                      <template v-for="slot in slotsFor(lw)" :key="slot">
+                        <!-- item 319: um balão POR PACIENTE (antes o encaixe virava "+2" escondido) -->
+                        <template v-if="taskAtSlot(cursor, lw, slot)">
+                          <span
+                            v-for="(st, si) in tasksAtSlotAll(cursor, lw, slot)"
+                            :key="slot + '-' + st.id"
+                            v-cv-menu="() => taskMenu(st)"
+                            class="relative group min-w-0"
+                          >
+                            <button
+                              class="cv-ag-slot cv-ag-slot-taken truncate"
+                              :class="[
+                                isSoftTask(st) ? 'cv-ag-slot-soft' : '',
+                                isRescheduled(st) ? 'cv-ag-slot-resched' : '',
+                              ]"
+                              :title="`${slot} · ${displayName(st)}${softTitle(st, lw)}`"
+                              @click="openEdit(st)"
+                            >
+                              <span
+                                class="cv-ag-ev-type"
+                                :class="typeIconOf(st)"
+                                aria-hidden="true"
+                              />
+                              <span class="tabular-nums opacity-90">{{
+                                hmOf(st)
+                              }}</span>
+                              <span
+                                v-if="isRescheduled(st)"
+                                class="cv-ag-resched i-lucide-refresh-cw"
+                                :title="rescheduledTitle(st)"
+                              />
+                              <span
+                                v-if="isConfirmed(st)"
+                                class="cv-ag-conf i-lucide-badge-check"
+                                :title="confirmationTitle(st)"
+                              /><span
+                                v-else-if="isDeclined(st)"
+                                class="cv-ag-conf cv-ag-conf-no i-lucide-badge-x"
+                                title="Respondeu NÃO ao lembrete — ligar para remarcar ou cancelar"
+                              />
+                              <span class="truncate">{{ displayName(st) }}</span>
+                            </button>
+                            <button
+                              v-if="si === 0"
+                              class="cv-ag-corner"
+                              :title="
+                                isSoloWindow(lw)
+                                  ? 'Faixa SEM ENCAIXE (um paciente por horário) — encaixar só confirmando'
+                                  : 'Encaixe: agendar OUTRO paciente neste mesmo horário'
+                              "
+                              @click.stop="openCreateSlot(cursor, lw, slot)"
+                            >
+                              <span class="i-lucide-plus" />
+                            </button>
+                          </span>
+                        </template>
+                        <button
+                          v-else-if="isBlocked(cursor, lw, slot)"
+                          v-cv-menu="() => slotMenu(cursor, lw, slot)"
+                          class="cv-ag-slot cv-ag-slot-locked"
+                          :title="
+                            canEdit('agenda.bloqueios')
+                              ? 'Horário fechado — clique para reabrir'
+                              : 'Horário fechado'
+                          "
+                          @click="
+                            canEdit('agenda.bloqueios') &&
+                              toggleBlock(cursor, lw, slot)
+                          "
+                        >
+                          <span class="i-lucide-lock text-[10px]" /> {{ slot }}
+                        </button>
                         <span
-                          v-for="(st, si) in tasksAtSlotAll(cursor, win, slot)"
-                          :key="slot + '-' + st.id"
-                          v-cv-menu="() => taskMenu(st)"
-                          class="relative group min-w-0"
+                          v-else
+                          v-cv-menu="() => slotMenu(cursor, lw, slot)"
+                          class="relative group"
                         >
                           <button
-                            class="cv-ag-slot cv-ag-slot-taken truncate"
-                            :class="[
-                              isSoftTask(st) ? 'cv-ag-slot-soft' : '',
-                              isRescheduled(st) ? 'cv-ag-slot-resched' : '',
-                            ]"
-                            :title="`${slot} · ${displayName(st)}${softTitle(st, win)}`"
-                            @click="openEdit(st)"
+                            class="cv-ag-slot cv-ag-slot-free tabular-nums"
+                            :class="
+                              evalSlotFull(cursor, lw, slot) ? 'opacity-50' : ''
+                            "
+                            :title="
+                              hourFull(cursor, lw, slot)
+                                ? `Hora cheia (${hourlyCap} avaliações) — ainda cabe retorno, pós-op ou exame`
+                                : quarterFull(cursor, lw, slot)
+                                  ? 'Já tem avaliação nestes 15 minutos — ainda cabe retorno, pós-op ou exame'
+                                  : 'Bloco livre — clique para agendar'
+                            "
+                            @click="openCreateSlot(cursor, lw, slot)"
                           >
-                            <span
-                              class="cv-ag-ev-type"
-                              :class="typeIconOf(st)"
-                              aria-hidden="true"
-                            />
-                            <span class="tabular-nums opacity-90">{{
-                              slot
-                            }}</span>
-                            <span
-                              v-if="isRescheduled(st)"
-                              class="cv-ag-resched i-lucide-refresh-cw"
-                              :title="rescheduledTitle(st)"
-                            />
-                            <span
-                              v-if="isConfirmed(st)"
-                              class="cv-ag-conf i-lucide-badge-check"
-                              :title="confirmationTitle(st)"
-                            /><span
-                              v-else-if="isDeclined(st)"
-                              class="cv-ag-conf cv-ag-conf-no i-lucide-badge-x"
-                              title="Respondeu NÃO ao lembrete — ligar para remarcar ou cancelar"
-                            />
-                            <span class="truncate">{{ displayName(st) }}</span>
+                            {{ slot }}
                           </button>
                           <button
-                            v-if="si === 0"
+                            v-if="canEdit('agenda.bloqueios')"
                             class="cv-ag-corner"
-                            :title="
-                              isSoloWindow(win)
-                                ? 'Faixa SEM ENCAIXE (um paciente por horário) — encaixar só confirmando'
-                                : 'Encaixe: agendar OUTRO paciente neste mesmo horário'
-                            "
-                            @click.stop="openCreateSlot(cursor, win, slot)"
+                            title="Fechar este horário 🔒"
+                            @click.stop="toggleBlock(cursor, lw, slot)"
                           >
-                            <span class="i-lucide-plus" />
+                            <span class="i-lucide-lock" />
                           </button>
                         </span>
                       </template>
-                      <button
-                        v-else-if="isBlocked(cursor, win, slot)"
-                        v-cv-menu="() => slotMenu(cursor, win, slot)"
-                        class="cv-ag-slot cv-ag-slot-locked"
-                        :title="
-                          canEdit('agenda.bloqueios')
-                            ? 'Horário fechado — clique para reabrir'
-                            : 'Horário fechado'
-                        "
-                        @click="
-                          canEdit('agenda.bloqueios') &&
-                            toggleBlock(cursor, win, slot)
-                        "
-                      >
-                        <span class="i-lucide-lock text-[10px]" /> {{ slot }}
-                      </button>
+                      <!-- item 319: quem está marcado FORA da faixa (antes ou depois) também aparece -->
                       <span
-                        v-else
-                        v-cv-menu="() => slotMenu(cursor, win, slot)"
-                        class="relative group"
+                        v-for="ot in outsideTasks(cursor, lw)"
+                        :key="'out-' + ot.id"
+                        v-cv-menu="() => taskMenu(ot)"
+                        class="relative group min-w-0"
                       >
                         <button
-                          class="cv-ag-slot cv-ag-slot-free tabular-nums"
-                          :class="
-                            evalSlotFull(cursor, win, slot) ? 'opacity-50' : ''
-                          "
-                          :title="
-                            hourFull(cursor, win, slot)
-                              ? `Hora cheia (${hourlyCap} avaliações) — ainda cabe retorno, pós-op ou exame`
-                              : quarterFull(cursor, win, slot)
-                                ? 'Já tem avaliação nestes 15 minutos — ainda cabe retorno, pós-op ou exame'
-                                : 'Bloco livre — clique para agendar'
-                          "
-                          @click="openCreateSlot(cursor, win, slot)"
+                          class="cv-ag-slot cv-ag-slot-taken cv-ag-slot-out truncate"
+                          :class="isSoftTask(ot) ? 'cv-ag-slot-soft' : ''"
+                          :title="`${hmOf(ot)} · ${displayName(ot)} — fora da faixa ${lw.start}–${lw.end}${softTitle(ot, lw)}`"
+                          @click="openEdit(ot)"
                         >
-                          {{ slot }}
-                        </button>
-                        <button
-                          v-if="canEdit('agenda.bloqueios')"
-                          class="cv-ag-corner"
-                          title="Fechar este horário 🔒"
-                          @click.stop="toggleBlock(cursor, win, slot)"
-                        >
-                          <span class="i-lucide-lock" />
+                          <span
+                            class="cv-ag-ev-type"
+                            :class="typeIconOf(ot)"
+                            aria-hidden="true"
+                          />
+                          <span class="tabular-nums opacity-90">{{
+                            hmOf(ot)
+                          }}</span>
+                          <span
+                            v-if="isConfirmed(ot)"
+                            class="cv-ag-conf i-lucide-badge-check"
+                            :title="confirmationTitle(ot)"
+                          /><span
+                            v-else-if="isDeclined(ot)"
+                            class="cv-ag-conf cv-ag-conf-no i-lucide-badge-x"
+                            title="Respondeu NÃO ao lembrete — ligar para remarcar ou cancelar"
+                          />
+                          <span class="truncate">{{ displayName(ot) }}</span>
                         </button>
                       </span>
-                    </template>
-                    <!-- item 319: quem está marcado FORA da faixa (antes ou depois) também aparece -->
-                    <span
-                      v-for="ot in outsideTasks(cursor, win)"
-                      :key="'out-' + ot.id"
-                      v-cv-menu="() => taskMenu(ot)"
-                      class="relative group min-w-0"
-                    >
-                      <button
-                        class="cv-ag-slot cv-ag-slot-taken cv-ag-slot-out truncate"
-                        :class="isSoftTask(ot) ? 'cv-ag-slot-soft' : ''"
-                        :title="`${hmOf(ot)} · ${displayName(ot)} — fora da faixa ${win.start}–${win.end}${softTitle(ot, win)}`"
-                        @click="openEdit(ot)"
-                      >
-                        <span
-                          class="cv-ag-ev-type"
-                          :class="typeIconOf(ot)"
-                          aria-hidden="true"
-                        />
-                        <span class="tabular-nums opacity-90">{{
-                          hmOf(ot)
-                        }}</span>
-                        <span
-                          v-if="isConfirmed(ot)"
-                          class="cv-ag-conf i-lucide-badge-check"
-                          :title="confirmationTitle(ot)"
-                        /><span
-                          v-else-if="isDeclined(ot)"
-                          class="cv-ag-conf cv-ag-conf-no i-lucide-badge-x"
-                          title="Respondeu NÃO ao lembrete — ligar para remarcar ou cancelar"
-                        />
-                        <span class="truncate">{{ displayName(ot) }}</span>
-                      </button>
-                    </span>
-                  </div>
+                    </div>
+                  </template>
                 </div>
               </div>
 

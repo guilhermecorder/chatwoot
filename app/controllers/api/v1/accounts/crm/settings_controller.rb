@@ -1440,6 +1440,17 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
       n = params[:quarter_evaluations].to_i
       cfg['quarter_evaluations'] = Crm::AgendaSlots::QUARTER_RANGE.cover?(n) ? n : Crm::AgendaSlots::QUARTER_DEFAULT
     end
+    # 🗂️ agendas independentes (28/11): de quantos em quantos minutos é cada grade do médico
+    %w[evaluation_block followup_block].each do |key|
+      next unless params.key?(key)
+
+      n = params[key].to_i
+      if Crm::AgendaSlots::STEP_RANGE.cover?(n)
+        cfg[key] = n
+      else
+        cfg.delete(key)
+      end
+    end
     if params.key?(:evaluation_screen_mode)
       cfg['evaluation_screen_mode'] = Crm::AgendaSlots.screen_mode_from('evaluation_screen_mode' => params[:evaluation_screen_mode])
     end
@@ -1451,7 +1462,7 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
     # horários fechados com o cadeado (almoço, ausência do médico...)
     if params.key?(:blocked)
       cfg['blocked'] = Array(params[:blocked]).map do |b|
-        b.permit(:date, :time, :unit, :doctor).to_h
+        b.permit(:date, :time, :unit, :doctor, :lane).to_h
       end
     end
     # dias fechados (feriado, congresso, folga...): string = dia INTEIRO;
@@ -2680,6 +2691,7 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
       agenda_hourly_evaluations: Crm::AgendaSlots.cap_from(s.agenda_config), # item 367
       agenda_quarter_evaluations: Crm::AgendaSlots.quarter_cap_from(s.agenda_config), # Agendamento Eficiente 1.0
       agenda_evaluation_screen_mode: Crm::AgendaSlots.screen_mode_from(s.agenda_config),
+      agenda_lane_steps: Crm::AgendaSlots.lane_steps_from(s.agenda_config), # 🗂️ agendas independentes (28/11)
       agenda_load_balance: Crm::AgendaSlots.balance_from(s.agenda_config), # item 422
       attendance_stages: (s.agenda_config || {})['attendance_stages'] || {},
       attendance_owners: (s.agenda_config || {})['attendance_owners'] || {},
@@ -3471,14 +3483,24 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
   end
 
   # item 366: cadeado de UM horário ({date, time, unit, doctor}); lixo cai fora
+  # 🗂️ agendas independentes (28/11): cadeado da grade de avaliação ou da de
+  # retorno/pós-op leva a agenda junto; sem `lane` (os antigos) fecha as duas
+  def lock_lane(value)
+    value.to_s.presence_in(Crm::AgendaSlots::LANES)
+  end
+
   def sanitize_blocked_slots(list)
     Array(list).filter_map do |b|
-      h = b.respond_to?(:permit) ? b.permit(:date, :time, :unit, :doctor).to_h : b.to_h
+      h = b.respond_to?(:permit) ? b.permit(:date, :time, :unit, :doctor, :lane).to_h : b.to_h
       next if h['date'].to_s !~ /\A\d{4}-\d{2}-\d{2}\z/ || h['time'].to_s !~ /\A\d{1,2}:\d{2}\z/
 
-      { 'date' => h['date'], 'time' => h['time'], 'unit' => h['unit'].to_s[0, 40].presence,
-        'doctor' => h['doctor'].to_s[0, 80].presence }.compact
+      blocked_slot(h)
     end.uniq
+  end
+
+  def blocked_slot(raw)
+    { 'date' => raw['date'], 'time' => raw['time'], 'unit' => raw['unit'].to_s[0, 40].presence,
+      'doctor' => raw['doctor'].to_s[0, 80].presence, 'lane' => lock_lane(raw['lane']) }.compact
   end
 
   def sanitize_block_grid(list)

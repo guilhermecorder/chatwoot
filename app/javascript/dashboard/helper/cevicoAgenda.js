@@ -319,6 +319,70 @@ export const windowAt = (windows, { dow, unit, minutes, doctor, date }) =>
       minutes < hmToMin(w.end)
   );
 
+// 🗂️ AGENDAS INDEPENDENTES (28/11, ele: "a agenda de avaliações é uma página em
+// branco… 4 horários por hora, a cada 15 minutos… pós-operatório e retorno têm a
+// própria agenda, de 10 em 10 minutos… não deve haver choque de agenda"): cada
+// faixa do médico vira DUAS grades que se sobrepõem na tela, mas não disputam
+// horário — avaliação (consulta nova e consulta sem tipo) e retorno + pós-op.
+// Exame e cirurgia já tinham agenda própria. Espelho de Crm::AgendaSlots (lanes).
+export const EVALUATION_LANE = 'avaliacao';
+export const FOLLOWUP_LANE = 'retorno';
+export const LANE_STEP_DEFAULTS = { avaliacao: 15, retorno: 10 };
+export const LANE_LABELS = {
+  avaliacao: 'Avaliações',
+  retorno: 'Retorno e pós-operatório',
+};
+export const resolveLaneSteps = settings => ({
+  ...LANE_STEP_DEFAULTS,
+  ...(settings?.agenda_lane_steps || {}),
+});
+const FOLLOWUP_MODALITIES = ['retorno', 'pos_op'];
+export const laneOfModality = modality =>
+  FOLLOWUP_MODALITIES.includes(modality) ? FOLLOWUP_LANE : EVALUATION_LANE;
+// de qual agenda é o agendamento: 'avaliacao' | 'retorno' | 'exames' | 'cirurgia' | 'tele'
+export const laneOfTask = task => {
+  const kind = kindOf(task);
+  if (kind === 'cirurgias') return 'cirurgia';
+  if (kind === 'exames') return 'exames';
+  if (kind === 'teleconsultas' || task?.unit === ONLINE_UNIT) return 'tele';
+  return laneOfModality(task?.modality);
+};
+// a agenda do formulário (tipo + modalidade escolhidos)
+export const laneOfForm = (kind, modality) => {
+  if (kind === 'cirurgias') return 'cirurgia';
+  if (kind === 'exames') return 'exames';
+  if (kind === 'teleconsultas') return 'tele';
+  return laneOfModality(modality || 'avaliacao');
+};
+// grades da faixa do médico (faixa reservada "só pós-op" = só a de retorno).
+// Faixa SEM ENCAIXE (item 415) segue agenda única: [] = grade da própria faixa
+export const windowLanes = win => {
+  if (!win?.doctor || win.exam || isSoloWindow(win)) return [];
+  const only = reservedFor(win);
+  if (!only.length) return [EVALUATION_LANE, FOLLOWUP_LANE];
+  return [EVALUATION_LANE, FOLLOWUP_LANE].filter(lane =>
+    only.some(k => laneOfModality(k) === lane)
+  );
+};
+// a faixa na grade de uma agenda: mesmo médico/horário, blocos da agenda
+export const laneWindow = (win, lane, steps = LANE_STEP_DEFAULTS) => ({
+  ...win,
+  block: Number(steps[lane]) || LANE_STEP_DEFAULTS[lane],
+  lane,
+});
+// o cadeado fecha este horário da grade? Faixa com agenda (lane): o cadeado cai
+// dentro do bloco e é desta agenda (cadeado antigo, sem lane, fecha as duas).
+// Exame e sala cirúrgica: horário exato, como sempre.
+export const lockCovers = (lock, { date, unit, slot, win }) => {
+  if (!lock || lock.date !== date || (lock.unit || '') !== (unit || ''))
+    return false;
+  if (!win?.lane) return lock.time === slot;
+  if (lock.lane && lock.lane !== win.lane) return false;
+  const start = hmToMin(slot);
+  const at = hmToMin(lock.time);
+  return at >= start && at < start + (Number(win.block) || 15);
+};
+
 export const resolveBlocked = settings =>
   Array.isArray(settings?.agenda_blocked) ? settings.agenda_blocked : [];
 
@@ -798,10 +862,16 @@ export const scanAgenda = ({
   // ⚖️ item 422: com a régua de carga ligada o encaixe conta (2 no mesmo
   // horário = 2) — a mesma conta dos robôs (Crm::AgendaSlots.window_load)
   countStacked = false,
+  // 🗂️ agendas independentes (28/11): com os minutos de cada agenda, a faixa do
+  // médico vira duas grades (avaliação e retorno/pós-op) e cada uma conta só os
+  // seus; `blockedList` deixa o cadeado valer por agenda (lockCovers)
+  laneSteps = null,
+  blockedList = null,
 }) => {
   const occupied = new Set();
   const stacked = new Map();
   const modalityByKey = new Map();
+  const laneTasks = new Map(); // "data|unidade|agenda" → [{ min, mod }]
   tasks.forEach(t => {
     if (!t.due_at) return;
     if (t.unit === ONLINE_UNIT) return;
@@ -812,7 +882,22 @@ export const scanAgenda = ({
     occupied.add(key);
     stacked.set(key, (stacked.get(key) || 0) + 1);
     if (!modalityByKey.has(key)) modalityByKey.set(key, mod);
+    const laneKey = `${dateKey(d)}|${t.unit || ''}|${laneOfTask(t)}`;
+    laneTasks.set(laneKey, [
+      ...(laneTasks.get(laneKey) || []),
+      { min: d.getHours() * 60 + d.getMinutes(), mod },
+    ]);
   });
+  const inLaneSlot = (dk, unit, lane, start, block) =>
+    [unit, '']
+      .filter((u, i, arr) => arr.indexOf(u) === i)
+      .flatMap(u => laneTasks.get(`${dk}|${u}|${lane}`) || [])
+      .filter(x => x.min >= start && x.min < start + block);
+  const gridsOf = win =>
+    laneSteps && windowLanes(win).length
+      ? windowLanes(win).map(lane => laneWindow(win, lane, laneSteps))
+      : [win];
+  const byLane = {};
 
   const now = new Date();
   let total = 0;
@@ -831,16 +916,49 @@ export const scanAgenda = ({
 
     windows
       .filter(w => windowOnDay(w, day))
+      .flatMap(gridsOf)
       .forEach(win => {
         slotsFor(win).forEach(slot => {
           const key = blockKey(dateKey(day), slot, win.unit);
-          if (blockedSet.has(key)) return; // fechado com cadeado — fora da conta
+          const locked =
+            win.lane && blockedList
+              ? blockedList.some(b =>
+                  lockCovers(b, { date: dateKey(day), unit: win.unit, slot, win })
+                )
+              : blockedSet.has(key);
+          if (locked) return; // fechado com cadeado — fora da conta
 
           const slotDate = new Date(`${dateKey(day)}T${slot}`);
           if (futureOnly && slotDate <= now) return;
           if (pastOnly && slotDate > now) return;
 
           total += 1;
+          if (win.lane) {
+            // 🗂️ grade de uma agenda: só os agendamentos dela, do início do bloco até o próximo
+            const here = inLaneSlot(
+              dateKey(day),
+              win.unit,
+              win.lane,
+              hmToMin(slot),
+              Number(win.block) || 15
+            );
+            if (!byLane[win.lane]) byLane[win.lane] = { total: 0, filled: 0 };
+            const lane = byLane[win.lane];
+            lane.total += 1;
+            if (here.length) {
+              const n = countStacked ? here.length : 1;
+              filled += n;
+              lane.filled += n;
+              byModality[here[0].mod] = (byModality[here[0].mod] || 0) + 1;
+            } else if (
+              win.lane === EVALUATION_LANE && // horário livre oferecido = de avaliação
+              freeSlots.length < freeLimit &&
+              slotDate > now
+            ) {
+              freeSlots.push({ day: new Date(day), slot, win });
+            }
+            return;
+          }
           const noUnitKey = blockKey(dateKey(day), slot, '');
           const isTaken = occupied.has(key) || occupied.has(noUnitKey);
           if (isTaken) {
@@ -862,11 +980,15 @@ export const scanAgenda = ({
       });
   }
 
+  Object.values(byLane).forEach(l => {
+    l.pct = l.total ? Math.round((l.filled / l.total) * 100) : 0;
+  });
   return {
     total,
     filled,
     freeSlots,
     byModality,
+    byLane,
     pct: total ? Math.round((filled / total) * 100) : 0,
   };
 };

@@ -176,9 +176,10 @@ RSpec.describe Crm::ResponderTools do
       expect(recusa[:ok]).to be(false)
       expect(posop.reload.rescheduled_count).to eq(0)
 
-      result = tools(live: true).call('remarcar_consulta', base.merge(hora: '13:15'))
+      # 🗂️ 28/11: pós-op na grade própria, de 10 em 10 minutos
+      result = tools(live: true).call('remarcar_consulta', base.merge(hora: '13:10'))
       expect(result[:ok]).to be(true)
-      expect(posop.reload.due_at.in_time_zone(tz).strftime('%Y-%m-%d %H:%M')).to eq("#{wednesday} 13:15")
+      expect(posop.reload.due_at.in_time_zone(tz).strftime('%Y-%m-%d %H:%M')).to eq("#{wednesday} 13:10")
       expect(posop.doctor).to eq('Dr. Henrique Gemelli')
 
       vagas = tools(live: true).call('horarios_do_dia', { 'dia' => wednesday.to_s })[:vagas].to_s

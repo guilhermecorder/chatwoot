@@ -103,6 +103,7 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   # 🚫 item 415: faixa SEM ENCAIXE (`solo`) — um paciente por horário, de
   # qualquer tipo. Retorno e pós-op também travam o horário (o item 330b deixava
   # a IA pôr uma avaliação em cima deles, e o atraso do médico vinha daí).
+  # 🗂️ 28/11: é a única faixa que NÃO se divide nas agendas independentes.
   def solo?(win)
     ActiveModel::Type::Boolean.new.cast(win['solo']) == true
   end
@@ -200,6 +201,97 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     return 'exames' if modality == 'exames'
 
     SOFT_MODALITIES.include?(modality) ? 'flexivel' : 'consulta'
+  end
+
+  # 🗂️ AGENDAS INDEPENDENTES (28/11, ele: "a agenda de avaliações é uma página em
+  # branco… 4 horários por hora, a cada 15 minutos… pós-operatório e retorno têm
+  # a própria agenda, de 10 em 10 minutos… não deve haver choque de agenda"):
+  # cada faixa do médico vira DUAS grades que se sobrepõem na tela mas não
+  # disputam horário — 'avaliacao' (consulta nova, e consulta sem tipo) a cada
+  # 15 min e 'retorno' (retorno + pós-operatório) a cada 10 min. Exame e
+  # cirurgia já tinham agenda própria (itens 219 e 330). O `block` da faixa
+  # deixa de valer para o médico; os minutos de cada grade são da conta
+  # (Agenda → Configurações → Faixas de horário). Faixa reservada (`only`)
+  # continua valendo: "só pós-operatório" = só a grade de retorno/pós-op.
+  # Faixa SEM ENCAIXE (item 415, Dra. Roberta) segue AGENDA ÚNICA, como antes:
+  # bloco da faixa e um paciente por horário, de qualquer tipo — ela existe
+  # justamente para o retorno/pós-op ocupar o horário de quem atrasa.
+  EVALUATION_LANE = 'avaliacao'.freeze
+  FOLLOWUP_LANE = 'retorno'.freeze
+  LANES = [EVALUATION_LANE, FOLLOWUP_LANE].freeze
+  LANE_STEP_DEFAULTS = { EVALUATION_LANE => 15, FOLLOWUP_LANE => 10 }.freeze
+  LANE_STEP_KEYS = { EVALUATION_LANE => 'evaluation_block', FOLLOWUP_LANE => 'followup_block' }.freeze
+  STEP_RANGE = (5..60)
+
+  # de qual grade do médico é este tipo de atendimento
+  def lane_of(modality)
+    SOFT_MODALITIES.include?(modality.to_s) ? FOLLOWUP_LANE : EVALUATION_LANE
+  end
+
+  # { 'avaliacao' => 15, 'retorno' => 10 } — o que está salvo ou o padrão
+  def lane_steps_from(cfg)
+    LANES.index_with do |lane|
+      n = cfg.to_h[LANE_STEP_KEYS[lane]].to_i
+      STEP_RANGE.cover?(n) ? n : LANE_STEP_DEFAULTS[lane]
+    end
+  end
+
+  # minutos de chegada de quem OCUPA a grade, por "AAAA-MM-DD|unidade" (consulta
+  # sem unidade fica em "AAAA-MM-DD|" e ocupa todas). Avaliação: consulta nova,
+  # consulta sem tipo, OftalmoFácil e consulta externa (item 420). Retorno:
+  # retorno e pós-operatório. Exame e teleconsulta não entram em nenhuma.
+  def lane_busy(account, from_date, to_date, lane)
+    scope = account.tasks.where(task_type: Task::AGENDA_CONSULT_TYPES, canceled_at: nil)
+                   .where(due_at: TZ.parse(from_date.to_s).beginning_of_day..TZ.parse(to_date.to_s).end_of_day)
+    scope = if lane == FOLLOWUP_LANE
+              scope.where(modality: SOFT_MODALITIES)
+            else
+              scope.where('tasks.modality IS NULL OR tasks.modality NOT IN (?)', NOT_EVALUATION)
+            end
+    scope.where.not(unit: 'online').pluck(:due_at, :unit).each_with_object({}) do |(due, unit), out|
+      at = due.in_time_zone(TZ)
+      (out["#{at.to_date}|#{unit}"] ||= []) << ((at.hour * 60) + at.min)
+    end
+  end
+
+  # quantos da grade chegam neste horário (do início do bloco até o próximo);
+  # na faixa sem encaixe (agenda única) contam as duas grades
+  def lane_count(ctx, day, win, hhmm)
+    start = hm_to_min(hhmm)
+    finish = start + win['block'].to_i
+    maps = solo?(win) ? [ctx[:lane_busy], ctx[:other_busy]] : [ctx[:lane_busy]]
+    maps.compact.sum do |map|
+      [win['unit'], ''].uniq.sum { |unit| Array(map["#{day}|#{unit}"]).count { |m| m >= start && m < finish } }
+    end
+  end
+
+  # a faixa na grade deste tipo: sem encaixe = agenda única (bloco da própria faixa)
+  def lane_window(win, step)
+    solo?(win) ? win : win.merge('block' => step)
+  end
+
+  # cadeados de horário: [{date:, min:, unit:, lane:}] (lane nil = os antigos, fecham as duas grades)
+  def lock_list(cfg)
+    Array(cfg['blocked']).filter_map do |b|
+      next unless b.is_a?(Hash) && b['date'].present? && b['time'].to_s.include?(':')
+
+      { date: b['date'].to_s, min: hm_to_min(b['time'].to_s), unit: b['unit'].to_s, lane: b['lane'].presence }
+    end
+  end
+
+  # o cadeado cai dentro deste horário da grade? (um cadeado antigo das 08:10 fecha
+  # a avaliação das 08:00 — 08:00 a 08:14 — e o retorno das 08:10)
+  def slot_locked?(ctx, day, hhmm, win)
+    start = hm_to_min(hhmm)
+    finish = start + win['block'].to_i
+    Array(ctx[:locks]).any? do |l|
+      l[:date] == day.to_s && l[:unit] == win['unit'].to_s && lock_lane_ok?(ctx, win, l) && l[:min] >= start && l[:min] < finish
+    end
+  end
+
+  # cadeado antigo (sem agenda) ou faixa sem encaixe = vale para tudo; senão só na agenda dele
+  def lock_lane_ok?(ctx, win, lock)
+    lock[:lane].nil? || solo?(win) || lock[:lane] == ctx[:lane]
   end
 
   # ⏱️ item 367 (23/10, ele: "o comparecimento aumentou… muitos agendamentos
@@ -323,16 +415,23 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   # 🔪 item 330 (06/10): cirurgia e exame do hub NÃO ocupam a janela do médico —
   # cirurgia é agenda independente (sala cirúrgica) e exame tem a agenda própria;
   # a janela do médico é só de consultas (a tela da Agenda segue a mesma regra).
-  def hub_overlap?(ctx, day, hhmm, win) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+  def hub_overlap?(ctx, day, hhmm, win) # rubocop:disable Metrics/CyclomaticComplexity
     start = hm_to_min(hhmm)
     finish = start + win['block'].to_i
     ctx[:hub_busy].any? do |b|
       next false unless b[:date] == day && b[:unit] == win['unit']
-      next false if win['doctor'].present? && b[:kind] != 'consulta'
-      next b[:from] >= start && b[:from] < finish if win['doctor'].present?
+      # 🗂️ agendas independentes: o paciente do hub só ocupa a grade do tipo dele
+      # (na faixa sem encaixe, agenda única, avaliação e retorno/pós-op ocupam)
+      next hub_kinds(ctx, win).include?(b[:kind]) && b[:from] >= start && b[:from] < finish if win['doctor'].present?
 
       b[:from] < finish && b[:to] > start
     end
+  end
+
+  def hub_kinds(ctx, win)
+    return %w[consulta flexivel] if solo?(win)
+
+    [ctx[:lane] == FOLLOWUP_LANE ? 'flexivel' : 'consulta']
   end
 
   def hm_to_min(hhmm)
@@ -345,28 +444,27 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   def slot_context(account, from_date, to_date, modality: AI_MODALITY)
     cfg = agenda_config(account)
     evaluation = modality.to_s == AI_MODALITY
+    # 🗂️ agendas independentes: a grade deste tipo (avaliação 15 min · retorno/pós-op 10 min)
+    lane = lane_of(modality)
+    step = lane_steps_from(cfg)[lane]
     {
       hub_busy: hub_busy(account, from_date, to_date),
       now: TZ.now,
-      # item 307: só as faixas deste tipo de atendimento
-      wins: windows_for(account, modality),
+      lane: lane,
+      # item 307: só as faixas deste tipo de atendimento — já na grade dele
+      wins: windows_for(account, modality).map { |w| lane_window(w, step) },
       # item 375: aberturas pontuais (com 'date') — somam às faixas da semana
-      open: open_windows_for(account, modality),
-      blocked: Array(cfg['blocked']).to_set { |b| "#{b['date']}|#{b['time']}|#{b['unit']}" },
+      open: open_windows_for(account, modality).map { |w| lane_window(w, step) },
+      locks: lock_list(cfg),
       blocked_days: Array(cfg['blocked_days']).select { |b| b.is_a?(String) }.to_set,
       # item 267: fechamentos de PARTE do dia (uma unidade ou um médico)
       blocked_parts: Array(cfg['blocked_days']).select { |b| b.is_a?(Hash) },
-      # item 330: exame não ocupa horário de consulta (tem agenda própria);
-      # item 330b: retorno e pós-op também não travam — a IA pode encaixar UMA
-      # avaliação no mesmo horário (e só uma: a avaliação, sim, trava)
       # item 367: só a CONSULTA NOVA respeita o teto por hora (retorno e pós-op seguem as faixas deles)
       per_hour: evaluations_per_hour(account, from_date, to_date),
       cap: evaluation ? hourly_cap(account) : nil,
       # 🩺 Agendamento Eficiente 1.0: avaliação uma a cada 15 min (só para CONSULTA NOVA)
       per_quarter: evaluations_per_quarter(account, from_date, to_date),
       quarter_cap: evaluation ? quarter_cap(account) : nil,
-      # item 415: retorno e pós-op marcados — só pesam nas faixas SEM ENCAIXE
-      soft: soft_booked(account, from_date, to_date),
       # ⚖️ item 422: régua de carga (alvo/teto por médico e período) e espaçamento.
       # O equilíbrio entre dias vale só para CONSULTA NOVA; o espaçamento, para todo robô.
       balance: evaluation ? balance_config(account) : nil,
@@ -374,26 +472,14 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
       # pós-op e exame podem dividir o horário — "enquanto um dilata, o médico vê outro")
       spacing: evaluation && (balance_config(account)&.fetch('spacing', false) || false),
       evals: evaluation_minutes_by_day(account, from_date, to_date),
-      patients: patients_by_day(account, from_date, to_date),
-      # 🚪 item 420: consulta externa (portal de terceiros) também ocupa o horário
-      occupied: account.tasks
-                       .where(task_type: Task::AGENDA_CONSULT_TYPES, canceled_at: nil)
-                       .where('tasks.modality IS NULL OR tasks.modality NOT IN (?)', ['exames'] + SOFT_MODALITIES)
-                       .where(due_at: TZ.parse(from_date.to_s).beginning_of_day..TZ.parse(to_date.to_s).end_of_day)
-                       .pluck(:due_at, :unit)
-                       .to_set { |due, unit| "#{due.in_time_zone(TZ).strftime('%Y-%m-%d|%H:%M')}|#{unit}" }
+      # 🗂️ quem ocupa a grade deste tipo — e só ela (exame tem agenda própria desde o
+      # item 330; desde 28/11 retorno/pós-op também: não travam nem são travados
+      # pela avaliação). 🚪 item 420: consulta externa ocupa a grade de avaliação.
+      lane_busy: lane_busy(account, from_date, to_date, lane),
+      other_busy: lane_busy(account, from_date, to_date, (LANES - [lane]).first)
     }
   end
   # rubocop:enable Metrics/AbcSize, Metrics/MethodLength, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
-
-  # item 415: horários com retorno / pós-op marcados ("AAAA-MM-DD|HH:MM|unidade")
-  def soft_booked(account, from_date, to_date)
-    account.tasks
-           .where(task_type: 'consulta', canceled_at: nil, modality: SOFT_MODALITIES)
-           .where(due_at: TZ.parse(from_date.to_s).beginning_of_day..TZ.parse(to_date.to_s).end_of_day)
-           .pluck(:due_at, :unit)
-           .to_set { |due, unit| "#{due.in_time_zone(TZ).strftime('%Y-%m-%d|%H:%M')}|#{unit}" }
-  end
 
   # faixas em vigor NESTE dia: as da semana (nunca no fim de semana) + as
   # aberturas pontuais com esta data (item 375 — um sábado aberto de propósito vale)
@@ -418,7 +504,7 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
 
   def slot_free?(ctx, day, win, hhmm) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     return false if TZ.parse("#{day} #{hhmm}") <= ctx[:now]
-    return false if ctx[:blocked].include?("#{day}|#{hhmm}|#{win['unit']}")
+    return false if slot_locked?(ctx, day, hhmm, win)
     return false if taken?(ctx, day, hhmm, win) || hub_overlap?(ctx, day, hhmm, win)
     return false if ctx[:spacing] && !spaced?(ctx, day, win, hhmm)
     return false if ctx[:quarter_cap] && ctx[:per_quarter][quarter_key(day, hhmm, win['unit'])] >= ctx[:quarter_cap]
@@ -426,12 +512,11 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     ctx[:cap].nil? || ctx[:per_hour][hour_key(day, hhmm, win['unit'])] < ctx[:cap]
   end
 
-  # já tem consulta neste horário? Na faixa SEM ENCAIXE (item 415) retorno e pós-op também contam
+  # já tem alguém DESTA grade neste horário? (robô nunca encaixa: um por horário).
+  # 🗂️ 28/11: o retorno/pós-op não trava a avaliação, nem o contrário — por isso a
+  # faixa SEM ENCAIXE (item 415) passou a valer dentro de cada grade
   def taken?(ctx, day, hhmm, win)
-    key = "#{day}|#{hhmm}|#{win['unit']}"
-    return true if ctx[:occupied].include?(key) || ctx[:occupied].include?("#{day}|#{hhmm}|")
-
-    solo?(win) && Array(ctx[:soft]).include?(key)
+    lane_count(ctx, day, win, hhmm).positive?
   end
 
   # item 367: em vez dos N primeiros horários do dia (que enchiam a manhã),
@@ -487,33 +572,15 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     ActiveModel::Type::Boolean.new.cast(value) == true
   end
 
-  # minutos de chegada de cada paciente por "AAAA-MM-DD|unidade"
-  def patients_by_day(account, from_date, to_date)
-    account.tasks.where(task_type: Task::AGENDA_CONSULT_TYPES, canceled_at: nil, archived_at: nil)
-           .where('tasks.modality IS NULL OR tasks.modality NOT IN (?)', %w[exames teleconsulta])
-           .where.not(unit: [nil, '', 'online'])
-           .where(due_at: TZ.parse(from_date.to_s).beginning_of_day..TZ.parse(to_date.to_s).end_of_day)
-           .pluck(:due_at, :unit)
-           .each_with_object({}) do |(due, unit), out|
-             at = due.in_time_zone(TZ)
-             (out["#{at.to_date}|#{unit}"] ||= []) << ((at.hour * 60) + at.min)
-           end
-  end
-
-  # pacientes que chegam neste horário (do início do bloco até o próximo)
-  def slot_count(ctx, day, win, hhmm)
-    start = hm_to_min(hhmm)
-    finish = start + win['block'].to_i
-    Array(ctx[:patients]&.fetch("#{day}|#{win['unit']}", nil)).count { |m| m >= start && m < finish }
-  end
-
-  # carga do período do médico neste dia, em % (horários com cadeado ficam fora da conta)
+  # carga do período do médico neste dia, em % (horários com cadeado ficam fora da conta).
+  # 🗂️ 28/11: é a carga da GRADE deste tipo — a de avaliação conta avaliações ÷
+  # horários de avaliação; retorno e pós-op pesam só na grade deles
   def window_load(ctx, day, win)
     slots = []
-    each_slot(win) { |hm| slots << hm unless ctx[:blocked].include?("#{day}|#{hm}|#{win['unit']}") }
+    each_slot(win) { |hm| slots << hm unless slot_locked?(ctx, day, hm, win) }
     return 0 if slots.empty?
 
-    ((slots.sum { |hm| slot_count(ctx, day, win, hm) } * 100.0) / slots.size).round
+    ((slots.sum { |hm| lane_count(ctx, day, win, hm) } * 100.0) / slots.size).round
   end
 
   # ESPAÇAMENTO (só da AVALIAÇÃO desde o Agendamento Eficiente 1.0): nunca 3
@@ -740,8 +807,9 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     q_cap = quarter_cap(account)
     spacing = q_cap == 1 ? 'uma a cada 15 minutos' : "no máximo #{q_cap} a cada 15 minutos"
     "- Cada unidade recebe no máximo #{cap} avaliações (consultas novas) por hora, #{spacing} — a avaliação é a " \
-      'consulta mais demorada e precisa chegar espaçada para o atendimento fluir sem fila (retorno, pós-operatório ' \
-      'e exame não entram nessa conta). Se a hora que o paciente pedir estiver completa, diga com naturalidade que ' \
+      'consulta mais demorada e precisa chegar espaçada para o atendimento fluir sem fila. Retorno e ' \
+      'pós-operatório têm agenda própria do médico e exame também: eles não ocupam horário de avaliação, nem o ' \
+      'contrário. Se a hora que o paciente pedir estiver completa, diga com naturalidade que ' \
       'esse horário já está completo e ofereça os mais próximos da lista HORÁRIOS DISPONÍVEIS — de preferência ' \
       'espalhando ao longo do dia.'
   end
