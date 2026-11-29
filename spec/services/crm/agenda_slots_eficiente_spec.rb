@@ -82,7 +82,10 @@ RSpec.describe Crm::AgendaSlots do
     expect(described_class.quarter_cap_from('quarter_evaluations' => 9)).to eq(1)
     expect(described_class.quarter_cap_from({})).to eq(1)
     expect(described_class.screen_mode_from('evaluation_screen_mode' => 'warn')).to eq('warn')
-    expect(described_class.screen_mode_from('evaluation_screen_mode' => 'x')).to eq('block')
+    expect(described_class.screen_mode_from('evaluation_screen_mode' => 'block')).to eq('block')
+    # 🙋 item 430: sem escolha (ou valor estranho) = equipe livre; robôs seguem a regra
+    expect(described_class.screen_mode_from('evaluation_screen_mode' => 'x')).to eq('free')
+    expect(described_class.screen_mode_from({})).to eq('free')
   end
 
   it 'a regra escrita para os robôs fala dos 15 minutos e deixa retorno/pós-op/exame de fora', :aggregate_failures do

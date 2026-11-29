@@ -10145,3 +10145,10 @@ Nasceu do experimento da caixa **CONFIRMAÇÃO DE CONSULTA (+55 11 91873-9220)**
 **Arquivos:** `app/services/crm/ai_block.rb`, `conversation_summaries_controller.rb` (`ai_block`, `responder_json.block`), rota `conversation_summary/ai_block`, `components-next/cevico/conversas/AiBlockButton.vue` + `ResponderSwitch.vue`, `api/crm.js`; travas nos jobs/serviços acima; testes `spec/services/crm/ai_block_spec.rb`, `spec/controllers/.../conversation_summaries_ai_block_spec.rb`, `components-next/cevico/specs/aiBlockButton.spec.js`.
 
 **Reversão:** imagem anterior. Sem migration; o bloqueio gravado no contato fica inerte na imagem antiga.
+
+## 430. 🙋 EQUIPE LIVRE NA AGENDA: o ritmo de avaliação (4 por hora, 1 a cada 15 min) é dos ROBÔS; a equipe remaneja e encaixa à vontade (29/11; "uma coisa é o que a IA agenda, o parâmetro que a IA agenda. A outra coisa é a flexibilidade que a equipe tem de remanejar as agendas… se quiserem colocar os dois no mesmo horário, tudo bem, não tem problema")
+
+- Modo novo `free` em `evaluation_screen_mode` (Agenda → Configurações → Faixas → "Equipe, acima do ritmo dos robôs"), agora o PADRÃO: o formulário mostra o aviso "Encaixe da equipe" e salva direto, sem travar nem perguntar. `warn` (perguntar antes) e `block` (só administrador) continuam disponíveis.
+- Robôs não mudam: lista de vagas, conferência do horário e nota do Secretário seguem 4 por hora e 1 a cada 15 min.
+- Textos dos horários apagados na grade: "os robôs não marcam aqui, a equipe pode encaixar".
+- Sem migration. Reversão: imagem anterior, ou escolher "Bloquear" nas Configurações.

@@ -849,7 +849,7 @@ const quarterCap = computed(
   () => crmSettings.value?.agenda_quarter_evaluations || 1
 );
 const evalScreenMode = computed(
-  () => crmSettings.value?.agenda_evaluation_screen_mode || 'block'
+  () => crmSettings.value?.agenda_evaluation_screen_mode || 'free'
 );
 const evaluationMinutes = (dayKey, unit, skipId) =>
   (liveTasksByDay.value[dayKey] || [])
@@ -2102,8 +2102,12 @@ const evaluationProblem = computed(() => {
   return { text: msgs.join('; '), tips };
 });
 const canForceEvaluation = computed(
-  () => isAdmin.value || evalScreenMode.value === 'warn'
+  () => isAdmin.value || evalScreenMode.value !== 'block'
 );
+// 🙋 item 430 (29/11): EQUIPE LIVRE — o ritmo (4 por hora, 1 a cada 15 min) é dos
+// robôs; a equipe remaneja e encaixa à vontade. O formulário mostra o aviso e
+// salva direto, sem pergunta ('warn' pergunta; 'block' só o administrador encaixa).
+const evalTeamFree = computed(() => evalScreenMode.value === 'free');
 
 // do "Precisa reagendar" das Configurações: abre o agendamento já no dia dele
 const rescheduleFromSettings = task => {
@@ -2258,7 +2262,12 @@ const save = async () => {
   // ou junto de outra no mesmo quarto de hora. Atendente: bloqueado (configurável);
   // administrador: encaixa, confirmando.
   const modality = form.value.modality || 'avaliacao';
-  if (evaluationProblem.value && (timeChanged || typeChanged)) {
+  // 🙋 item 430: no modo Equipe livre o aviso fica no formulário e salva direto
+  if (
+    evaluationProblem.value &&
+    (timeChanged || typeChanged) &&
+    !evalTeamFree.value
+  ) {
     const { text, tips } = evaluationProblem.value;
     const tip = tips.length
       ? ` Horários espaçados por perto: ${tips.join(', ')}.`
@@ -4723,7 +4732,7 @@ class="text-xs"/></span>
                         "
                         :title="
                           hourLoad(cursor, lw, hh) >= hourlyCap
-                            ? 'Hora cheia: os robôs não marcam mais avaliações aqui; a equipe pode encaixar, confirmando'
+                            ? 'Hora cheia: os robôs não marcam mais avaliações aqui; a equipe pode encaixar'
                             : 'Avaliações marcadas nesta hora'
                         "
                       >
@@ -4819,9 +4828,9 @@ class="text-xs"/></span>
                             "
                             :title="
                               hourFull(cursor, lw, slot)
-                                ? `Hora cheia (${hourlyCap} avaliações) — ainda cabe retorno, pós-op ou exame`
+                                ? `Hora cheia (${hourlyCap} avaliações): os robôs não marcam aqui, a equipe pode encaixar`
                                 : quarterFull(cursor, lw, slot)
-                                  ? 'Já tem avaliação nestes 15 minutos — ainda cabe retorno, pós-op ou exame'
+                                  ? 'Já tem avaliação nestes 15 minutos: os robôs não marcam aqui, a equipe pode encaixar'
                                   : 'Bloco livre — clique para agendar'
                             "
                             @click="openCreateSlot(cursor, lw, slot)"
@@ -5702,15 +5711,18 @@ class="cv-ag-head-pill"
                 >
                   <p class="cv-ag-note-head">
                     <span class="i-lucide-gauge text-sm shrink-0" />
-                    Avaliação acumulada
+                    {{ evalTeamFree ? 'Encaixe da equipe' : 'Avaliação acumulada' }}
                   </p>
                   <p class="mt-0.5">
                     A avaliação é a consulta demorada:
                     {{ evaluationProblem.text }}.
-                    <template v-if="!canForceEvaluation">
+                    <template v-if="evalTeamFree">
+                      Os robôs não marcam assim, mas a equipe pode encaixar: é
+                      só salvar.
+                    </template>
+                    <template v-else-if="!canForceEvaluation">
                       Só um administrador pode encaixar acima do limite.
                     </template>
-                    Retorno, pós-operatório e exame podem ficar neste horário.
                   </p>
                   <p
                     v-if="evaluationProblem.tips.length"

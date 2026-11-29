@@ -349,7 +349,12 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   QUARTER_RANGE = (1..3)
   # o que a TELA faz quando a equipe passa do limite: 'block' = atendente não marca
   # (administrador encaixa, confirmando); 'warn' = só avisa e deixa (como no item 367)
-  SCREEN_MODES = %w[block warn].freeze
+  # 🙋 item 430 (29/11, ele: "uma coisa é o parâmetro que a IA agenda; a outra é a
+  # flexibilidade que a equipe tem de remanejar as agendas… se quiserem colocar os dois
+  # no mesmo horário, tudo bem"): 'free' = a equipe encaixa à vontade, o formulário só
+  # mostra o aviso (sem travar nem perguntar). É o padrão; os robôs seguem a regra sempre.
+  SCREEN_MODES = %w[free warn block].freeze
+  SCREEN_MODE_DEFAULT = 'free'.freeze
 
   def quarter_cap(account)
     quarter_cap_from(agenda_config(account))
@@ -362,7 +367,7 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
 
   def screen_mode_from(cfg)
     mode = cfg.to_h['evaluation_screen_mode'].to_s
-    SCREEN_MODES.include?(mode) ? mode : 'block'
+    SCREEN_MODES.include?(mode) ? mode : SCREEN_MODE_DEFAULT
   end
 
   # "2026-10-27|32|tatuape" — o quarto de hora (minuto do dia ÷ 15) de uma unidade

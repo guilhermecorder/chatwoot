@@ -668,14 +668,14 @@ const savePrices = async () => {
 const evalForm = ref({
   hourly: 4,
   quarter: 1,
-  screenMode: 'block',
+  screenMode: 'free',
   evalStep: 15,
   followStep: 10,
 });
 const evalSaved = computed(() => ({
   hourly: settings.value?.agenda_hourly_evaluations || 4,
   quarter: settings.value?.agenda_quarter_evaluations || 1,
-  screenMode: settings.value?.agenda_evaluation_screen_mode || 'block',
+  screenMode: settings.value?.agenda_evaluation_screen_mode || 'free',
   evalStep: settings.value?.agenda_lane_steps?.avaliacao || 15,
   followStep: settings.value?.agenda_lane_steps?.retorno || 10,
 }));
@@ -1226,7 +1226,9 @@ onMounted(() => {
                   (consulta nova, a mais demorada) e a de retorno +
                   pós-operatório. Exame e cirurgia têm agenda própria. A faixa
                   marcada "sem encaixe" segue como agenda única (um paciente
-                  por horário, de qualquer tipo). Os robôs seguem sempre; a
+                  por horário, de qualquer tipo). O ritmo abaixo é o que os
+                  ROBÔS seguem, sempre; a equipe pode remanejar e encaixar
+                  conforme a escolha "Equipe, acima do ritmo dos robôs". A
                   régua de 85% (abaixo) mede a agenda de avaliação.
                 </p>
               </div>
@@ -1255,15 +1257,18 @@ onMounted(() => {
                 />
               </label>
               <label class="flex flex-col gap-1 text-[11px] text-n-slate-11">
-                <span class="font-semibold">Na tela, acima do limite</span>
+                <span class="font-semibold">Equipe, acima do ritmo dos robôs</span>
                 <select
                   v-model="evalForm.screenMode"
                   :disabled="!canEdit('agenda.configuracao')"
                 >
+                  <option value="free">
+                    Equipe livre (só mostra o aviso)
+                  </option>
+                  <option value="warn">Perguntar antes de encaixar</option>
                   <option value="block">
                     Bloquear (só administrador encaixa)
                   </option>
-                  <option value="warn">Só avisar e deixar marcar</option>
                 </select>
               </label>
               <label class="flex flex-col gap-1 text-[11px] text-n-slate-11">
