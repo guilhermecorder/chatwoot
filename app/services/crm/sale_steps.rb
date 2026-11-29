@@ -45,7 +45,13 @@ class Crm::SaleSteps
       step_row(step, index, reached).merge(marked: done)
     end
     { steps: steps, current: Crm::QuoteJourney::STEPS[reached][:key], payment: payment,
+      # 🪪 27/11: o CPF já chegou? (só sim/não; o número nunca vai para a tela por aqui)
+      cpf: cpf_known?(contact),
       payments: PAYMENT_LABELS.map { |key, label| { key: key, label: label } } }
+  end
+
+  def self.cpf_known?(contact)
+    contact.additional_attributes.to_h.dig(Crm::ClientSummary::ATTR_KEY, 'cpf', 'valor').present?
   end
 
   def self.payment_of(contact)

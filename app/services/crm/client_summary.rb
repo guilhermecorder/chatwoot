@@ -24,11 +24,25 @@ class Crm::ClientSummary
   MAX_FIELDS = 12
   MAX_VALUE = 200
 
+  # 🪪 27/11 (LIFE, caso do Cássio Rogério, conversa #111): o WhatsApp dizia "Rogério de Lima", o cliente
+  # contou "sou eu, o Cássio" e o orçamento e os robôs continuaram chamando de Rogério, porque todos leem o
+  # NOME DO CONTATO. Campo fixo de toda ficha ligada: anotado o nome que o cliente disse, o contato passa a
+  # se chamar assim (o nome do WhatsApp fica guardado em additional_attributes['nome_whatsapp']).
+  NAME_KEY = 'nome'.freeze
+  NAME_FIELD = {
+    'chave' => NAME_KEY, 'rotulo' => 'Nome (como chamar)',
+    'quando' => 'só quando o cliente disser o nome dele ou como quer ser chamado e for diferente do nome do contato; ' \
+                'o nome e o sobrenome que ele disse, sem apelido inventado'
+  }.freeze
+  WHATSAPP_NAME_KEY = 'nome_whatsapp'.freeze
+
   # campos que a conta escolheu, já limpos: [{ 'chave', 'rotulo', 'quando', 'etiqueta' }]
+  # (ficha ligada = o campo fixo do nome vem por último, para não abrir a ficha com uma linha vazia)
   def self.fields(account)
     raw = CrmSetting.find_by(account: account)&.ai_config&.dig(CONFIG_KEY, 'campos')
-    list = Array(raw).first(MAX_FIELDS).filter_map { |item| field(item) }
-    list.uniq { |f| f['chave'] }
+    list = Array(raw).first(MAX_FIELDS).filter_map { |item| field(item) }.reject { |f| f['chave'] == NAME_KEY }
+    list = list.uniq { |f| f['chave'] }
+    list.any? ? list + [NAME_FIELD.dup] : list
   end
 
   def self.field(item)
@@ -82,7 +96,20 @@ class Crm::ClientSummary
       attrs.merge(ATTR_KEY => ficha)
     end
     sync_labels!(contact, fields.values_at(*changed), incoming)
+    rename!(contact, incoming[NAME_KEY]) if changed.include?(NAME_KEY)
     changed
+  end
+
+  # 🪪 o nome anotado vira o nome do contato (orçamento, robôs, mensagens modelo e telas leem dali).
+  # O nome do WhatsApp fica guardado uma vez só; apagar o campo não mexe no nome.
+  def self.rename!(contact, value)
+    name = value.to_s.squish
+    return if name.blank? || name == contact.name
+
+    Cevico::AttributeMerge.merge!(contact) do |attrs|
+      attrs[WHATSAPP_NAME_KEY].present? ? attrs : attrs.merge(WHATSAPP_NAME_KEY => contact.name.to_s)
+    end
+    contact.reload.update!(name: name)
   end
 
   # só os campos da conta, com o texto aparado

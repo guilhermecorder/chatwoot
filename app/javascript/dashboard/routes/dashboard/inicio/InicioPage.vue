@@ -4098,10 +4098,11 @@ const radarFx = ref(null);
 // balão da conversa DIRETO do card (o mesmo do CRM): a atendente resolve
 // dali mesmo, sem precisar ir até Conversas
 const radarChat = ref(null);
-const openChatBalloon = alert => {
+const radarChatStages = ref([]);
+const openChatBalloon = async alert => {
   // aviso de robô parado (#217) não tem conversa: o card só informa
   if (alert?.kind === 'robo_parado') return;
-  radarChat.value = {
+  const base = {
     contact_id: alert.contact_id,
     name: alert.contact_name,
     phone_number: alert.phone,
@@ -4114,6 +4115,34 @@ const openChatBalloon = alert => {
       status: alert.conversation_status || 'open',
     },
   };
+  // 🧭 27/11: o balão abre já com o card do CRM (coluna no cabeçalho, mover de
+  // coluna e etiquetas), o mesmo que a Agenda usa; sem resposta, abre como antes
+  let card = null;
+  let stages = [];
+  if (alert.contact_id) {
+    try {
+      const { data } = await CrmAPI.patientChat({ contact_id: alert.contact_id });
+      if (data?.found && data.card?.id) {
+        card = data.card;
+        stages = data.stages || [];
+      }
+    } catch {
+      card = null;
+    }
+  }
+  radarChatStages.value = stages;
+  radarChat.value = card
+    ? {
+        ...base,
+        id: card.id,
+        name: card.name || base.name,
+        phone_number: card.phone_number || base.phone_number,
+        avatar_url: card.avatar_url,
+        stage_id: card.stage_id,
+        pipeline_id: card.pipeline_id,
+        labels: card.labels || [],
+      }
+    : base;
 };
 // mexeu na conversa pelo balão = aviso atendido: -1 na fila e registra no
 // servidor (a eficácia do Radar continua contando normalmente)
@@ -9300,7 +9329,10 @@ onUnmounted(() => {
     <!-- Balão da conversa direto do card do Radar (o mesmo do CRM) -->
     <ConversationChatModal
       v-if="radarChat"
+      :key="`radar-${radarChat.contact_id}-${radarChat.last_conversation_id}`"
       :contact="radarChat"
+      :pipeline-id="radarChat.pipeline_id || null"
+      :stages="radarChatStages"
       @close="radarChat = null"
       @replied="onRadarChatReplied"
       @resolved="onRadarChatResolved"

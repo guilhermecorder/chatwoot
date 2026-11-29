@@ -64,6 +64,7 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
   IMAGE_TOOL_NAME = 'enviar_imagem'.freeze
   # 📝 11/11 (LIFE): ficha do cliente — o atendente anota o que o cliente conta (Crm::ClientSummary)
   SUMMARY_TOOL_NAME = 'anotar_cliente'.freeze
+  CPF_FIELD = 'cpf'.freeze # 🪪 27/11: campo da ficha conferido por Crm::CpfCheck
   # 🔊 09/11/2026 (LIFE, pedido do Guilherme): áudio pronto da empresa num ponto do
   # roteiro (1º: o Fernando apresentando a Life para quem vai receber o orçamento).
   # Mesma lista ai_config['imagens_roteiro'], arquivos .ogg/.opus/.mp3/.m4a.
@@ -135,7 +136,8 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
       description: 'Anota na FICHA DO CLIENTE o que ele acabou de contar (a equipe lê no cartão e na página dele). ' \
                    "Use na hora em que o cliente informar um destes dados, bem curto e com as palavras dele: #{guia}. " \
                    'Só anote o que o cliente DISSE, nunca suposição. Não repita o que já está anotado; se ele corrigir, ' \
-                   "anote o valor novo. Não conte ao cliente que anotou.#{" Já anotado: #{ja}." if ja.present?}",
+                   "anote o valor novo. Não conte ao cliente que anotou.#{" Já anotado: #{ja}." if ja.present?}" \
+                   "#{" Nome do contato hoje: #{@contact.name} (não anote nome igual a este)." if name_field? && @contact&.name.present?}",
       input_schema: {
         type: 'object',
         properties: {
@@ -593,6 +595,7 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
 
     automatic = auto_quote_instead(motivo)
     return refuse('abrir_tarefa', automatic) if automatic
+    return refuse('abrir_tarefa', CPF_TASK_REFUSAL) if cpf_task_without_cpf?(motivo)
 
     due_at, erro = task_due_at(args)
     return refuse('abrir_tarefa', erro) if erro
@@ -621,6 +624,18 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
     @contact&.add_labels([NOT_NOW_LABEL]) if motivo.match?(/agora n[aã]o/i)
   rescue StandardError => e
     Rails.logger.warn "[Crm::ResponderTools] etiqueta agora-não: #{e.message}"
+  end
+
+  # 🪪 27/11: tarefa "CPF recebido" só sai com CPF que confere — na ficha ou na última mensagem do cliente
+  # (a IA às vezes pede a tarefa na mesma rodada em que a ficha recusou o CPF errado)
+  CPF_TASK_REFUSAL = 'O CPF ainda não conferiu: NÃO abra tarefa agora. Peça para ele conferir e mandar de novo.'.freeze
+
+  def cpf_task_without_cpf?(motivo)
+    return false unless motivo.match?(/cpf recebido/i)
+    return false if @contact&.additional_attributes.to_h.dig(Crm::ClientSummary::ATTR_KEY, CPF_FIELD, 'valor').present?
+
+    last = @conversation.messages.where(message_type: :incoming).order(:id).last&.content.to_s
+    !last.match?(/\d/) || Crm::CpfCheck.problem(last).present?
   end
 
   def fake_motivo?(motivo, urgencia)
@@ -685,17 +700,28 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
   def summary_known
     return '' if @contact.nil?
 
-    Crm::ClientSummary.lines(@contact, fields: summary_fields).map { |l| "#{l[:label]}: #{l[:value]}" }.join('; ')
+    Crm::ClientSummary.lines(@contact, fields: summary_fields).map do |l|
+      "#{l[:label]}: #{l[:label].to_s.start_with?('CPF') ? Crm::CpfCheck.mask(l[:value]) : l[:value]}"
+    end.join('; ')
   end
 
   # { 'conta' => 'R$ 300', … } só com campos desta conta e valor preenchido
+  # (🪪 27/11: "nome" igual ao nome do contato não é dado novo — a IA anotava o nome do WhatsApp)
   def summary_values(dados, labels)
     Array(dados).each_with_object({}) do |item, out|
       row = item.to_h.transform_keys(&:to_s)
       key = row['campo'].to_s
       value = row['valor'].to_s.squish
-      out[key] = value if labels.key?(key) && value.present?
+      out[key] = value if labels.key?(key) && value.present? && !same_name?(key, value)
     end
+  end
+
+  def same_name?(key, value)
+    key == Crm::ClientSummary::NAME_KEY && value.casecmp?(@contact&.name.to_s.squish)
+  end
+
+  def name_field?
+    summary_fields.any? { |f| f['chave'] == Crm::ClientSummary::NAME_KEY }
   end
 
   # por que a anotação não pode ser feita (nil = pode)
@@ -703,7 +729,10 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
     return 'Esta ferramenta não está disponível para este agente.' unless TASK_TOOL_KEYS.include?(@agent_key)
     return 'Conversa sem contato.' if @contact.nil?
 
-    'Nenhum dado da lista desta conta.' if values.empty?
+    return 'Nenhum dado da lista desta conta.' if values.empty?
+
+    # 🪪 27/11: CPF que não confere não entra na ficha (a IA pede de novo)
+    Crm::CpfCheck.problem(values[CPF_FIELD]) if values.key?(CPF_FIELD)
   end
 
   # 📝 ficha do cliente: grava o que ele contou (Crm::ClientSummary) e põe a etiqueta do campo
@@ -713,7 +742,7 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
     problem = summary_problem(values)
     return refuse(SUMMARY_TOOL_NAME, problem) if problem
 
-    resumo = values.map { |key, value| "#{labels[key]}: #{value}" }.join(' · ')
+    resumo = values.map { |key, value| "#{labels[key]}: #{key == CPF_FIELD ? Crm::CpfCheck.mask(value) : value}" }.join(' · ')
     unless @live
       log_acao(SUMMARY_TOOL_NAME, true, "anotaria na ficha: #{resumo} (simulado)")
       return { simulado: true, ok: true, mensagem: 'Em sombra nada foi gravado; a ficha do cliente receberia estes dados.' }

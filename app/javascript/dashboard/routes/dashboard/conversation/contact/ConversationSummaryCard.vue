@@ -47,16 +47,21 @@ const openPatientSpace = () => {
 
 const summary = ref(null);
 const isLoading = ref(false);
+// 27/11 (conversa #111): erro ao carregar ≠ "sem card" — antes as duas coisas diziam
+// "Esta conversa ainda não tem card no CRM", mesmo com o card lá
+const loadError = ref(false);
 const isAnalyzing = ref(false);
 
 const load = async () => {
   if (!props.conversationId) return;
   isLoading.value = true;
+  loadError.value = false;
   try {
     const { data } = await CrmAPI.getConversationSummary(props.conversationId);
     summary.value = data;
   } catch {
     summary.value = null;
+    loadError.value = true;
   } finally {
     isLoading.value = false;
   }
@@ -304,6 +309,9 @@ const analyzedAgo = computed(() => {
       </div>
 
       <template v-if="summary">
+        <p v-if="!summary.stage" class="text-[11px] text-n-slate-9 m-0 mb-3">
+          Esta conversa ainda não tem card no CRM.
+        </p>
         <!-- coluna atual + mover -->
         <div v-if="summary.stage" class="mb-3">
           <div class="flex items-center gap-2 min-w-0 flex-wrap">
@@ -489,8 +497,17 @@ class="text-n-slate-9 flex-shrink-0"
       <p v-else-if="isLoading" class="text-[11px] text-n-slate-9 m-0">
         Carregando a jornada…
       </p>
-      <p v-else class="text-[11px] text-n-slate-9 m-0">
-        Esta conversa ainda não tem card no CRM.
+      <p
+        v-else
+        class="text-[11px] text-n-slate-9 m-0 flex items-center gap-1.5 flex-wrap"
+      >
+        Não consegui carregar o CRM agora.
+        <button
+          class="font-semibold text-n-brand hover:underline"
+          @click="load"
+        >
+          Tentar de novo
+        </button>
       </p>
     </div>
 

@@ -19,6 +19,7 @@ import ChatQuickActions from './ChatQuickActions.vue';
 import { onClickOutside } from '@vueuse/core';
 import { useCevicoSpaceName } from 'dashboard/composables/useCevicoSpaceName';
 import { useProposalReady } from 'dashboard/composables/useCevicoProposal';
+import { useCevicoAccess } from 'dashboard/composables/useCevicoAccess';
 
 // 🏠 11/11 (LIFE): nome do ambiente da pessoa pelo vocabulário da empresa
 const { spaceName } = useCevicoSpaceName();
@@ -51,6 +52,47 @@ const {
 const openPatientSpace = () => {
   emit('close');
   router.push(frontendURL(`accounts/${route.params.accountId}/patient/${props.contact.contact_id}`));
+};
+
+// 🧭 27/11 (LIFE, Guilherme: "a gente precisa colocar aqui o estágio do CRM… o cabeçalho um pouco melhor"):
+// o cabeçalho mostra em que coluna do CRM o card está, a etapa da venda e se o CPF já chegou
+const { isClinic } = useCevicoAccess();
+const currentStageId = ref(props.contact.stage_id ?? null);
+watch(
+  () => props.contact.stage_id,
+  id => {
+    currentStageId.value = id ?? null;
+  }
+);
+const currentStage = computed(() =>
+  (props.stages || []).find(s => Number(s.id) === Number(currentStageId.value))
+);
+const saleSteps = ref(null);
+const loadSaleSteps = async () => {
+  if (isClinic.value || !props.contact?.contact_id) return;
+  try {
+    const { data } = await CrmAPI.getSaleSteps(props.contact.contact_id);
+    saleSteps.value = data;
+  } catch {
+    saleSteps.value = null;
+  }
+};
+const saleStepIndex = computed(() =>
+  (saleSteps.value?.steps || []).findIndex(s => s.current)
+);
+const saleStep = computed(() => saleSteps.value?.steps?.[saleStepIndex.value] || null);
+// o CPF entra na conversa a partir da forma de pagamento
+const PAYMENT_STEP_INDEX = 5;
+const cpfChip = computed(() => {
+  if (!saleSteps.value) return null;
+  if (saleSteps.value.cpf) return { ok: true, text: 'CPF recebido' };
+  return saleStepIndex.value >= PAYMENT_STEP_INDEX ? { ok: false, text: 'Falta o CPF' } : null;
+});
+
+// moveu de coluna pela barra de ações: o cabeçalho acompanha (e a etapa da venda pode ter andado)
+const onStageChanged = id => {
+  currentStageId.value = id;
+  loadSaleSteps();
 };
 
 const conversationId = computed(() => props.contact.last_conversation_id);
@@ -397,6 +439,7 @@ const onTemplateSend = async payload => {
 };
 
 onMounted(() => {
+  loadSaleSteps();
   if (hasConversation.value) {
     loadMessages();
     startPolling();
@@ -422,93 +465,146 @@ watch(conversationId, id => {
     @click.self="emit('close')"
   >
     <div class="bg-n-solid-1 rounded-2xl shadow-2xl w-full max-w-lg h-[85vh] flex flex-col">
-      <!-- Header -->
-      <div class="flex items-center gap-3 px-4 py-3 border-b border-n-weak flex-shrink-0">
-        <div class="w-9 h-9 rounded-full bg-n-brand flex items-center justify-center text-white text-xs font-semibold flex-shrink-0 overflow-hidden">
-          <img v-if="contact.avatar_url" :src="contact.avatar_url" class="w-9 h-9 object-cover" />
-          <span v-else>{{ contact.name?.[0]?.toUpperCase() ?? '?' }}</span>
-        </div>
-        <div class="flex-1 min-w-0">
-          <div class="flex items-center gap-2 min-w-0">
-            <p class="text-sm font-semibold text-n-slate-12 truncate">{{ contact.name }}</p>
-            <!-- telefone copiável ao lado do nome -->
-            <button
-              v-if="contact.phone_number"
-              class="flex items-center gap-1 text-xs text-n-slate-10 hover:text-n-brand select-text flex-shrink-0"
-              :title="$t('CRM.CHAT.COPY_PHONE')"
-              @click="copyPhone"
-            >
-              {{ contact.phone_number }}
-              <span class="i-lucide-copy text-[11px]" />
-            </button>
+      <!-- Header (27/11: nome inteiro em cima; telefone e caixa embaixo; faixa com coluna do CRM,
+           etapa da venda e CPF; botões na faixa, para o nome não virar "P…") -->
+      <div class="px-4 pt-3 pb-2 border-b border-n-weak flex-shrink-0">
+        <div class="flex items-start gap-3">
+          <div class="w-10 h-10 rounded-full bg-n-brand flex items-center justify-center text-white text-sm font-semibold flex-shrink-0 overflow-hidden">
+            <img v-if="contact.avatar_url" :src="contact.avatar_url" class="w-10 h-10 object-cover" />
+            <span v-else>{{ contact.name?.[0]?.toUpperCase() ?? '?' }}</span>
           </div>
-          <p class="text-xs text-n-slate-10 truncate">
-            {{ contact.last_conversation?.inbox_name }} · #{{ conversationId }}
-          </p>
-          <!-- atribuição CTWA: por qual anúncio o lead chegou (visão de admin) -->
-          <a
-            v-if="isAdmin && contact.meta_ads"
-            :href="contact.meta_ads.source_url || undefined"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="flex items-center gap-1 text-[11px] text-blue-600 truncate"
-            :class="contact.meta_ads.source_url ? 'hover:underline' : 'pointer-events-none'"
-            :title="contact.meta_ads.ad_name || contact.meta_ads.headline || contact.meta_ads.source_id"
-          >
-            <span class="i-lucide-megaphone text-[11px] flex-shrink-0" />
-            <span class="truncate">
-              Anúncio: {{ contact.meta_ads.ad_name || contact.meta_ads.headline || contact.meta_ads.source_id }}
-            </span>
-          </a>
-        </div>
-        <!-- Status resolvido -->
-        <span
-          v-if="isResolved"
-          class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-green-500/15 text-green-600 flex-shrink-0"
-        >
-          {{ $t('CRM.CHAT.STATUS_RESOLVED') }}
-        </span>
-        <!-- Espaço do Paciente -->
-        <button
-          class="flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 transition-transform hover:scale-110"
-          :title="spaceName"
-          @click="openPatientSpace"
-        >
-          <PatientSpaceIcon :size="22" />
-        </button>
-        <!-- 📄 Gerar orçamento (LIFE) -->
-        <button
-          v-if="canMakeProposal && contact?.contact_id"
-          class="flex items-center gap-1.5 h-8 px-2.5 rounded-lg flex-shrink-0 text-xs font-semibold transition-colors"
-          :class="
-            proposalReady
-              ? 'bg-[#ffcc00] text-[#3a2a00] hover:bg-[#ffd633]'
-              : 'bg-n-alpha-2 text-n-slate-10'
-          "
-          :title="proposalHint"
-          :aria-disabled="!proposalReady"
-          @click="openWhenReady"
-        >
+          <div class="flex-1 min-w-0">
+            <p
+              class="text-[15px] leading-5 font-semibold text-n-slate-12 truncate m-0"
+              :title="contact.name"
+            >
+              {{ contact.name }}
+            </p>
+            <div class="flex items-center gap-1.5 min-w-0 text-xs text-n-slate-10 mt-0.5">
+              <!-- telefone copiável -->
+              <button
+                v-if="contact.phone_number"
+                class="flex items-center gap-1 hover:text-n-brand select-text flex-shrink-0"
+                :title="$t('CRM.CHAT.COPY_PHONE')"
+                @click="copyPhone"
+              >
+                {{ contact.phone_number }}
+                <span class="i-lucide-copy text-[11px]" />
+              </button>
+              <span v-if="contact.phone_number" class="text-n-slate-8">·</span>
+              <span class="truncate">
+                {{ contact.last_conversation?.inbox_name }} · #{{ conversationId }}
+              </span>
+            </div>
+            <!-- atribuição CTWA: por qual anúncio o lead chegou (visão de admin) -->
+            <a
+              v-if="isAdmin && contact.meta_ads"
+              :href="contact.meta_ads.source_url || undefined"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="flex items-center gap-1 text-[11px] text-blue-600 truncate"
+              :class="contact.meta_ads.source_url ? 'hover:underline' : 'pointer-events-none'"
+              :title="contact.meta_ads.ad_name || contact.meta_ads.headline || contact.meta_ads.source_id"
+            >
+              <span class="i-lucide-megaphone text-[11px] flex-shrink-0" />
+              <span class="truncate">
+                Anúncio: {{ contact.meta_ads.ad_name || contact.meta_ads.headline || contact.meta_ads.source_id }}
+              </span>
+            </a>
+          </div>
+          <!-- Status resolvido -->
           <span
-            class="text-sm"
-            :class="proposalReady ? 'i-lucide-file-text' : 'i-lucide-lock'"
+            v-if="isResolved"
+            class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-green-500/15 text-green-600 flex-shrink-0 mt-1"
+          >
+            {{ $t('CRM.CHAT.STATUS_RESOLVED') }}
+          </span>
+          <button
+            class="text-n-slate-10 hover:text-n-slate-12 i-lucide-x text-xl flex-shrink-0 mt-0.5"
+            @click="emit('close')"
           />
-          <span class="hidden sm:inline">{{ proposalLabel }}</span>
-        </button>
-        <!-- Painel do robô de follow-up -->
-        <button
-          v-if="hasConversation"
-          class="flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 transition-colors"
-          :class="showCardPanel ? 'bg-n-brand text-white' : 'text-n-slate-10 hover:text-n-brand hover:bg-n-brand/10'"
-          :title="$t('CRM.CHAT.FOLLOWUP_TITLE')"
-          @click="showCardPanel = !showCardPanel"
-        >
-          <span class="i-lucide-bot text-base" />
-        </button>
-        <button
-          class="text-n-slate-10 hover:text-n-slate-12 i-lucide-x text-xl flex-shrink-0"
-          @click="emit('close')"
-        />
+        </div>
+
+        <!-- Faixa: onde a pessoa está + ações -->
+        <div class="mt-2 flex items-center gap-1.5 min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+            <!-- coluna do CRM -->
+            <span
+              v-if="currentStage"
+              class="flex items-center gap-1.5 text-[11px] font-semibold px-2 py-1 rounded-lg bg-n-alpha-2 text-n-slate-12 max-w-full"
+              :title="`Coluna do CRM: ${currentStage.name}`"
+            >
+              <span
+                class="w-2 h-2 rounded-full flex-shrink-0"
+                :style="{ backgroundColor: currentStage.color || '#6B7280' }"
+              />
+              <span class="text-n-slate-10 font-normal">CRM</span>
+              <span class="truncate">{{ currentStage.name }}</span>
+            </span>
+            <!-- etapa da venda -->
+            <span
+              v-if="saleStep"
+              class="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg bg-[#fff4d6] text-[#7a5200] dark:bg-[#3a2c00] dark:text-[#ffd666] max-w-full"
+              :title="saleStep.hint || 'Etapa da venda'"
+            >
+              <span class="i-lucide-route text-[11px] flex-shrink-0" />
+              <span class="truncate">
+                {{ saleStep.label }}<template v-if="saleSteps.payment"> · {{ saleSteps.payment }}</template>
+              </span>
+            </span>
+            <!-- CPF (só sim/não) -->
+            <span
+              v-if="cpfChip"
+              class="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg"
+              :class="cpfChip.ok
+                ? 'bg-green-500/15 text-green-700 dark:text-green-400'
+                : 'bg-red-500/10 text-red-600 dark:text-red-400'"
+            >
+              <span
+                class="text-[11px]"
+                :class="cpfChip.ok ? 'i-lucide-badge-check' : 'i-lucide-id-card'"
+              />
+              {{ cpfChip.text }}
+            </span>
+          </div>
+          <!-- Espaço do Paciente -->
+          <button
+            class="flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 transition-transform hover:scale-110"
+            :title="spaceName"
+            @click="openPatientSpace"
+          >
+            <PatientSpaceIcon :size="22" />
+          </button>
+          <!-- 📄 Gerar orçamento (LIFE) -->
+          <button
+            v-if="canMakeProposal && contact?.contact_id"
+            class="flex items-center gap-1.5 h-8 px-2.5 rounded-lg flex-shrink-0 text-xs font-semibold transition-colors"
+            :class="
+              proposalReady
+                ? 'bg-[#ffcc00] text-[#3a2a00] hover:bg-[#ffd633]'
+                : 'bg-n-alpha-2 text-n-slate-10'
+            "
+            :title="proposalHint"
+            :aria-disabled="!proposalReady"
+            @click="openWhenReady"
+          >
+            <span
+              class="text-sm"
+              :class="proposalReady ? 'i-lucide-file-text' : 'i-lucide-lock'"
+            />
+            <span class="hidden sm:inline">{{ proposalLabel }}</span>
+          </button>
+          <!-- Painel do robô de follow-up -->
+          <button
+            v-if="hasConversation"
+            class="flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 transition-colors"
+            :class="showCardPanel ? 'bg-n-brand text-white' : 'text-n-slate-10 hover:text-n-brand hover:bg-n-brand/10'"
+            :title="$t('CRM.CHAT.FOLLOWUP_TITLE')"
+            @click="showCardPanel = !showCardPanel"
+          >
+            <span class="i-lucide-bot text-base" />
+          </button>
+        </div>
       </div>
 
       <!-- ── Barra de ações rápidas: etiquetas + mover de coluna ── -->
@@ -516,6 +612,7 @@ watch(conversationId, id => {
         :contact="contact"
         :pipeline-id="pipelineId"
         :stages="stages"
+        @stage-changed="onStageChanged"
       />
 
       <!-- ── Painel do robô de follow-up ── -->

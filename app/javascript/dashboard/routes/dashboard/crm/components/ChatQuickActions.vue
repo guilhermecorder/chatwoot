@@ -16,6 +16,8 @@ const props = defineProps({
   stages: { type: Array, default: () => [] },
 });
 
+const emit = defineEmits(['stageChanged']);
+
 const { t } = useI18n();
 const store = useStore();
 
@@ -96,6 +98,12 @@ const removeLabel = title => saveLabels(labels.value.filter(l => l !== title));
 
 // ── Mover de coluna ────────────────────────────────────────
 const stageId = ref(props.contact.stage_id ?? null);
+watch(
+  () => props.contact.stage_id,
+  id => {
+    stageId.value = id ?? null;
+  }
+);
 const isMoving = ref(false);
 
 const moveToStage = async value => {
@@ -110,6 +118,7 @@ const moveToStage = async value => {
       id: props.contact.id,
       stageId: next,
     });
+    emit('stageChanged', next);
     const stage = props.stages.find(s => Number(s.id) === next);
     useAlert(
       stage
