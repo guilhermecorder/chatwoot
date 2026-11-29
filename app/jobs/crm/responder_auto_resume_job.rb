@@ -105,6 +105,8 @@ class Crm::ResponderAutoResumeJob < ApplicationJob
     state = (conversation.additional_attributes || {})[Crm::ResponderAgentJob::STATE_KEY] || {}
     at = self.class.resume_at(conversation, state, minutes)
     return if at.nil? || at > now
+    # 🛑 IA desligada DE VEZ (botão vermelho): o relógio nunca religa
+    return if Crm::AiBlock.conversation_blocked?(conversation)
 
     ref = self.class.reference(conversation, state)
     Cevico::AttributeMerge.merge!(conversation) { |attrs| attrs.merge(Crm::ResponderAgentJob::STATE_KEY => {}) }

@@ -232,6 +232,8 @@ class Crm::Journey::Dispatcher
     return ['skipped', 'Paciente sem telefone'] if contact.nil? || contact.phone_number.blank?
     # 🚧 item 231 (cerca dos parceiros)
     return ['skipped', 'Paciente de parceiro do Oftalmofácil: sem mensagens automáticas'] if Crm::PartnerGuard.partner_contact?(contact)
+    # 🛑 item 428: IA desligada DE VEZ (botão vermelho da conversa)
+    return ['skipped', 'IA desligada de vez para este paciente: sem mensagens automáticas'] if Crm::AiBlock.blocked?(contact)
 
     nil
   end

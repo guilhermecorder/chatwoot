@@ -1,6 +1,8 @@
 module Enterprise::MessageTemplates::HookExecutionService
   def trigger_templates
     super
+    # 🛑 CEVICO item 428: IA desligada DE VEZ — a IA nativa (Captain) também não responde
+    return if Crm::AiBlock.conversation_blocked?(conversation)
     return unless captain_conversation_message?
 
     # Eligibility is demand-level: every inbound customer message in a

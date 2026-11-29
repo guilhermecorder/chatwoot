@@ -54,6 +54,8 @@ class Crm::KitQuoteAutoJob < ApplicationJob
   def perform(conversation_id, agent_key, quote_id = nil)
     @conversation = Conversation.find_by(id: conversation_id)
     return if @conversation.nil? || @conversation.contact.nil?
+    # 🛑 IA desligada DE VEZ (botão vermelho): orçamento automático não sai; a equipe manda à mão
+    return Crm::AiBlock.skip!('orçamento automático', conversation: @conversation) if Crm::AiBlock.conversation_blocked?(@conversation)
 
     @agent_key = agent_key
     return deliver_ready(quote_id) if quote_id

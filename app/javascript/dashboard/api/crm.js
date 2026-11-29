@@ -240,6 +240,16 @@ class CrmAPI extends ApiClient {
     });
   }
 
+  // 🛑 item 428: IA desligada DE VEZ para o paciente (blocked=false tira o bloqueio; só admin)
+  setAiBlock(conversationId, blocked, { reason, obs } = {}) {
+    return axios.post(`${this.url}/conversation_summary/ai_block`, {
+      conversation_id: conversationId,
+      blocked,
+      reason,
+      obs,
+    });
+  }
+
   // chave de emergência: pausa/religa o robô inteiro (aberta às atendentes)
   toggleFollowupBot(botId) {
     return axios.post(`${this.url}/followup_bots/${botId}/toggle`);

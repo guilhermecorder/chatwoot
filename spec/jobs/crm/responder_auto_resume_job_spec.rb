@@ -64,6 +64,15 @@ RSpec.describe Crm::ResponderAutoResumeJob do
     expect(paused?(chamou)).to be(false)
   end
 
+  it 'nunca religa cliente com a IA desligada de vez (botão vermelho)', :aggregate_failures do
+    conversation, = paused_talk(reason: 'botao', paused_ago: 10)
+    Crm::AiBlock.block!(conversation.contact, user: user, reason: 'equipe')
+
+    described_class.perform_now
+    expect(paused?(conversation)).to be(true)
+    expect(conversation.messages.where(private: true).pluck(:content).join).not_to include('religado sozinho')
+  end
+
   it 'nunca religa urgência clínica nem teto diário', :aggregate_failures do
     urgente, = paused_talk(reason: 'humano_assumiu', paused_ago: 30, extra: { 'urgente' => true })
     teto, = paused_talk(reason: 'teto_diario', paused_ago: 30)

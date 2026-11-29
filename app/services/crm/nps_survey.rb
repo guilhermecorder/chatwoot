@@ -292,6 +292,7 @@ class Crm::NpsSurvey # rubocop:disable Metrics/ClassLength
     return unless Array(cfg['thanks_bands'].presence || THANKS_BANDS).include?(band)
     return if pos_op_answers?(conversation)
     return if Crm::PartnerGuard.partner_conversation?(conversation)
+    return if Crm::AiBlock.conversation_blocked?(conversation) # 🛑 item 428
 
     text = cfg['thanks_text'].presence || default_thanks_text(contact.account)
     text = text.gsub('{{link}}', cfg['google_review_url'].to_s).gsub('{{nome}}', contact.name.to_s.split.first.to_s)
@@ -431,6 +432,7 @@ class Crm::NpsSurvey # rubocop:disable Metrics/ClassLength
       Crm::PartnerGuard.block!("pesquisa NPS (cirurgia #{task.id})", contact: contact)
       return 'paciente de parceiro (cerca)'
     end
+    return 'IA desligada de vez' if Crm::AiBlock.blocked?(contact) # 🛑 item 428
     return 'pediu para não receber mensagens' if quiet_contact?(contact)
 
     survey = (contact.additional_attributes || {})[MARK_KEY] || {}
@@ -489,7 +491,10 @@ class Crm::NpsSurvey # rubocop:disable Metrics/ClassLength
 
   # o paciente já escreveu algo depois da pesquisa (a conversa seguiu) ou pediu silêncio?
   # nao_perturbe / perda_* + sinais de quem não quer receber com a chavinha ligada (16/10)
+  # 🛑 item 428: IA desligada DE VEZ também cala a pesquisa, o obrigado e os lembretes dela
   def quiet_contact?(contact)
+    return true if Crm::AiBlock.blocked?(contact)
+
     quiet = QUIET_LABELS + Crm::StopSignals.robot_stop_labels(contact.account)
     contact.label_list.any? { |l| quiet.include?(l) || l.start_with?('perda_') }
   end

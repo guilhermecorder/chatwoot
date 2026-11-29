@@ -53,6 +53,7 @@ class Crm::MetaLeadWelcome
   def call(contact:, lead:, leadgen_id:)
     return :off unless enabled?
     return :old if too_old?(lead)
+    return :ia_desligada if Crm::AiBlock.blocked?(contact)
 
     params = template_values(contact, lead)
     missing = params.select { |_, v| v.blank? }.keys

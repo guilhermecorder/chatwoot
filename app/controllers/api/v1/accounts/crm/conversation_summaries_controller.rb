@@ -106,6 +106,12 @@ class Api::V1::Accounts::Crm::ConversationSummariesController < Api::V1::Account
   # o Atendente sem mandar emoji para ele.
   def toggle_responder
     paused = ActiveModel::Type::Boolean.new.cast(params[:paused])
+    # 🛑 item 428: paciente com a IA desligada DE VEZ — a chavinha da conversa não religa
+    if !paused && Crm::AiBlock.conversation_blocked?(@conversation)
+      return render json: { error: 'IA desligada de vez para este cliente: tire o bloqueio no botão vermelho.' },
+                    status: :unprocessable_entity
+    end
+
     value = paused ? { 'paused' => true, 'reason' => 'botao', 'by' => Current.user.name, 'at' => Time.current.iso8601 } : {}
     Cevico::AttributeMerge.merge!(@conversation) { |attrs| attrs.merge(Crm::ResponderAgentJob::STATE_KEY => value) }
     note = if paused
@@ -118,7 +124,38 @@ class Api::V1::Accounts::Crm::ConversationSummariesController < Api::V1::Account
     render json: { responder: responder_json }
   end
 
+  # POST /crm/conversation_summary/ai_block — 🛑 item 428 (27/11): o terceiro
+  # botão. blocked=true desliga a IA DE VEZ para o PACIENTE (todas as caixas e
+  # conversas, de agora e futuras; nenhum robô manda mensagem sozinho);
+  # blocked=false tira o bloqueio. Qualquer pessoa da equipe LIGA o bloqueio
+  # (é freio, como a trava do follow-up); TIRAR é só do administrador — nada
+  # religa sozinho, nem por engano de quem está atendendo.
+  def ai_block
+    contact = @conversation.contact
+    return render json: { error: 'Conversa sem contato.' }, status: :unprocessable_entity if contact.blank?
+
+    if ActiveModel::Type::Boolean.new.cast(params[:blocked])
+      unless Crm::AiBlock.blocked?(contact)
+        Crm::AiBlock.block!(contact, user: Current.user, reason: params[:reason], obs: params[:obs], conversation: @conversation)
+      end
+    elsif Crm::AiBlock.blocked?(contact)
+      return render json: { error: 'Só um administrador tira o bloqueio "IA desligada de vez".' }, status: :forbidden unless ai_block_admin?
+
+      Crm::AiBlock.unblock!(contact, user: Current.user, conversation: @conversation)
+    end
+    @conversation.reload
+    render json: { responder: responder_json }
+  end
+
   private
+
+  def ai_block_admin?
+    Current.account_user&.administrator? == true
+  end
+
+  def ai_block_json
+    Crm::AiBlock.as_json(@conversation.contact, can_unblock: ai_block_admin?)
+  end
 
   def conversation
     @conversation ||= Current.account.conversations.find_by!(display_id: params[:conversation_id])
@@ -160,7 +197,10 @@ class Api::V1::Accounts::Crm::ConversationSummariesController < Api::V1::Account
       by: state['by'],
       at: state['at'],
       # ⏱️ 13/11: quando a IA volta sozinha (ai_config.auto_resume) — nil = não volta
-      resume_at: auto_resume_at(cfg, state)
+      resume_at: (Crm::AiBlock.conversation_blocked?(@conversation) ? nil : auto_resume_at(cfg, state)),
+      # 🛑 item 428: o bloqueio do PACIENTE vem junto (a chavinha trava e o
+      # botão vermelho aparece mesmo em caixa sem atendente de IA)
+      block: ai_block_json
     }
   end
 

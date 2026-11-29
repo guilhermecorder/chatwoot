@@ -40,6 +40,8 @@ class AutomationRules::ActionService < ActionService
   # conversa de parceiro + ação que fala com o paciente = pula e registra no log
   def partner_blocked?(action_name)
     return false unless PARTNER_BLOCKED_ACTIONS.include?(action_name.to_s)
+    # 🛑 item 428: IA desligada DE VEZ para o paciente — a automação nativa também não fala com ele
+    return Crm::AiBlock.skip!("automação nativa '#{@rule.name}' · #{action_name}", conversation: @conversation) if Crm::AiBlock.conversation_blocked?(@conversation)
 
     @partner_conversation = Crm::PartnerGuard.partner_conversation?(@conversation) if @partner_conversation.nil?
     return false unless @partner_conversation

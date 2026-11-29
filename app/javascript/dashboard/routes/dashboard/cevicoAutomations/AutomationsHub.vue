@@ -3206,6 +3206,8 @@ const REASON_LABELS = {
   momento_perdido: 'cutucada vencida há horas — descartada (anti-rajada)',
   pausado_para_paciente:
     'follow-up pausado para o paciente (trava da atendente)',
+  ia_desligada_de_vez:
+    'IA desligada de vez para o paciente (botão vermelho da conversa)',
   trava_intervalo_minimo: 'trava: 30 min mínimos entre cutucadas',
   trava_teto_diario: 'trava: teto de 4 cutucadas por dia',
   trava_cadencia_completa: 'trava: cadência já saiu inteira (mensagens reais)',

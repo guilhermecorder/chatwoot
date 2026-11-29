@@ -215,7 +215,9 @@ module Crm::SegmentSender # rubocop:disable Metrics/ModuleLength
     account = segment.account
     src = Crm::SegmentBuilder.normalize_source(segment.source)
     out = {}
-    (Crm::OptOut.excluded_contact_ids(account) & contact_ids).each { |id| out[id] = 'não perturbe' }
+    # 🛑 IA desligada de vez (botão vermelho) — vem antes, com o motivo próprio
+    (Crm::AiBlock.blocked_contact_ids(account) & contact_ids).each { |id| out[id] = 'IA desligada de vez' }
+    (Crm::OptOut.excluded_contact_ids(account) & contact_ids).each { |id| out[id] ||= 'não perturbe' }
     if src['skip_future_appointment']
       (Crm::RecurringCampaign.future_appointment_contact_ids(account, now) & contact_ids).each { |id| out[id] ||= 'consulta marcada' }
     end

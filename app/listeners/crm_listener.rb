@@ -417,6 +417,8 @@ class CrmListener < BaseListener # rubocop:disable Metrics/ClassLength
     agent = (cfg['agents'] || {})['instagram'] || {}
     return unless agent['enabled'] == true
     return unless Array(agent['inbox_ids']).map(&:to_i).include?(conversation.inbox_id)
+    # 🛑 item 428: IA desligada DE VEZ para o paciente — nem responde nem o 👍 religa
+    return Crm::AiBlock.skip!('atendente instagram', conversation: conversation) if Crm::AiBlock.conversation_blocked?(conversation)
 
     if message.message_type == 'incoming'
       state = conversation.additional_attributes&.[]('cevico_atendente_ia') || {}
@@ -470,6 +472,8 @@ class CrmListener < BaseListener # rubocop:disable Metrics/ClassLength
       # embaixo do anexo; o Atendente lê como se fosse escrito) — em toda caixa
       # atendida, mesmo que a coluna não tenha dono ou o agente esteja pausado
       Crm::MediaReadingJob.perform_later(message.id) if Crm::MediaReadingService.message_has_media?(message)
+      # 🛑 IA desligada DE VEZ para o cliente (botão vermelho)
+      return Crm::AiBlock.skip!('atendente whatsapp', conversation: conversation) if Crm::AiBlock.conversation_blocked?(conversation)
       return if skip_agent
 
       key = responder_owner_for(conversation, agents)
@@ -488,6 +492,8 @@ class CrmListener < BaseListener # rubocop:disable Metrics/ClassLength
       Crm::ResponderAgentJob.set(wait: responder_delay(agents[key])).perform_later(conversation.id, message.id, key)
     else # outgoing: só importa para quem está AO VIVO
       return unless agents.values.any? { |a| Crm::ResponderAgentJob.live_mode?(a) }
+      # 🛑 item 428: com a IA desligada de vez, o 👍 não religa nada (nem a nota engana)
+      return if Crm::AiBlock.conversation_blocked?(conversation)
       # item 212 (23/09): SÓ pessoa de verdade pausa — robô de follow-up,
       # jornada, lembretes, campanhas e o próprio agente são "sistema"
       return unless human_outgoing?(message)
