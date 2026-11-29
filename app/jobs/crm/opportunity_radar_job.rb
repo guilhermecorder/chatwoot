@@ -7,6 +7,12 @@ class Crm::OpportunityRadarJob < ApplicationJob
 
   TZ = ActiveSupport::TimeZone['America/Sao_Paulo']
 
+  # chave do agente → serviço (o Radar da Jornada é o mesmo motor, item 427)
+  RADARS = {
+    'opportunity' => Crm::OpportunityRadarService,
+    'journey_radar' => Crm::JourneyRadarService
+  }.freeze
+
   # Sem argumentos = rodada do cron (todas as contas, janela de horário).
   # Com account_id + overrides = radar PONTUAL pedido na tela (roda uma vez).
   def perform(account_id = nil, overrides = {})
@@ -22,22 +28,29 @@ class Crm::OpportunityRadarJob < ApplicationJob
 
     CrmSetting.find_each do |settings|
       agents = (settings.ai_config || {})['agents'] || {}
-      radar = agents['opportunity'] || {}
-      # opt-in explícito: só roda com o interruptor LIGADO (enabled == true)
-      next unless radar['enabled'] == true
-      # sem vigia (formato novo) nem coluna (formato antigo) = radar desligado
-      next if Array(radar['watchers']).empty? && Array(radar['stage_ids']).empty?
-
-      result = Crm::OpportunityRadarService.new(account: settings.account).call
-      Rails.logger.info "[Crm::OpportunityRadar] account=#{settings.account_id} #{result.inspect}"
-    rescue StandardError => e
-      Rails.logger.error "[Crm::OpportunityRadar] account=#{settings.account_id} falhou: #{e.message}"
-      Crm::CronHealth.failed!('radar', e, account: settings.account) # 🚨 #217: avisa se repetir
+      # 📡 item 427: os dois Radares (entrada e jornada), cada um com o seu
+      # interruptor — um falhar não impede o outro de rodar
+      RADARS.each do |agent_key, service_class|
+        run_radar(settings, agents[agent_key] || {}, service_class)
+      end
     end
     Crm::CronHealth.ran!('radar') # 🚨 #217: sinal de vida da rodada (o vigia confere)
   end
 
   private
+
+  def run_radar(settings, radar, service_class)
+    # opt-in explícito: só roda com o interruptor LIGADO (enabled == true)
+    return unless radar['enabled'] == true
+    # sem vigia (formato novo) nem coluna (formato antigo) = radar desligado
+    return if Array(radar['watchers']).empty? && Array(radar['stage_ids']).empty?
+
+    result = service_class.new(account: settings.account).call
+    Rails.logger.info "[#{service_class.name}] account=#{settings.account_id} #{result.inspect}"
+  rescue StandardError => e
+    Rails.logger.error "[#{service_class.name}] account=#{settings.account_id} falhou: #{e.message}"
+    Crm::CronHealth.failed!('radar', e, account: settings.account) # 🚨 #217: avisa se repetir
+  end
 
   # expediente (07:30–18:00 SP): toda execução do cron (a cada 10 min).
   # noite/madrugada: só nas janelas de 4 em 4 horas (20h, 00h, 04h).

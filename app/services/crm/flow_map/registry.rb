@@ -29,6 +29,7 @@ module Crm::FlowMap::Registry
     Crm::FlowMap::Flows::Sales,
     Crm::FlowMap::Flows::Closing,
     Crm::FlowMap::Flows::Opportunity,
+    Crm::FlowMap::Flows::JourneyRadar, # 📡 item 427
     Crm::FlowMap::Flows::Form,
     Crm::FlowMap::Flows::ColumnAutomations,
     Crm::FlowMap::Flows::Campaigns,

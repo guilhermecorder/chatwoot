@@ -20,6 +20,8 @@ class Api::V1::Accounts::Crm::AiDashboardsController < Api::V1::Accounts::BaseCo
                 what: 'resume as respostas dos formulários no card do paciente' },
     'opportunity' => { name: 'Radar de Oportunidades', icon: 'i-lucide-radar', color: '#DC2626',
                        what: 'vigia colunas do CRM e avisa o painel quando um lead esfria' },
+    'journey_radar' => { name: 'Radar da Jornada', icon: 'i-lucide-route', color: '#0F766E',
+                         what: 'vigia da consulta marcada ao pós-op e avisa o painel quando o paciente precisa de atenção' },
     'closing' => { name: 'Monitor de Fechamento', icon: 'i-lucide-handshake', color: '#B8860B',
                    what: 'detecta fechamentos (valor, pagamento, data) e move o card' },
     'nps' => { name: 'Agente de NPS', icon: 'i-lucide-star', color: '#D97706',

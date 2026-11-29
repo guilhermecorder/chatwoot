@@ -219,11 +219,12 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
     cfg = settings&.ai_config || {}
     alerts = Array(cfg.dig('opportunity_state', 'alerts')).reverse
     # Radar desligado: só os avisos extras (ligação perdida 167, "não vou" 168) aparecem
-    alerts = alerts.select { |a| Crm::RadarExtraAlerts.extra?(a) } unless cfg.dig('agents', 'opportunity', 'enabled') == true
-    # o popup é da tela do atendente ESPECÍFICO: aviso direcionado a mim,
-    # ou aviso geral (sem destino) quando não sou admin
+    # 📡 item 427: cada Radar (entrada e jornada) tem o seu interruptor
+    alerts = alerts.select { |a| Crm::RadarAudience.radar_enabled?(a, cfg) }
+    # o popup é da tela do atendente ESPECÍFICO: aviso direcionado a mim
+    # (sozinha ou junto com outra pessoa), ou aviso geral quando não sou admin
     alerts = alerts.select do |a|
-      a['user_id'].present? ? a['user_id'].to_i == Current.user.id : !Current.account_user.administrator?
+      Crm::RadarAudience.targeted?(a) ? Crm::RadarAudience.for_user?(a, Current.user.id) : !Current.account_user.administrator?
     end
     # 🔒 item 325: ligação travada tem a sua própria janela (CevicoCallLock) — aqui não repete
     alerts = alerts.reject { |a| a['lock'] == true }
@@ -237,7 +238,7 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
       minutes = ((Time.current - conversation.waiting_since) / 60).floor
       next if minutes < POPUP_WAIT_MINUTES
 
-      a.merge('waiting_minutes' => minutes)
+      Crm::RadarAudience.present(a).merge('waiting_minutes' => minutes)
     end.first
 
     render json: { alert: live, radar: radar_status(cfg) }
@@ -1058,11 +1059,11 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
     settings = CrmSetting.find_by(account: account)
     state = settings&.ai_config&.dig('opportunity_state') || {}
     alerts = Array(state['alerts']).reverse
-    alerts = alerts.select { |a| a['user_id'].blank? || a['user_id'].to_i == Current.user.id } unless Current.account_user.administrator?
+    alerts = alerts.select { |a| Crm::RadarAudience.visible_to?(a, Current.user.id) } unless Current.account_user.administrator?
     alerts = visible_robot_alerts(alerts)
     {
       last_run_at: state['last_run_at'],
-      alerts: with_conversation_info(alerts.first(10)),
+      alerts: with_conversation_info(alerts.first(10)).map { |a| Crm::RadarAudience.present(a) },
       efficacy: radar_efficacy_json(state)
     }
   end

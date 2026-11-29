@@ -596,6 +596,11 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
                                 opportunity: agent_fields + [:wait_minutes, :lookback_hours, :response_goal_minutes,
                                                              { stage_ids: [],
                                                                watchers: %i[stage_id user_id lookback_hours] }],
+                                # 📡 item 427: Radar da Jornada (Agendamento de Consulta → Consulta Pós Op)
+                                # (vigia com "passa para": backup_user_id depois de backup_after_minutes sem resposta)
+                                journey_radar: agent_fields + [:wait_minutes,
+                                                               { watchers: %i[stage_id user_id lookback_hours
+                                                                              backup_user_id backup_after_minutes] }],
                                 # 🌾 Colheitadeira (item 128): tamanho/frio/teto/dia + caixa e modelo
                                 harvest: agent_fields + [:monthly_size, :cold_days, :daily_cap, :day_of_month,
                                                          :inbox_id, :require_approval, :message_preview, :mode,
@@ -3113,6 +3118,7 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
       'form' => Crm::FormInsightService::SYSTEM_PROMPT,
       'scheduler' => Crm::AppointmentExtractionService::SYSTEM_PROMPT,
       'opportunity' => Crm::OpportunityRadarService::SYSTEM_PROMPT,
+      'journey_radar' => Crm::JourneyRadarService::SYSTEM_PROMPT,
       'closing' => Crm::SurgeryClosingService::SYSTEM_PROMPT,
       'nps' => Crm::NpsService::SYSTEM_PROMPT,
       'sales' => Crm::SalesCoachService::SYSTEM_PROMPT,
@@ -3150,6 +3156,8 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
       opportunity_last_run_at: cfg.dig('opportunity_state', 'last_run_at'),
       opportunity_alerts_count: visible_alerts_count(cfg),
       opportunity_last_run: cfg.dig('opportunity_state', 'last_run'),
+      # 📡 item 427: última rodada do Radar da Jornada (memória separada)
+      journey_radar_last_run: cfg.dig('opportunity_state', 'journey_last_run'),
       sales_insights: cfg.dig('agents', 'sales', 'insights'),
       instagram_events: Array(cfg.dig('instagram_state', 'events')).first(30),
       # 🗣️ rodada 188: Roteiro CEVICO (fonte única) + registro/sombra do Atendente de Agendamento
@@ -3240,8 +3248,11 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
             {
               stage_id: w['stage_id'].to_i,
               user_id: w['user_id'].presence&.to_i,
-              lookback_hours: w['lookback_hours'].presence&.to_i || 24
-            }
+              lookback_hours: w['lookback_hours'].presence&.to_i || 24,
+              # 📡 item 427: "passa para" do Radar da Jornada
+              backup_user_id: w['backup_user_id'].presence&.to_i,
+              backup_after_minutes: w['backup_after_minutes'].presence&.to_i
+            }.compact
           end,
           draft: agent_draft_json(agents.dig(key, 'draft')),
           # Rodada 2 (achado #338): rascunho antigo com token gravado só avisa que existe
@@ -3374,7 +3385,7 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
     alerts = Array(cfg.dig('opportunity_state', 'alerts'))
     return alerts.size if Current.account_user.administrator?
 
-    alerts.count { |a| a['user_id'].blank? || a['user_id'].to_i == Current.user.id }
+    alerts.count { |a| Crm::RadarAudience.visible_to?(a, Current.user.id) }
   end
 
   def meta_ads_json(s)

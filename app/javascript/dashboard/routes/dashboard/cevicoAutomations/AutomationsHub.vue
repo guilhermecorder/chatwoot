@@ -182,6 +182,17 @@ const aiAgents = ref({
     wait_minutes: 10,
     response_goal_minutes: 15,
   },
+  // 📡 item 427: Radar da Jornada — mesmo motor, vigias próprias
+  journey_radar: {
+    enabled: false,
+    prompt: '',
+    model: '',
+    effort: '',
+    has_draft: false,
+    default_prompt: '',
+    watchers: [],
+    wait_minutes: 15,
+  },
   mentor: {
     enabled: false,
     prompt: '',
@@ -389,16 +400,26 @@ const LOOKBACK_OPTIONS = [
   { value: 48, label: 'últimas 48 horas' },
 ];
 
-const addWatcher = () => {
-  aiAgents.value.opportunity.watchers.push({
-    stage_id: '',
-    user_id: null,
-    lookback_hours: 24,
-  });
+// 📡 item 427: os dois Radares (entrada e jornada) usam o mesmo formulário de vigias
+const RADAR_KEYS = ['opportunity', 'journey_radar'];
+const addWatcher = (key = 'opportunity') => {
+  const watcher = { stage_id: '', user_id: null, lookback_hours: 24 };
+  // Radar da Jornada: "passa para" outra pessoa depois de 30 min sem resposta
+  if (key === 'journey_radar') {
+    watcher.backup_user_id = null;
+    watcher.backup_after_minutes = 30;
+  }
+  aiAgents.value[key].watchers.push(watcher);
 };
-const removeWatcher = idx => {
-  aiAgents.value.opportunity.watchers.splice(idx, 1);
+const removeWatcher = (idx, key = 'opportunity') => {
+  aiAgents.value[key].watchers.splice(idx, 1);
 };
+// mesma coluna em duas vigias = o aviso aparece no painel das duas pessoas
+const sharedStage = (key, w) =>
+  !!w.stage_id &&
+  aiAgents.value[key].watchers.filter(
+    x => String(x.stage_id) === String(w.stage_id)
+  ).length > 1;
 
 // Radar PONTUAL: varredura única (coluna + atendente + etiqueta + período),
 // roda uma vez e NÃO fica ativa — diferente do Radar perene acima
@@ -423,7 +444,10 @@ const runSweep = async () => {
   }
 };
 
-const radarLastRun = () => settings.value?.ai?.opportunity_last_run || null;
+const radarLastRun = (key = 'opportunity') =>
+  (key === 'journey_radar'
+    ? settings.value?.ai?.journey_radar_last_run
+    : settings.value?.ai?.opportunity_last_run) || null;
 
 // ── Colunas onde o Secretário da Agenda ATUA ──
 // Cada coluna marcada ganha (por baixo) uma automação "card entrou →
@@ -1640,7 +1664,7 @@ const loadedValues = ref({});
 const snapshotAgent = key => {
   const a = aiAgents.value[key];
   const snap = { prompt: a.prompt, model: a.model, effort: a.effort };
-  if (key === 'opportunity') {
+  if (RADAR_KEYS.includes(key)) {
     snap.watchers = JSON.parse(JSON.stringify(a.watchers || []));
     snap.wait_minutes = a.wait_minutes;
     snap.response_goal_minutes = a.response_goal_minutes;
@@ -1712,7 +1736,7 @@ const discardEdit = key => {
     a.prompt = snap.prompt;
     a.model = snap.model;
     a.effort = snap.effort;
-    if (key === 'opportunity') {
+    if (RADAR_KEYS.includes(key)) {
       a.watchers = JSON.parse(JSON.stringify(snap.watchers || []));
       a.wait_minutes = snap.wait_minutes;
       a.response_goal_minutes = snap.response_goal_minutes;
@@ -1782,15 +1806,28 @@ const packAgentFields = key => {
     model: a.model,
     effort: a.effort,
   };
-  if (key === 'opportunity') {
+  if (RADAR_KEYS.includes(key)) {
     fields.watchers = (a.watchers || [])
       .filter(w => w.stage_id)
-      .map(w => ({
-        stage_id: Number(w.stage_id),
-        user_id: w.user_id || null,
-        lookback_hours: Number(w.lookback_hours) || 24,
-      }));
-    fields.wait_minutes = Number(a.wait_minutes) || 10;
+      .map(w => {
+        const watcher = {
+          stage_id: Number(w.stage_id),
+          user_id: w.user_id || null,
+          lookback_hours: Number(w.lookback_hours) || 24,
+        };
+        if (key === 'journey_radar') {
+          watcher.backup_user_id = w.backup_user_id || null;
+          watcher.backup_after_minutes = Math.max(
+            5,
+            Number(w.backup_after_minutes) || 30
+          );
+        }
+        return watcher;
+      });
+    fields.wait_minutes =
+      Number(a.wait_minutes) || (key === 'journey_radar' ? 15 : 10);
+  }
+  if (key === 'opportunity') {
     fields.response_goal_minutes = Number(a.response_goal_minutes) || 15;
   }
   if (key === 'instagram') {
@@ -2166,6 +2203,32 @@ const AGENT_META = {
     ],
     suggestion:
       'Classificação simples e frequente — Haiku mantém o custo baixinho.',
+  },
+  // 📡 item 427: o segundo Radar — da consulta marcada ao pós-operatório
+  journey_radar: {
+    title: 'Radar da Jornada',
+    icon: 'i-lucide-route',
+    gradient: 'linear-gradient(135deg, #0F766E, #2DD4BF)',
+    color: '#0F766E',
+    tag: 'Não perder paciente',
+    description:
+      'O segundo Radar: vigia a jornada depois da entrada (consulta marcada, exame, indicação, cirurgia, pós-operatório) e avisa no Meu Painel quem está esperando resposta e precisa de atenção — dúvida sobre a cirurgia, remarcar, ansiedade, queixa no pós-op.',
+    triggers: [
+      {
+        icon: 'i-lucide-clock',
+        label: 'Auditoria automática a cada 10 minutos',
+      },
+      {
+        icon: 'i-lucide-house',
+        label: 'Aviso no Meu Painel de quem cuida da coluna',
+      },
+      {
+        icon: 'i-lucide-users',
+        label: 'A mesma coluna pode avisar duas pessoas',
+      },
+    ],
+    suggestion:
+      'Mesma classificação simples do Radar da entrada — Haiku mantém o custo baixinho.',
   },
   closing: {
     title: 'Monitor de Fechamento',
@@ -2662,7 +2725,7 @@ const AGENT_GROUPS = [
   {
     title: 'Vendas e fechamento',
     icon: '💰',
-    keys: ['sales', 'closing', 'opportunity', 'form'],
+    keys: ['sales', 'closing', 'opportunity', 'journey_radar', 'form'],
   },
   {
     title: 'Marketing e aquisição',
@@ -2807,6 +2870,7 @@ const loadAgents = async () => {
     lookback_hours: a.opportunity?.lookback_hours || 24,
   }));
   const oppDraft = a.opportunity?.draft || null;
+  const journeyDraft = a.journey_radar?.draft || null;
   const harvestDraft = a.harvest?.draft || null;
   const managerDraft = a.manager?.draft || null;
   const auditorDraft = a.auditor?.draft || null;
@@ -2874,6 +2938,20 @@ const loadAgents = async () => {
         oppDraft?.response_goal_minutes ||
         a.opportunity?.response_goal_minutes ||
         15,
+    },
+    // 📡 item 427: Radar da Jornada (rascunho vence o publicado nos campos)
+    journey_radar: {
+      ...load('journey_radar'),
+      watchers: (journeyDraft?.watchers?.length
+        ? journeyDraft.watchers
+        : a.journey_radar?.watchers || []
+      ).map(w => ({
+        ...w,
+        backup_user_id: w.backup_user_id || null,
+        backup_after_minutes: w.backup_after_minutes || 30,
+      })),
+      wait_minutes:
+        journeyDraft?.wait_minutes || a.journey_radar?.wait_minutes || 15,
     },
     mentor: load('mentor'),
     // 🎙️ rodada 195: campos do Agente de Ligação (rascunho vence o publicado
@@ -6226,9 +6304,9 @@ v-if="ev.note" class="text-n-slate-9"
                       </div>
                     </div>
 
-                    <!-- Config específica do Radar de Oportunidades (perene) -->
+                    <!-- Config específica dos Radares (perenes): entrada e jornada (item 427) -->
                     <div
-                      v-if="key === 'opportunity'"
+                      v-if="RADAR_KEYS.includes(key)"
                       class="cv-sub p-4 mb-4 space-y-3"
                     >
                       <!-- O que ele monitora, direto ao ponto -->
@@ -6241,10 +6319,22 @@ v-if="ev.note" class="text-n-slate-9"
                           avisa no <b>Meu Painel</b> do atendente escolhido ·
                           <b>nunca fala com o paciente</b>.
                         </p>
-                        <p v-if="radarLastRun()" class="text-n-slate-10 mt-0.5">
-                          Última rodada: {{ radarLastRun().candidates }} no
-                          filtro · {{ radarLastRun().analyzed }} analisados ·
-                          {{ radarLastRun().new_alerts }} novos avisos
+                        <p
+                          v-if="key === 'journey_radar'"
+                          class="text-n-slate-10 mt-0.5"
+                        >
+                          🧭 Feito para a jornada depois da entrada: consulta
+                          marcada, exame, indicação, cirurgia e pós-operatório.
+                          Mesma coluna em duas vigias = o aviso aparece no
+                          painel das duas pessoas.
+                        </p>
+                        <p
+                          v-if="radarLastRun(key)"
+                          class="text-n-slate-10 mt-0.5"
+                        >
+                          Última rodada: {{ radarLastRun(key).candidates }} no
+                          filtro · {{ radarLastRun(key).analyzed }} analisados ·
+                          {{ radarLastRun(key).new_alerts }} novos avisos
                         </p>
                       </div>
 
@@ -6264,8 +6354,11 @@ v-if="ev.note" class="text-n-slate-9"
                       </div>
 
                       <!-- Meta de tempo de atendimento: vira o relatório pessoal
-                   de cada atendente no Meu Painel -->
-                      <div class="cv-sub px-3 py-2.5">
+                   de cada atendente no Meu Painel (só no Radar da entrada) -->
+                      <div
+                        v-if="key === 'opportunity'"
+                        class="cv-sub px-3 py-2.5"
+                      >
                         <div
                           class="flex items-center gap-2 flex-wrap text-xs text-n-slate-11"
                         >
@@ -6322,48 +6415,111 @@ v-if="ev.note" class="text-n-slate-9"
                             <div
                               v-for="(w, wi) in agent.watchers"
                               :key="wi"
-                              class="flex flex-col sm:flex-row sm:items-end gap-2 cv-sub px-3 py-2.5"
+                              class="cv-sub px-3 py-2.5 space-y-2"
                             >
-                              <div class="flex-1 min-w-0">
-                                <label
-                                  class="text-[10px] font-medium text-n-slate-9 block mb-0.5 flex items-center gap-1"
-                                >
-                                  <span
-                                    class="i-lucide-columns-3 text-[10px]"
-                                    style="color: #dc2626"
-                                  />
-                                  Coluna vigiada
-                                </label>
-                                <select
-                                  v-model="w.stage_id"
-                                  :disabled="!editingAgent[key]"
-                                  class="cv-input !h-8 w-full text-xs disabled:opacity-70 disabled:cursor-not-allowed"
-                                >
-                                  <option value="" disabled>
-                                    Escolha a coluna…
-                                  </option>
-                                  <option
-                                    v-for="s in allStages"
-                                    :key="s.id"
-                                    :value="s.id"
+                              <div
+                                class="flex flex-col sm:flex-row sm:items-end gap-2"
+                              >
+                                <div class="flex-1 min-w-0">
+                                  <label
+                                    class="text-[10px] font-medium text-n-slate-9 block mb-0.5 flex items-center gap-1"
                                   >
-                                    {{ s.name }} ({{ s.pipeline }})
-                                  </option>
-                                </select>
+                                    <span
+                                      class="i-lucide-columns-3 text-[10px]"
+                                      style="color: #dc2626"
+                                    />
+                                    Coluna vigiada
+                                  </label>
+                                  <select
+                                    v-model="w.stage_id"
+                                    :disabled="!editingAgent[key]"
+                                    class="cv-input !h-8 w-full text-xs disabled:opacity-70 disabled:cursor-not-allowed"
+                                  >
+                                    <option value="" disabled>
+                                      Escolha a coluna…
+                                    </option>
+                                    <option
+                                      v-for="s in allStages"
+                                      :key="s.id"
+                                      :value="s.id"
+                                    >
+                                      {{ s.name }} ({{ s.pipeline }})
+                                    </option>
+                                  </select>
+                                </div>
+                                <div class="flex-1 min-w-0">
+                                  <label
+                                    class="text-[10px] font-medium text-n-slate-9 block mb-0.5"
+                                    >Avisar no painel de</label
+                                  >
+                                  <select
+                                    v-model="w.user_id"
+                                    :disabled="!editingAgent[key]"
+                                    class="cv-input !h-8 w-full text-xs disabled:opacity-70 disabled:cursor-not-allowed"
+                                  >
+                                    <option :value="null">
+                                      👥 Todos os atendentes
+                                    </option>
+                                    <option
+                                      v-for="ag in teamAgents"
+                                      :key="ag.id"
+                                      :value="ag.id"
+                                    >
+                                      {{ ag.available_name || ag.name }}
+                                    </option>
+                                  </select>
+                                </div>
+                                <div class="flex-1 min-w-0">
+                                  <label
+                                    class="text-[10px] font-medium text-n-slate-9 block mb-0.5"
+                                    >Olhando o movimento das</label
+                                  >
+                                  <select
+                                    v-model.number="w.lookback_hours"
+                                    :disabled="!editingAgent[key]"
+                                    class="cv-input !h-8 w-full text-xs disabled:opacity-70 disabled:cursor-not-allowed"
+                                  >
+                                    <option
+                                      v-for="o in LOOKBACK_OPTIONS"
+                                      :key="o.value"
+                                      :value="o.value"
+                                    >
+                                      {{ o.label }}
+                                    </option>
+                                  </select>
+                                </div>
+                                <button
+                                  v-if="editingAgent[key]"
+                                  class="text-n-slate-9 hover:text-red-500 i-lucide-trash-2 text-sm flex-shrink-0 self-end sm:self-auto sm:mb-2"
+                                  title="Remover esta vigia"
+                                  @click="removeWatcher(wi, key)"
+                                />
                               </div>
-                              <div class="flex-1 min-w-0">
-                                <label
-                                  class="text-[10px] font-medium text-n-slate-9 block mb-0.5"
-                                  >Avisar no painel de</label
-                                >
-                                <select
-                                  v-model="w.user_id"
+                              <!-- 📡 item 427: "se ninguém responder em N min, passa para" (Radar da Jornada) -->
+                              <div
+                                v-if="key === 'journey_radar'"
+                                class="flex items-center gap-2 flex-wrap text-[11px] text-n-slate-11"
+                              >
+                                <span
+                                  class="i-lucide-arrow-right-left text-xs"
+                                  style="color: #0f766e"
+                                />
+                                Se o paciente continuar sem resposta por
+                                <input
+                                  v-model.number="w.backup_after_minutes"
+                                  type="number"
+                                  min="5"
                                   :disabled="!editingAgent[key]"
-                                  class="cv-input !h-8 w-full text-xs disabled:opacity-70 disabled:cursor-not-allowed"
+                                  class="cv-input !h-7 text-xs disabled:opacity-70 disabled:cursor-not-allowed"
+                                  style="width: 4rem"
+                                />
+                                min, passar o aviso para
+                                <select
+                                  v-model="w.backup_user_id"
+                                  :disabled="!editingAgent[key]"
+                                  class="cv-input !h-7 text-xs w-full sm:w-48 disabled:opacity-70 disabled:cursor-not-allowed"
                                 >
-                                  <option :value="null">
-                                    👥 Todos os atendentes
-                                  </option>
+                                  <option :value="null">ninguém</option>
                                   <option
                                     v-for="ag in teamAgents"
                                     :key="ag.id"
@@ -6373,33 +6529,15 @@ v-if="ev.note" class="text-n-slate-9"
                                   </option>
                                 </select>
                               </div>
-                              <div class="flex-1 min-w-0">
-                                <label
-                                  class="text-[10px] font-medium text-n-slate-9 block mb-0.5"
-                                  >Olhando o movimento das</label
-                                >
-                                <select
-                                  v-model.number="w.lookback_hours"
-                                  :disabled="!editingAgent[key]"
-                                  class="cv-input !h-8 w-full text-xs disabled:opacity-70 disabled:cursor-not-allowed"
-                                >
-                                  <option
-                                    v-for="o in LOOKBACK_OPTIONS"
-                                    :key="o.value"
-                                    :value="o.value"
-                                  >
-                                    {{ o.label }}
-                                  </option>
-                                </select>
-                              </div>
-                              <button
-                                v-if="editingAgent[key]"
-                                class="text-n-slate-9 hover:text-red-500 i-lucide-trash-2 text-sm flex-shrink-0 self-end sm:self-auto sm:mb-2"
-                                title="Remover esta vigia"
-                                @click="removeWatcher(wi)"
-                              />
                             </div>
                           </div>
+                          <p
+                            v-if="agent.watchers.some(w => sharedStage(key, w))"
+                            class="text-[11px] text-n-slate-10 mb-2"
+                          >
+                            👥 Há coluna em mais de uma vigia: o aviso dessa
+                            coluna aparece no painel de todas essas pessoas.
+                          </p>
                           <button
                             v-if="editingAgent[key]"
                             class="cv-btn cv-btn-sm cv-btn-ghost border-dashed"
@@ -6407,7 +6545,7 @@ v-if="ev.note" class="text-n-slate-9"
                               border-color: rgba(220, 38, 38, 0.5);
                               color: #dc2626;
                             "
-                            @click="addWatcher"
+                            @click="addWatcher(key)"
                           >
                             <span class="i-lucide-plus text-xs" />
                             Vigiar outra coluna
@@ -6415,8 +6553,9 @@ v-if="ev.note" class="text-n-slate-9"
                         </template>
                       </div>
 
-                      <!-- Radar pontual: roda uma vez, não fica ativo -->
+                      <!-- Radar pontual: roda uma vez, não fica ativo (só o da entrada) -->
                       <div
+                        v-if="key === 'opportunity'"
                         class="border-t border-n-weak pt-3 flex items-center gap-2 flex-wrap"
                       >
                         <button
@@ -8453,7 +8592,7 @@ v-else class="text-[11px] text-n-slate-10"
                   </div>
                   <p class="text-[11px] text-n-slate-10 truncate">
                     {{ resolvedModel(key, agent)
-                    }}<template v-if="key === 'opportunity'">
+                    }}<template v-if="RADAR_KEYS.includes(key)">
                       · {{ agent.watchers.length }} coluna(s) vigiada(s)
                     </template>
                   </p>

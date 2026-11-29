@@ -24,6 +24,13 @@ class Crm::OpportunityRadarService
   ALERT_TTL = 24.hours
   HISTORY_LIMIT = 500         # detecções guardadas p/ o Dashboard
   MAX_MESSAGES = 40
+  # 📡 item 427: o Radar da Jornada (Crm::JourneyRadarService) usa o MESMO
+  # motor e a MESMA lista de avisos do Meu Painel, mas guarda a sua própria
+  # memória de "já analisei" e a sua própria "última rodada"
+  RADAR_TAG = nil
+  DEFAULT_BACKUP_MINUTES = 30 # "passa para" a reserva depois de 30 min sem resposta
+  CHECKED_KEY = 'checked'.freeze
+  LAST_RUN_KEY = 'last_run'.freeze
 
   OUTPUT_SCHEMA = {
     type: 'object',
@@ -87,13 +94,13 @@ class Crm::OpportunityRadarService
     # com o estado fresco para não apagar o que entrou/saiu enquanto a IA rodava
     @state_at_start = state.deep_dup
     kept_alerts = still_valid_alerts(state['alerts'])
-    checked = prune_checked(state['checked'])
+    checked = prune_checked(state[self.class::CHECKED_KEY])
     history = Array(state['history'])
 
     analyzed = 0
     total_candidates = 0
     new_alerts = []
-    max = manual? ? MAX_ANALYSES_MANUAL : MAX_ANALYSES_PER_RUN
+    max = manual? ? self.class::MAX_ANALYSES_MANUAL : self.class::MAX_ANALYSES_PER_RUN
 
     effective_watchers.each do |watcher|
       candidates = candidate_conversations(watcher).to_a
@@ -118,7 +125,8 @@ class Crm::OpportunityRadarService
           'conversation_id' => conversation.display_id,
           'detected_at' => Time.current.iso8601,
           'user_id' => watcher[:user_id],
-          'stage_name' => stage_of(conversation)&.name
+          'stage_name' => stage_of(conversation)&.name,
+          'radar' => self.class::RADAR_TAG
         }.compact
       end
     end
@@ -146,17 +154,22 @@ class Crm::OpportunityRadarService
   # Compat: config antiga (stage_ids + lookback_hours únicos) vira vigia
   # sem direcionamento até ser salva de novo pela tela.
   def watchers
-    list = Array(agent_config['watchers']).filter_map do |w|
-      stage_id = w['stage_id'].to_i
-      next if stage_id.zero?
-
-      { stage_id: stage_id, user_id: w['user_id'].presence&.to_i, lookback_hours: normalize_hours(w['lookback_hours']) }
-    end
+    list = Array(agent_config['watchers']).filter_map { |w| parse_watcher(w) }
     return list if list.any?
 
     Array(agent_config['stage_ids']).map(&:to_i).reject(&:zero?).map do |stage_id|
       { stage_id: stage_id, user_id: nil, lookback_hours: normalize_hours(agent_config['lookback_hours']) }
     end
+  end
+
+  def parse_watcher(raw)
+    stage_id = raw['stage_id'].to_i
+    return if stage_id.zero?
+
+    { stage_id: stage_id, user_id: raw['user_id'].presence&.to_i, lookback_hours: normalize_hours(raw['lookback_hours']),
+      # 📡 item 427: "se ninguém responder em N min, passa para" (Radar da Jornada)
+      backup_user_id: raw['backup_user_id'].presence&.to_i,
+      backup_after_minutes: raw['backup_after_minutes'].presence&.to_i }
   end
 
   # radar pontual: monta vigias descartáveis a partir dos overrides
@@ -184,7 +197,7 @@ class Crm::OpportunityRadarService
 
   def wait_minutes
     m = agent_config['wait_minutes'].to_i
-    m.positive? ? m : DEFAULT_WAIT_MINUTES
+    m.positive? ? m : self.class::DEFAULT_WAIT_MINUTES
   end
 
   # conversas abertas de contatos na coluna da vigia, com o paciente
@@ -222,7 +235,7 @@ class Crm::OpportunityRadarService
       model: model,
       max_tokens: 512,
       system_: cached_system,
-      output_config: output_config_for({ type: 'json_schema', schema: OUTPUT_SCHEMA }),
+      output_config: output_config_for({ type: 'json_schema', schema: self.class::OUTPUT_SCHEMA }),
       messages: [{ role: 'user', content: transcript }]
     )
     record_usage(message)
@@ -237,6 +250,7 @@ class Crm::OpportunityRadarService
   def build_alert(conversation, verdict, watcher)
     contact = conversation.contact
     stage = stage_of(conversation)
+    audience = audience_fields(stage&.id || watcher[:stage_id], watcher)
     {
       'conversation_id' => conversation.display_id,
       'contact_id' => conversation.contact_id,
@@ -247,11 +261,49 @@ class Crm::OpportunityRadarService
       'waiting_since' => conversation.waiting_since&.iso8601,
       'motivo' => verdict['motivo'],
       'acao' => verdict['acao'],
-      # painel de destino do aviso (nil = aparece para todos)
-      'user_id' => watcher[:user_id],
-      'user_name' => target_user_name(watcher[:user_id]),
       'created_at' => Time.current.iso8601
+    }.merge(audience)
+  end
+
+  # para quem vai o aviso (nil = aparece para todos). 📡 item 427: a mesma
+  # coluna pode avisar DUAS pessoas (duas vigias na coluna) e uma vigia pode
+  # ter "passa para" (reserva depois de N min sem resposta)
+  def audience_fields(stage_id, watcher)
+    targets = target_user_ids(stage_id, watcher)
+    fields = {
+      'user_id' => targets.first,
+      'user_name' => targets.filter_map { |id| target_user_name(id) }.join(' e ').presence
     }
+    fields['user_ids'] = targets if targets.size > 1
+    fields['radar'] = self.class::RADAR_TAG if self.class::RADAR_TAG
+    fields.merge(backup_for(stage_id, watcher, targets))
+  end
+
+  # 📡 item 427: vigia com "passa para" — o aviso começa com a pessoa da vigia
+  # e, se o paciente continuar sem resposta depois de N minutos, passa para a
+  # pessoa de reserva (Crm::RadarAudience decide na hora de mostrar). Só vale
+  # quando o aviso tem UMA pessoa (com duas, as duas já veem).
+  def backup_for(stage_id, watcher, targets)
+    return {} unless targets.size == 1
+
+    source = effective_watchers.find { |w| w[:stage_id] == stage_id && w[:backup_user_id].present? } || watcher
+    backup_id = source[:backup_user_id]
+    return {} if backup_id.blank? || backup_id == targets.first
+
+    minutes = [source[:backup_after_minutes].to_i, 0].max.nonzero? || DEFAULT_BACKUP_MINUTES
+    { 'backup_user_id' => backup_id,
+      'backup_user_name' => target_user_name(backup_id),
+      'escalate_at' => (Time.current + minutes.minutes).iso8601 }
+  end
+
+  # quem recebe o aviso da coluna: todas as vigias daquela coluna. Se alguma
+  # delas é "todos os atendentes" (sem pessoa), o aviso vai para todos ([]).
+  def target_user_ids(stage_id, watcher)
+    same = effective_watchers.select { |w| w[:stage_id] == stage_id }
+    same = [watcher] if same.empty?
+    return [] if same.any? { |w| w[:user_id].blank? }
+
+    same.pluck(:user_id).uniq
   end
 
   def target_user_name(user_id)
@@ -292,7 +344,7 @@ class Crm::OpportunityRadarService
   def radar_state
     (ai_config['opportunity_state'] || {}).tap do |s|
       s['alerts'] ||= []
-      s['checked'] ||= {}
+      s[self.class::CHECKED_KEY] ||= {}
       s['history'] ||= []
     end
   end
@@ -320,10 +372,10 @@ class Crm::OpportunityRadarService
       survivors = fresh_survivors(state['alerts'], kept_ids, new_ids)
       state.merge(
         'alerts' => (survivors + new_alerts).last(30),
-        'checked' => prune_checked(Hash(state['checked']).merge(checked)),
+        self.class::CHECKED_KEY => prune_checked(Hash(state[self.class::CHECKED_KEY]).merge(checked)),
         'history' => (Array(state['history']) + new_history).last(HISTORY_LIMIT),
-        'last_run' => last_run,
-        'last_run_at' => last_run['at']
+        self.class::LAST_RUN_KEY => last_run,
+        "#{self.class::LAST_RUN_KEY}_at" => last_run['at']
       )
     end
     @ai_config = nil # limpa memo

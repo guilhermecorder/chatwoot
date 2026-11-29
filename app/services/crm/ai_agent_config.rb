@@ -21,6 +21,7 @@ module Crm::AiAgentConfig
     'form'         => { 'model' => 'claude-sonnet-5', 'effort' => 'high' },   # síntese de muitas respostas
     'scheduler'    => { 'model' => 'claude-sonnet-5', 'effort' => 'medium' }, # extração estruturada
     'opportunity'  => { 'model' => 'claude-haiku-4-5', 'effort' => nil },     # classificação simples e frequente
+    'journey_radar' => { 'model' => 'claude-haiku-4-5', 'effort' => nil },    # item 427: mesma classificação, outra fase da jornada
     'closing'      => { 'model' => 'claude-sonnet-5', 'effort' => 'medium' }, # valor/pagamento/data do fechamento
     'nps'          => { 'model' => 'claude-haiku-4-5', 'effort' => nil },     # nota 0-10, tarefa simples
     'sales'        => { 'model' => 'claude-opus-4-8', 'effort' => 'high' },   # objeções + insights p/ gestão
