@@ -80,7 +80,8 @@ class Crm::CampaignRunJob < ApplicationJob
 
   def process_contact(campaign, contact, stats, already_sent)
     # já recebeu (esta rodada ou uma anterior interrompida) → nunca reenvia
-    if already_sent.include?(contact.id)
+    # 🛑 item 428: IA desligada de vez, conferida na HORA do envio (a campanha pode levar horas)
+    if already_sent.include?(contact.id) || Crm::AiBlock.blocked?(contact.reload)
       stats['skipped'] += 1
       return
     end

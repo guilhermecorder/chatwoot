@@ -170,9 +170,10 @@ class Crm::VoiceAgent::CampaignDialerJob < ApplicationJob
   end
 
   # reconferido NA HORA de ligar (a pessoa pode ter mudado desde que entrou na fila)
-  def skip_reason(campaign, row, contact)
+  def skip_reason(campaign, row, contact) # rubocop:disable Metrics/CyclomaticComplexity
     return 'Pediu para não ser incomodado' if opted_out?(campaign.account, contact)
     return 'Paciente de clínica parceira' if Crm::PartnerGuard.partner_contact?(contact)
+    return 'IA desligada de vez' if Crm::AiBlock.blocked?(contact) # 🛑 item 428
     return 'Recusou ligações nos últimos 30 dias' if refused_recently?(contact)
     return nil unless unresponsive?(campaign)
     return 'Respondeu depois de entrar na fila' if replied_since?(contact, row.created_at)

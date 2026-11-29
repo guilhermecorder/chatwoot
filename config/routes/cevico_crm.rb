@@ -114,6 +114,8 @@ namespace :crm do
     post :toggle_followup
     post :toggle_responder
     get :responder
+    # 🛑 item 428: IA desligada DE VEZ para o paciente (todas as caixas, nada religa sozinho)
+    post :ai_block
   end
   # Radar de Oportunidades: "Atender agora" tira o aviso da fila
   # (se o paciente seguir sem resposta, a próxima auditoria recoloca)

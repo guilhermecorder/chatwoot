@@ -373,6 +373,7 @@ class Crm::HarvestService
     recent_harvest_tags = ActsAsTaggableOn::Tag.where('name LIKE ?', 'colheita\\_%').ids
 
     ids = Crm::PartnerGuard.excluded_contact_ids(account) + extra.map(&:to_i) # 🚧 item 231 (cerca dos parceiros)
+    ids += Crm::AiBlock.blocked_contact_ids(account) # 🛑 item 428: IA desligada de vez
     if optout_tags.any?
       ids += ActsAsTaggableOn::Tagging.where(taggable_type: 'Contact', context: 'labels', tag_id: optout_tags)
                                       .pluck(:taggable_id)

@@ -6,6 +6,7 @@
 import { ref, computed, watch } from 'vue';
 import CrmAPI from 'dashboard/api/crm';
 import { useAlert } from 'dashboard/composables';
+import AiBlockButton from './AiBlockButton.vue';
 
 const props = defineProps({
   conversationId: { type: Number, default: null },
@@ -45,6 +46,14 @@ watch(
   { deep: true }
 );
 
+// 🛑 item 428: IA desligada DE VEZ para o paciente — a chavinha some e fica
+// só a pílula vermelha (o botão cinza aparece mesmo em caixa sem atendente)
+const block = computed(() => state.value?.block || null);
+const blockedForGood = computed(() => block.value?.blocked === true);
+const onBlockChanged = responder => {
+  if (responder) state.value = responder;
+};
+
 const paused = computed(() => state.value?.paused === true);
 const live = computed(() => state.value?.live === true);
 const label = computed(() => {
@@ -72,7 +81,7 @@ const hint = computed(() => {
 });
 
 const toggle = async () => {
-  if (isToggling.value || !state.value) return;
+  if (isToggling.value || !state.value || blockedForGood.value) return;
   isToggling.value = true;
   try {
     const { data } = await CrmAPI.toggleResponder(
@@ -85,8 +94,8 @@ const toggle = async () => {
         ? 'Atendente IA desligada nesta conversa.'
         : 'Atendente IA ligada nesta conversa.'
     );
-  } catch {
-    useAlert('Não deu para mudar o Atendente IA.');
+  } catch (e) {
+    useAlert(e?.response?.data?.error || 'Não deu para mudar o Atendente IA.');
   } finally {
     isToggling.value = false;
   }
@@ -95,7 +104,7 @@ const toggle = async () => {
 
 <template>
   <button
-    v-if="state?.available"
+    v-if="state?.available && !blockedForGood"
     type="button"
     class="cv-ia"
     :class="{
@@ -115,4 +124,10 @@ const toggle = async () => {
     <span class="cv-ia-label">{{ label }}</span>
     <span class="cv-ia-switch" :class="{ 'cv-ia-switch-on': !paused }" />
   </button>
+  <AiBlockButton
+    v-if="block"
+    :conversation-id="conversationId"
+    :block="block"
+    @changed="onBlockChanged"
+  />
 </template>

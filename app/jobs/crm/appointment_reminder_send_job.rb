@@ -261,6 +261,8 @@ class Crm::AppointmentReminderSendJob < ApplicationJob # rubocop:disable Metrics
     # com telefone e ainda sem paciente: em sombra o cadastro não é criado; ao vivo o número não deu para entender
     return (task.phone.present? ? 'telefone sem cadastro de paciente' : 'sem telefone') if contact.nil?
     return 'sem telefone' if contact.phone_number.blank?
+    # 🛑 item 428: IA desligada DE VEZ (botão vermelho) — nem o envio manual sai pelo robô
+    return 'IA desligada de vez' if Crm::AiBlock.blocked?(contact)
 
     # 🚧 item 231 (cerca dos parceiros): consulta/exame de parceiro do hub só recebe
     # o lembrete quando o bloco "Pacientes do Oftalmofácil" deste lembrete está ligado

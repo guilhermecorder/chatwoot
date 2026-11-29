@@ -123,6 +123,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
   # texto dos motivos (registro de atividade + previsão no painel da conversa)
   REASON_TEXT = {
     'pausado_para_paciente' => 'follow-up pausado para este paciente',
+    'ia_desligada_de_vez' => 'IA desligada de vez para este paciente (botão vermelho)',
     'etiqueta_de_encerramento' => 'etiqueta de encerramento — nenhum robô cutuca',
     'etiquetas' => 'fora do filtro de etiquetas do robô',
     'paciente_falou_ultimo' => 'o paciente falou por último — a vez é do atendimento',
@@ -379,7 +380,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     rows.select { |_id, contact_id| (at = entered[contact_id]) && stage_bands.any? { |b| b.cover?(at) } }.map(&:first)
   end
 
-  def conversations(bot, lookback: LOOKBACK, statuses: :open)
+  def conversations(bot, lookback: LOOKBACK, statuses: :open) # rubocop:disable Metrics/AbcSize
     scope = bot.account.conversations
                .where(status: statuses)
                .where('conversations.last_activity_at >= ?', lookback.ago)
@@ -401,6 +402,9 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     scope = scope.where.not(inbox_id: partner_inboxes) if partner_inboxes.any?
     partner_ids = Crm::PartnerGuard.excluded_contact_ids(bot.account)
     scope = scope.where.not(contact_id: partner_ids) if partner_ids.any?
+    # 🛑 item 428: IA desligada DE VEZ (botão vermelho) — nenhum robô
+    blocked_ids = Crm::AiBlock.blocked_contact_ids(bot.account)
+    scope = scope.where.not(contact_id: blocked_ids) if blocked_ids.any?
     scope
   end
 
@@ -534,6 +538,8 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     # TRAVA individual: atendente pausou o follow-up para este paciente
     # (botão na janelinha da conversa) — nenhum robô cutuca
     return plan.merge(reason: 'pausado_para_paciente') if paused_for_patient?(conversation)
+    # 🛑 item 428: IA desligada DE VEZ para o paciente (botão vermelho)
+    return plan.merge(reason: 'ia_desligada_de_vez') if Crm::AiBlock.conversation_blocked?(conversation)
     # 🚧 item 231: paciente de parceiro do hub — nenhum robô cutuca
     return plan.merge(reason: 'paciente_de_parceiro') if Crm::PartnerGuard.partner_conversation?(conversation)
     # etiqueta de encerramento (nao_perturbe / perda_* / lista da conta) — nenhum robô cutuca
@@ -805,6 +811,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
                          Crm::PartnerGuard.partner_inbox_ids(conversation.account).include?(conversation.inbox_id)
     return 'etiqueta' if stop_label?(conversation.account, conversation)
     return 'pausado' if paused_for_patient?(conversation)
+    return 'ia_desligada_de_vez' if Crm::AiBlock.conversation_blocked?(conversation)
 
     model = smart(conversation.account).dig('reativacao', 'modelos', conversation.inbox_id.to_s)
     return 'sem_modelo' if model.blank? || model['template_params'].blank?
@@ -1277,7 +1284,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
       ['proxima', "próxima: #{step_label(plan[:chosen][:step])} #{moment}#{tail}"]
     elsif %w[cadencia_completa trava_cadencia_completa].include?(reason)
       ['completa', "cadência completa#{tail}"]
-    elsif reason == 'pausado_para_paciente'
+    elsif %w[pausado_para_paciente ia_desligada_de_vez].include?(reason)
       ['pausado', REASON_TEXT[reason]]
     elsif plan[:wait]
       w = plan[:wait]

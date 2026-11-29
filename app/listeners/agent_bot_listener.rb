@@ -37,6 +37,8 @@ class AgentBotListener < BaseListener
     message = extract_message_and_account(event)[0]
     inbox = message.inbox
     return unless message.webhook_sendable?
+    # 🛑 CEVICO item 428: IA desligada DE VEZ — o robô externo (AgentBot) não recebe a mensagem para responder
+    return if Crm::AiBlock.conversation_blocked?(message.conversation)
 
     method_name = __method__.to_s
     agent_bots_for(inbox, message.conversation).each { |agent_bot| process_message_event(method_name, agent_bot, message, event) }

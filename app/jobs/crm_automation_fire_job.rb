@@ -34,6 +34,11 @@ class CrmAutomationFireJob < ApplicationJob
       Crm::PartnerGuard.block!("automação #{automation.id} (#{automation.action_type})", contact: contact)
       return
     end
+    # 🛑 item 428: IA desligada DE VEZ — nada que fale com o paciente; ações internas continuam
+    if PARTNER_SAFE_ACTIONS.exclude?(automation.action_type) && Crm::AiBlock.blocked?(contact)
+      Crm::AiBlock.skip!("automação #{automation.id} (#{automation.action_type})", contact: contact)
+      return
+    end
 
     # 🔐 Rodada 4 da auditoria (#119): card que NASCEU do formulário público
     # (origem 'formulario') e cujo paciente nunca escreveu para a clínica —

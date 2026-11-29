@@ -17,13 +17,15 @@ class Crm::InstagramAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
   LOG_CAP = 100
   TZ = ActiveSupport::TimeZone['America/Sao_Paulo']
 
-  def perform(conversation_id, trigger_message_id)
+  def perform(conversation_id, trigger_message_id) # rubocop:disable Metrics/CyclomaticComplexity
     conversation = Conversation.find_by(id: conversation_id)
     return if conversation.blank? || !conversation.open?
 
     # 🚧 cerca dos parceiros DENTRO do job (auditoria #459): o CrmListener já
     # barra ao enfileirar; aqui é a garantia — paciente de parceiro NUNCA recebe IA
     return Crm::PartnerGuard.block!('atendente instagram', conversation: conversation) if Crm::PartnerGuard.partner_conversation?(conversation)
+    # 🛑 item 428: IA desligada DE VEZ para o paciente (botão vermelho)
+    return Crm::AiBlock.skip!('atendente instagram', conversation: conversation) if Crm::AiBlock.conversation_blocked?(conversation)
 
     state = agent_state(conversation)
     return if state['paused'] # humano assumiu / função encerrada

@@ -47,6 +47,9 @@ class Whatsapp::OneoffCampaignService
   def process_contact(contact)
     Rails.logger.info "Processing contact: #{contact.name} (#{contact.phone_number})"
 
+    # 🛑 CEVICO item 428: IA desligada DE VEZ — campanha nativa também não manda
+    return Crm::AiBlock.skip!("campanha nativa #{campaign.id}", contact: contact) if Crm::AiBlock.blocked?(contact)
+
     if contact.phone_number.blank?
       Rails.logger.info "Skipping contact #{contact.name} - no phone number"
       return

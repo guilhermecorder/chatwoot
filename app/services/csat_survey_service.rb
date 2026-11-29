@@ -23,8 +23,9 @@ class CsatSurveyService
     conversation_allows_csat? && csat_enabled? && !csat_already_sent? && csat_allowed_by_survey_rules?
   end
 
+  # 🛑 CEVICO item 428: IA desligada DE VEZ — nem a pesquisa de satisfação automática
   def conversation_allows_csat?
-    conversation.resolved? && !conversation.tweet?
+    conversation.resolved? && !conversation.tweet? && !Crm::AiBlock.conversation_blocked?(conversation)
   end
 
   def csat_enabled?

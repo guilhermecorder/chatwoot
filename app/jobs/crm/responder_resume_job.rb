@@ -29,13 +29,15 @@ class Crm::ResponderResumeJob < ApplicationJob
   private
 
   # a última fala (não privada) é do paciente e ninguém respondeu? volta ao agente
-  def hand_back(conversation, cfg)
+  def hand_back(conversation, cfg) # rubocop:disable Metrics/CyclomaticComplexity
     return unless conversation.open?
 
     last = conversation.messages.where(private: false, message_type: %i[incoming outgoing]).order(:id).last
     return unless last&.incoming?
     # 🚧 cerca dos parceiros: paciente do Oftalmofácil nunca volta para a IA
     return if Crm::PartnerGuard.partner_conversation?(conversation)
+    # 🛑 item 428: IA desligada DE VEZ — o prazo vencido não devolve a conversa à IA
+    return if Crm::AiBlock.conversation_blocked?(conversation)
 
     agents = live_agents(cfg, conversation)
     key = agents.empty? ? nil : CrmListener.instance.send(:responder_owner_for, conversation, agents)

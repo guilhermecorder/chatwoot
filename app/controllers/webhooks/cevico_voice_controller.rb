@@ -106,11 +106,19 @@ class Webhooks::CevicoVoiceController < ActionController::API
     return false if digits.length < 8
 
     @partner_contact = Task.match_contact(@account, digits)
-    Crm::PartnerGuard.partner_contact?(@partner_contact)
+    # 🛑 item 428: IA desligada DE VEZ — quem liga também não conversa com a IA:
+    # ouve só a frase fixa ("a equipe vai falar com você pelo WhatsApp") e a
+    # equipe ganha a tarefa de retornar (mesmo caminho do parceiro)
+    @ai_blocked_caller = Crm::AiBlock.blocked?(@partner_contact)
+    @ai_blocked_caller || Crm::PartnerGuard.partner_contact?(@partner_contact)
   end
 
   def partner_initiation(caller)
-    Crm::PartnerGuard.block!('voz/ligação recebida', contact: @partner_contact)
+    if @ai_blocked_caller
+      Crm::AiBlock.skip!('voz/ligação recebida', contact: @partner_contact)
+    else
+      Crm::PartnerGuard.block!('voz/ligação recebida', contact: @partner_contact)
+    end
     notify_team_partner_call(caller)
     {
       type: 'conversation_initiation_client_data',
@@ -123,9 +131,15 @@ class Webhooks::CevicoVoiceController < ActionController::API
   end
 
   def notify_team_partner_call(caller)
+    motivo, detalhes = if @ai_blocked_caller
+                         ['paciente com a IA desligada de vez ligou para a assistente',
+                          "Telefone: +#{caller.gsub(/\D/, '')}. Retornar à mão (IA desligada de vez para este paciente)."]
+                       else
+                         ['paciente de clínica parceira ligou para a assistente',
+                          "Telefone: +#{caller.gsub(/\D/, '')}. Retornar pela caixa dos parceiros (a IA não conversa com ele)."]
+                       end
     Crm::HandoffTask.open!(account: @account, contact: @partner_contact, conversation: nil, agent_key: 'voice',
-                           motivo: 'paciente de clínica parceira ligou para a assistente',
-                           detalhes: "Telefone: +#{caller.gsub(/\D/, '')}. Retornar pela caixa dos parceiros (a IA não conversa com ele).")
+                           motivo: motivo, detalhes: detalhes)
   rescue StandardError => e
     Rails.logger.warn("[CEVICO voice] aviso de ligação de parceiro: #{e.message}")
   end

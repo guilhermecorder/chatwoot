@@ -14,6 +14,10 @@ class MessageTemplates::HookExecutionService
   delegate :contact, to: :conversation
 
   def trigger_templates
+    # 🛑 CEVICO item 428: IA desligada DE VEZ para o paciente — sem saudação,
+    # fora do horário, coleta de e-mail nem a IA nativa (o Captain vem pelo super)
+    return Crm::AiBlock.skip!('mensagem automática nativa', conversation: conversation) if Crm::AiBlock.conversation_blocked?(conversation)
+
     ::MessageTemplates::Template::OutOfOffice.new(conversation: conversation).perform if should_send_out_of_office_message?
     ::MessageTemplates::Template::Greeting.new(conversation: conversation).perform if should_send_greeting?
     ::MessageTemplates::Template::EmailCollect.new(conversation: conversation).perform if inbox.enable_email_collect && should_send_email_collect?

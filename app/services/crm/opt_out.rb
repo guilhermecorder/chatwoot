@@ -67,9 +67,11 @@ module Crm::OptOut
     ([LABEL] + prefixed + Crm::StopSignals.robot_stop_labels(account)).uniq
   end
 
+  # 🛑 item 428: quem está com a IA desligada DE VEZ (botão vermelho) também
+  # fica fora de campanha, régua, lote, reativação e ligação da IA
   def excluded_contact_ids(account)
     titles = quiet_titles(account)
-    account.contacts.tagged_with(titles, any: true).pluck(:id)
+    account.contacts.tagged_with(titles, any: true).pluck(:id) | Crm::AiBlock.blocked_contact_ids(account)
   end
 
   # texto sem acento, minúsculo, só letras/números/espaço

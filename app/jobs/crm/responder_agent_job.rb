@@ -68,6 +68,8 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
     # CrmListener já barra na hora de enfileirar, mas o resgate (item 291) e
     # qualquer outro caminho chegam aqui — paciente de parceiro NUNCA recebe IA
     return Crm::PartnerGuard.block!("atendente #{agent_key}", conversation: conversation) if Crm::PartnerGuard.partner_conversation?(conversation)
+    # 🛑 item 428: IA desligada DE VEZ para o paciente (botão vermelho) — nem sombra
+    return Crm::AiBlock.skip!("atendente #{agent_key}", conversation: conversation) if Crm::AiBlock.conversation_blocked?(conversation)
 
     account = conversation.account
     cfg = agent_cfg(account, agent_key)

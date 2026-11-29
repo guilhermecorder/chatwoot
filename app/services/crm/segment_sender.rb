@@ -216,7 +216,9 @@ module Crm::SegmentSender # rubocop:disable Metrics/ModuleLength
     account = segment.account
     src = Crm::SegmentBuilder.normalize_source(segment.source)
     out = {}
-    (Crm::OptOut.excluded_contact_ids(account) & contact_ids).each { |id| out[id] = 'não perturbe' }
+    # 🛑 item 428: IA desligada de vez (botão vermelho) — vem antes, com o motivo próprio
+    (Crm::AiBlock.blocked_contact_ids(account) & contact_ids).each { |id| out[id] = 'IA desligada de vez' }
+    (Crm::OptOut.excluded_contact_ids(account) & contact_ids).each { |id| out[id] ||= 'não perturbe' }
     # 24/11: a cerca do parceiro e a equipe da indicação também valem NA HORA (a fila pode levar dias)
     (Crm::PartnerGuard.excluded_contact_ids(account) & contact_ids).each { |id| out[id] ||= 'paciente de parceiro' }
     (Crm::IndicationMessages.human_led_contact_ids(account, now) & contact_ids).each { |id| out[id] ||= 'a equipe conduz a indicação' }

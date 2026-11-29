@@ -101,6 +101,8 @@ class Crm::ResponderRescueJob < ApplicationJob
   # não pode "devolver" essa conversa à IA. Fica UMA linha no log por mensagem
   # (a tela e o cron de 5 min passam aqui várias vezes pela mesma conversa).
   def self.partner_blocked?(conversation, message)
+    # 🛑 item 428: IA desligada DE VEZ para o paciente — o resgate também não devolve à IA
+    return true if Crm::AiBlock.conversation_blocked?(conversation)
     return false unless Crm::PartnerGuard.partner_conversation?(conversation)
 
     # (24 h: a janela do resgate agora vai até 23 h e a linha no log continua sendo uma só)
