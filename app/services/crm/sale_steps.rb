@@ -9,12 +9,14 @@
 # coluna certa). A forma de pagamento vai para a ficha do cliente (campo forma_pagamento → etiqueta `quer-fechar`).
 #   investimento → investimento-possivel     pagamento → ficha forma_pagamento
 #   credito      → credito-pre-aprovado      proposta  → proposta-de-fechamento
+#   vistoria     → vistoria-agendada (29/11; a Visita técnica marcada na Agenda também conta)
 #   fechado      → contrato-fechado          instalado → instalacao-realizada
 class Crm::SaleSteps
   MARKS = {
     'investimento' => 'investimento-possivel',
     'credito' => 'credito-pre-aprovado',
     'proposta' => 'proposta-de-fechamento',
+    'vistoria' => 'vistoria-agendada',
     'fechado' => 'contrato-fechado',
     'instalado' => 'instalacao-realizada'
   }.freeze
@@ -27,6 +29,7 @@ class Crm::SaleSteps
     'pagamento' => 'Escolheu como vai pagar',
     'credito' => 'CPF recebido e crédito pré-aprovado (só no financiamento)',
     'proposta' => 'Proposta de fechamento enviada',
+    'vistoria' => 'Vistoria técnica agendada com o cliente',
     'fechado' => 'Contrato assinado',
     'instalado' => 'Sistema instalado e gerando'
   }.freeze

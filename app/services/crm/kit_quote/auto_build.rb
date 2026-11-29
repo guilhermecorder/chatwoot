@@ -31,8 +31,9 @@ class Crm::KitQuote::AutoBuild
   def self.missing(contact)
     data = Crm::KitQuote::ClientData.new(contact).call
     return 'falta o valor da conta de luz na ficha do cliente' unless data['hoje'].positive?
-    return 'falta o tipo de telhado na ficha do cliente' if data['telhado'].blank? && data['telhado_texto'].blank?
 
+    # 29/11 (Guilherme: "mandar todas as contas"; 3 de 4 contas paradas no dia esperavam a pergunta da cidade/telhado):
+    # só a conta segura o orçamento. Sem telhado na ficha, sai com telha cerâmica e a visita técnica confere.
     nil
   end
 
@@ -89,8 +90,13 @@ class Crm::KitQuote::AutoBuild
   def to_check
     @to_check ||= [
       ("aumento de consumo fora da tabela (#{increase[:desconhecido]}): o orçamento saiu só com o que a tabela cobre" if increase[:desconhecido]),
-      ("telhado não reconhecido (\"#{data['telhado_texto']}\"): o orçamento saiu com telha cerâmica" if data['telhado'].blank?)
+      ("telhado não reconhecido (\"#{data['telhado_texto']}\"): o orçamento saiu com telha cerâmica" if unknown_roof?)
     ].compact
+  end
+
+  # o cliente falou do telhado e a ficha não reconheceu (sem resposta nenhuma não pede conferência: a visita confere)
+  def unknown_roof?
+    data['telhado'].blank? && data['telhado_texto'].present?
   end
 
   def store

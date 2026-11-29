@@ -1014,8 +1014,8 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
 
     increase = Crm::KitQuote::ClientData.new(@contact).call['aumento']
     if motivo.match?(/conta recebida/i) && increase.nil?
-      return 'NÃO abra tarefa de orçamento: o orçamento é AUTOMÁTICO. Se ainda não perguntou, pergunte se ele vai aumentar o ' \
-             'consumo (ar-condicionado, piscina…), sem falar de prazo; se ele já respondeu, chame gerar_orcamento agora.'
+      # 29/11: com a conta o orçamento já sai (o aumento de consumo não segura mais o orçamento)
+      return 'NÃO abra tarefa de orçamento: o orçamento é AUTOMÁTICO. Chame gerar_orcamento agora.'
     end
 
     'NÃO abra tarefa de orçamento: o orçamento é AUTOMÁTICO. Chame gerar_orcamento agora (o sistema já soma o aumento de ' \

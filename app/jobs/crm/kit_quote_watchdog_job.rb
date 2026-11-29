@@ -5,7 +5,7 @@
 # ninguém fez, e a IA segurando o orçamento numa pergunta a mais.
 #
 # De hora em hora, das 8h às 20h (São Paulo), nas contas com o orçamento automático ligado:
-#   1. QUEM TEM CONTA + TELHADO NA FICHA E NENHUM ORÇAMENTO nos últimos 10 dias (falou com a gente nos últimos 7) →
+#   1. QUEM TEM CONTA NA FICHA (29/11: o telhado não segura mais) E NENHUM ORÇAMENTO nos últimos 10 dias (falou com a gente nos últimos 7) →
 #      monta e envia pelo caminho de sempre (Crm::KitQuoteAutoJob), em silêncio se o fornecedor falhar (a tarefa
 #      urgente sai igual, mas o cliente não ouve "instabilidade" de novo).
 #   2. ORÇAMENTO PRONTO E NÃO ENVIADO, esperando resposta ao "seu orçamento está pronto" há mais de 20 h →
@@ -23,7 +23,8 @@ class Crm::KitQuoteWatchdogJob < ApplicationJob
   STATE_KEY = 'cevico_orcamento_vigia'.freeze
   MAX_TRIES_PER_DAY = 2
   QUIET_AFTER_LAST_MESSAGE = 2.hours # não atravessa a conversa que está acontecendo (a IA ainda pode estar na sondagem)
-  SPECIAL = /bateria|h[ií]brid|isolad|off.?grid|usina|amplia|j[aá] tem placa|mauro/i
+  # 29/11: "Confirmar atendimento em <cidade>" = cidade fora da região, a equipe decide antes (caso Valtimar, Cariacica/ES)
+  SPECIAL = /bateria|h[ií]brid|isolad|off.?grid|usina|amplia|j[aá] tem placa|mauro|confirmar atendimento/i
   WAITING_HOURS = 20
   REBUILD_AFTER = 5.days
 
@@ -71,7 +72,7 @@ class Crm::KitQuoteWatchdogJob < ApplicationJob
       if quote
         waiting_action(conversation, quote, now)
       elsif Crm::KitQuote::AutoBuild.missing(contact).nil? && !recent_quote?(contact, now)
-        [:montar, conversation, 'conta e telhado na ficha e nenhum orçamento enviado']
+        [:montar, conversation, 'conta na ficha e nenhum orçamento enviado']
       end
     end
   end

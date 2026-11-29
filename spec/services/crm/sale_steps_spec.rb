@@ -1,6 +1,7 @@
 require 'rails_helper'
 
 # 🧭 18/11/2026 (LIFE): etapa da venda de UM cliente + botões da equipe ("formas do Fernando apertar um botão").
+# 🏠 29/11/2026: botão da "Vistoria agendada" (entre a proposta de fechamento e o contrato fechado).
 RSpec.describe Crm::SaleSteps do
   let(:account) { create(:account) }
   let(:contact) { create(:contact, account: account, name: 'Marlene') }
@@ -17,11 +18,12 @@ RSpec.describe Crm::SaleSteps do
     described_class.for(contact.reload)[:steps].select { |s| s[:reached] }.pluck(:key)
   end
 
-  it 'mostra as 10 etapas e quais a equipe marca à mão', :aggregate_failures do
+  it 'mostra as 11 etapas e quais a equipe marca à mão', :aggregate_failures do
     data = described_class.for(contact)
 
-    expect(data[:steps].pluck(:key)).to eq(%w[leads sondagem conta enviado investimento pagamento credito proposta fechado instalado])
-    expect(data[:steps].select { |s| s[:markable] }.pluck(:key)).to eq(%w[investimento pagamento credito proposta fechado instalado])
+    all_keys = %w[leads sondagem conta enviado investimento pagamento credito proposta vistoria fechado instalado]
+    expect(data[:steps].pluck(:key)).to eq(all_keys)
+    expect(data[:steps].select { |s| s[:markable] }.pluck(:key)).to eq(all_keys.drop(4))
     expect(data[:current]).to eq('leads')
     expect(data[:payments].pluck(:key)).to eq(%w[cartao financiamento a_vista])
   end
@@ -49,6 +51,25 @@ RSpec.describe Crm::SaleSteps do
     outro = create(:contact, account: account, name: 'Regis')
     described_class.mark!(outro, 'pagamento', by: 'Fernando', payment: 'cartao')
     expect(described_class.for(outro.reload)[:current]).to eq('credito')
+  end
+
+  it 'vistoria: o botão põe a etiqueta, e a Visita técnica marcada na Agenda também conta', :aggregate_failures do
+    expect(described_class.mark!(contact, 'vistoria', by: 'Fernando')).to be(true)
+    expect(contact.reload.label_list).to include('vistoria-agendada')
+    data = described_class.for(contact)
+    expect(data[:current]).to eq('vistoria')
+    expect(data[:steps].find { |st| st[:key] == 'vistoria' }).to include(label: 'Vistoria agendada', marked: true)
+
+    described_class.unmark!(contact, 'vistoria', by: 'Fernando')
+    expect(contact.reload.label_list).not_to include('vistoria-agendada')
+    expect(described_class.for(contact)[:current]).to eq('leads')
+
+    user = create(:user, account: account)
+    account.tasks.create!(title: 'Visita técnica: Marlene', creator: user, contact: contact, task_type: 'consulta',
+                          modality: 'avaliacao', due_at: 2.days.from_now)
+    data = described_class.for(contact.reload)
+    expect(data[:current]).to eq('vistoria')
+    expect(data[:steps].find { |st| st[:key] == 'vistoria' }).to include(reached: true, marked: false)
   end
 
   it 'desfazer tira a marcação', :aggregate_failures do

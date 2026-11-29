@@ -45,6 +45,18 @@ RSpec.describe Crm::KitQuoteWatchdogJob do
     expect(conversation.additional_attributes.dig('cevico_orcamento_vigia', 'tentativas')).to eq(1)
   end
 
+  it '29/11: só a conta na ficha (o cliente parou na pergunta da cidade) também monta' do
+    ficha('conta' => 'R$ 280 a R$ 300 por mês')
+    expect(plan).to eq([[:montar, conversation.id]])
+  end
+
+  it '29/11: cidade fora da região (tarefa "Confirmar atendimento") fica com a equipe' do
+    ficha('conta' => 'R$ 300 por mês')
+    Task.create!(account: account, creator: create(:user, account: account), contact_id: contact.id,
+                 title: 'Confirmar atendimento em Cariacica, Espírito Santo')
+    expect(plan).to be_empty
+  end
+
   it 'sem a conta na ficha, nada' do
     ficha('telhado' => 'cerâmica')
     expect(plan).to be_empty

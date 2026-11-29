@@ -11,6 +11,10 @@
 // (investimento possível → forma de pagamento → CPF e crédito → proposta
 // de fechamento → contrato fechado → instalação realizada): 10 no total,
 // em duas linhas de 5 no computador.
+// 🏠 29/11/2026 (pedido do Guilherme): etapa "Vistoria agendada" entre a
+// proposta de fechamento e o contrato fechado: 11 etapas, em linhas de 6 no
+// computador, de 4 no tablet e de 2 no celular. As cores saem da CHAVE da
+// etapa (não da posição) e a tabela por fonte tem uma coluna por etapa.
 // Pouco texto, número grande, cartões retos. A régua está em
 // app/services/crm/quote_journey.rb.
 // 📈 24/11/2026 (pedido do Guilherme): cada cartão ganha um mini gráfico de
@@ -66,6 +70,12 @@ const jumps = computed(() =>
 );
 const sources = computed(() => journey.value?.sources || []);
 const leads = computed(() => steps.value[0]?.count || 0);
+// etapas de fechamento ganham o verde; a primeira, o tom neutro
+const DONE_STEPS = ['fechado', 'instalado'];
+const stepClass = (step, index) => [
+  `qj-step-${step.key}`,
+  { 'qj-first': index === 0, 'qj-won': DONE_STEPS.includes(step.key) },
+];
 
 // 📈 mini gráfico: pontos da linha e da área num quadro de 100 × 30
 const series = computed(() => journey.value?.series || null);
@@ -183,7 +193,7 @@ onMounted(load);
             v-for="(step, index) in steps"
             :key="step.key"
             class="qj-step qj-click"
-            :class="`qj-step-${index}`"
+            :class="stepClass(step, index)"
             role="button"
             tabindex="0"
             :title="TXT.open"
@@ -245,7 +255,7 @@ onMounted(load);
           <!-- por fonte de tráfego -->
           <div v-if="sources.length" class="qj-sources">
             <p class="qj-sources-title">{{ TXT.sources }}</p>
-            <div class="qj-table">
+            <div class="qj-table" :style="{ '--qj-n': steps.length }">
               <div class="qj-row qj-row-head">
                 <span />
                 <span v-for="step in steps" :key="step.key">
@@ -324,9 +334,21 @@ onMounted(load);
   padding: 0;
   list-style: none;
 }
+/* 11 etapas: a última fica com a linha inteira no celular (sem buraco) */
+.qj-step:last-child:nth-child(odd) {
+  grid-column: span 2;
+}
 @container (min-width: 520px) {
   .qj-steps {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .qj-step:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+}
+@container (min-width: 960px) {
+  .qj-steps {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 .qj-step {
@@ -340,11 +362,10 @@ onMounted(load);
   border-top: 3px solid var(--qj-accent);
   background: rgba(255, 255, 255, 0.78);
 }
-.qj-step-0 {
+.qj-first {
   border-top-color: #1e293b;
 }
-.qj-step-8,
-.qj-step-9 {
+.qj-won {
   border-top-color: #16a34a;
 }
 .qj-label {
@@ -374,11 +395,10 @@ onMounted(load);
   border-radius: 9999px;
   background: var(--qj-accent);
 }
-.qj-step-0 .qj-bar-fill {
+.qj-first .qj-bar-fill {
   background: #1e293b;
 }
-.qj-step-8 .qj-bar-fill,
-.qj-step-9 .qj-bar-fill {
+.qj-won .qj-bar-fill {
   background: #16a34a;
 }
 .qj-next {
@@ -443,10 +463,9 @@ onMounted(load);
 }
 .qj-row {
   display: grid;
-  grid-template-columns: minmax(72px, 1.4fr) repeat(10, minmax(0, 1fr)) minmax(
-      54px,
-      1fr
-    );
+  grid-template-columns:
+    minmax(72px, 1.4fr) repeat(var(--qj-n, 11), minmax(0, 1fr))
+    minmax(54px, 1fr);
   align-items: center;
   gap: 4px;
   padding: 9px 12px;
@@ -495,7 +514,7 @@ onMounted(load);
     display: none;
   }
   .qj-row {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 6px 2px;
     padding: 10px 8px;
     font-size: 15px;
@@ -505,12 +524,12 @@ onMounted(load);
     border-top: 0;
   }
   .qj-row > .qj-source {
-    grid-column: 1 / span 3;
+    grid-column: 1 / span 4;
     order: 0;
     font-size: 14px;
   }
   .qj-row > .qj-conv {
-    grid-column: 4 / span 2;
+    grid-column: 5 / span 2;
     order: 1;
     display: inline-flex;
     align-items: baseline;
@@ -538,7 +557,11 @@ onMounted(load);
   }
   .qj-cell .qj-cell-label {
     display: block;
-    font-size: 8.5px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 7.5px;
     font-weight: 600;
     letter-spacing: 0;
     text-transform: uppercase;
@@ -590,28 +613,25 @@ onMounted(load);
 .qj-spark-dot {
   fill: var(--qj-accent);
 }
-.qj-step-0 .qj-spark-line {
+.qj-first .qj-spark-line {
   stroke: #1e293b;
 }
-.qj-step-0 .qj-spark-area,
-.qj-step-0 .qj-spark-dot {
+.qj-first .qj-spark-area,
+.qj-first .qj-spark-dot {
   fill: #1e293b;
 }
-.qj-step-8 .qj-spark-line,
-.qj-step-9 .qj-spark-line {
+.qj-won .qj-spark-line {
   stroke: #16a34a;
 }
-.qj-step-8 .qj-spark-area,
-.qj-step-9 .qj-spark-area,
-.qj-step-8 .qj-spark-dot,
-.qj-step-9 .qj-spark-dot {
+.qj-won .qj-spark-area,
+.qj-won .qj-spark-dot {
   fill: #16a34a;
 }
-:global(.dark .qj-step-0 .qj-spark-line) {
+:global(.dark .qj-first .qj-spark-line) {
   stroke: #e2e8f0;
 }
-:global(.dark .qj-step-0 .qj-spark-area),
-:global(.dark .qj-step-0 .qj-spark-dot) {
+:global(.dark .qj-first .qj-spark-area),
+:global(.dark .qj-first .qj-spark-dot) {
   fill: #e2e8f0;
 }
 :global(.dark .qj-click:hover) {
@@ -631,14 +651,13 @@ onMounted(load);
   border-color: rgba(255, 255, 255, 0.12);
   border-top-color: var(--qj-accent);
 }
-:global(.dark .qj-step-0) {
+:global(.dark .qj-first) {
   border-top-color: #e2e8f0;
 }
-:global(.dark .qj-step-8),
-:global(.dark .qj-step-9) {
+:global(.dark .qj-won) {
   border-top-color: #22c55e;
 }
-:global(.dark .qj-step-0 .qj-bar-fill) {
+:global(.dark .qj-first .qj-bar-fill) {
   background: #e2e8f0;
 }
 :global(.dark .qj-count),

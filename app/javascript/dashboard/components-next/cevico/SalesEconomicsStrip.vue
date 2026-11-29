@@ -255,6 +255,7 @@ const STEP_COLORS = {
   pagamento: '#a78bfa',
   credito: '#22d3ee',
   proposta: '#f472b6',
+  vistoria: '#2dd4bf',
   fechado: '#4ade80',
   instalado: '#34d399',
 };

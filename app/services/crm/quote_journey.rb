@@ -9,6 +9,8 @@
 # realidade a gente já conseguiu avançar pelo CPF". Depois do orçamento enviado o caminho é: é possível fazer o
 # investimento? → forma de pagamento (cartão ou financiamento) → CPF e pré-aprovação do crédito (só no financiamento;
 # cartão e à vista passam direto) → proposta de fechamento → contrato fechado → instalação realizada.
+# 🏠 29/11/2026 (pedido do Guilherme): "a gente agenda a vistoria, mas a gente não tem nenhum lugar aqui de vistoria
+# agendada". Etapa nova entre a proposta de fechamento e o contrato fechado: 11 etapas.
 #
 # Como conta (uma régua só, explicável):
 #   · pega quem CHEGOU no período (os leads novos do Meu Painel — Crm::LeadsUniverse);
@@ -23,6 +25,10 @@
 #       credito  = CPF anotado na ficha, etiqueta `credito-pre-aprovado`, ou forma de pagamento sem crédito
 #                  (cartão, à vista), que não precisa de pré-aprovação
 #       proposta = etiqueta `proposta-de-fechamento` ou cartão na coluna "Negociação"
+#       vistoria = etiqueta `vistoria-agendada` (botão "Etapa da venda"), Visita técnica marcada na Agenda
+#                  (tarefa consulta de avaliação, sem cancelar) ou cartão em "Vistoria Realizada". A coluna "Vistoria
+#                  Técnica Agendada" NÃO vale aqui: a etiqueta `quer-fechar` leva para lá quem só escolheu a forma de
+#                  pagamento (continua sendo sinal da forma de pagamento)
 #       fechado  = etiqueta `contrato-fechado` ou cartão em "Contrato Assinado", "Homologação" ou "Instalação"
 #       instalado = etiqueta `instalacao-realizada` ou cartão no pós-venda
 #   · as etiquetas valem no contato ou em alguma conversa dele; quem marca: o atendente de IA (ficha do cliente)
@@ -43,6 +49,7 @@ class Crm::QuoteJourney # rubocop:disable Metrics/ClassLength
     { key: 'pagamento', label: 'Forma de pagamento', short: 'Pagam.' },
     { key: 'credito', label: 'CPF e crédito', short: 'Crédito' },
     { key: 'proposta', label: 'Proposta de fechamento', short: 'Proposta' },
+    { key: 'vistoria', label: 'Vistoria agendada', short: 'Vistoria' },
     { key: 'fechado', label: 'Contrato fechado', short: 'Contrato' },
     { key: 'instalado', label: 'Instalação realizada', short: 'Instalado' }
   ].freeze
@@ -53,6 +60,7 @@ class Crm::QuoteJourney # rubocop:disable Metrics/ClassLength
     'pagamento' => /vistoria|visita tecnica/,
     'credito' => /credito|pre.?aprovac/,
     'proposta' => /\A(negociacao|proposta.*)\z/,
+    'vistoria' => /\A(vistoria|visita)( tecnica)? realizada\z/,
     'fechado' => /\A(contrato (assinado|fechado)|homologacao|instalacao)\z/,
     'instalado' => /pos.?venda|instalacao realizada|instalado/
   }.freeze
@@ -62,6 +70,7 @@ class Crm::QuoteJourney # rubocop:disable Metrics/ClassLength
     'pagamento' => %w[quer-fechar],
     'credito' => %w[credito-pre-aprovado credito-aprovado],
     'proposta' => %w[proposta-de-fechamento],
+    'vistoria' => %w[vistoria-agendada visita-agendada],
     'fechado' => %w[contrato-fechado],
     'instalado' => %w[instalacao-realizada]
   }.freeze
@@ -73,6 +82,8 @@ class Crm::QuoteJourney # rubocop:disable Metrics/ClassLength
   SOURCE_LABELS = { 'anuncio' => 'Anúncio', 'formulario' => 'Formulário', 'site' => 'Site', 'direto' => 'Direto',
                     'sem_origem' => 'Sem origem' }.freeze
   BILL_TASK = 'Orçamento: conta recebida'.freeze
+  # a Visita técnica da Agenda da LIFE é a consulta de avaliação (Cevico::Company#agenda_types; sem tipo = avaliação)
+  SITE_VISIT_MODALITIES = ['avaliacao', nil].freeze
 
   # since/until_at = o período escolhido na régua normal do sistema (Crm::ResolvesPeriod)
   # contact_ids = em vez do período, só estas pessoas (a etapa de UM cliente: Crm::SaleSteps)
@@ -215,6 +226,7 @@ class Crm::QuoteJourney # rubocop:disable Metrics/ClassLength
       'pagamento' => in_stage('pagamento') | labeled('pagamento') | with_payment_noted,
       'credito' => in_stage('credito') | labeled('credito') | with_cpf_noted | with_payment_without_credit,
       'proposta' => in_stage('proposta') | labeled('proposta'),
+      'vistoria' => site_visit_signal,
       'fechado' => in_stage('fechado') | labeled('fechado'),
       'instalado' => in_stage('instalado') | labeled('instalado')
     }
@@ -259,6 +271,17 @@ class Crm::QuoteJourney # rubocop:disable Metrics/ClassLength
 
   def with_bill_task
     Set.new(@account.tasks.where(contact_id: lead_ids).where('tasks.title LIKE ?', "%#{BILL_TASK}%").distinct.pluck(:contact_id))
+  end
+
+  # 🏠 vistoria agendada: o botão (etiqueta), a Visita técnica da Agenda ou o cartão em "Vistoria Realizada"
+  def site_visit_signal
+    in_stage('vistoria') | labeled('vistoria') | with_site_visit_booked
+  end
+
+  # a vistoria marcada na Agenda (tipo "Visita técnica"); a desmarcada não conta
+  def with_site_visit_booked
+    Set.new(@account.tasks.where(contact_id: lead_ids, task_type: 'consulta', modality: SITE_VISIT_MODALITIES, canceled_at: nil)
+                    .distinct.pluck(:contact_id))
   end
 
   def quotes(sent:)

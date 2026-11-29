@@ -699,10 +699,15 @@ RSpec.describe Crm::ResponderTools do
       expect(tools(agent_key: 'atendente_agendamento').definitions.pluck(:name)).not_to include(name)
     end
 
-    it 'sem o telhado recusa e manda perguntar' do
+    it '29/11: só com a conta (sem telhado) já gera' do
       ficha('conta' => 'R$ 300')
+      expect { tools(live: true, agent_key: 'atendente_agendamento').call(name, {}) }.to have_enqueued_job(Crm::KitQuoteAutoJob)
+    end
+
+    it 'sem a conta recusa e manda perguntar' do
+      ficha('telhado' => 'cerâmica')
       result = tools(live: true, agent_key: 'atendente_agendamento').call(name, {})
-      expect(result).to include(ok: false, motivo: include('telhado'))
+      expect(result).to include(ok: false, motivo: include('conta de luz'))
     end
 
     it 'aumento da tabela (ar-condicionado) gera sozinho' do
@@ -728,10 +733,10 @@ RSpec.describe Crm::ResponderTools do
     describe 'trava: tarefa de orçamento com o automático disponível (caso do Regis, 13/11)' do
       let(:t) { tools(live: true, agent_key: 'atendente_agendamento') }
 
-      it 'conta recebida com a ficha completa: recusa a tarefa e manda perguntar o consumo / gerar', :aggregate_failures do
+      it 'conta recebida: recusa a tarefa e manda chamar gerar_orcamento', :aggregate_failures do
         ficha('conta' => 'R$ 500', 'telhado' => 'cerâmica')
         result = t.call('abrir_tarefa', { 'motivo' => 'Orçamento: conta recebida', 'urgencia' => 'normal' })
-        expect(result).to include(ok: false, motivo: include('AUTOMÁTICO', 'aumentar o consumo'))
+        expect(result).to include(ok: false, motivo: include('AUTOMÁTICO', 'gerar_orcamento'))
         expect(account.tasks.count).to eq(0)
       end
 
@@ -747,8 +752,13 @@ RSpec.describe Crm::ResponderTools do
         expect(result).to include(ok: false, motivo: include('gerar_orcamento'))
       end
 
-      it 'sem o telhado na ficha: a tarefa sai normal' do
+      it '29/11: só com a conta (sem telhado) também recusa a tarefa' do
         ficha('conta' => 'R$ 500')
+        expect(t.call('abrir_tarefa', { 'motivo' => 'Orçamento: conta recebida', 'urgencia' => 'normal' })).to include(ok: false)
+      end
+
+      it 'sem a conta na ficha: a tarefa sai normal' do
+        ficha('telhado' => 'cerâmica')
         expect(t.call('abrir_tarefa', { 'motivo' => 'Orçamento: conta recebida', 'urgencia' => 'normal' })).to include(ok: true)
       end
     end

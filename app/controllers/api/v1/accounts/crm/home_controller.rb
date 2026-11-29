@@ -981,7 +981,7 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
     since, until_at = standard_period_range || [(now - 6.days).beginning_of_day, now.end_of_day] # padrão: últimos 7 dias
     # 📈 24/11: em "hoje" e "ontem" o mini gráfico mostra os 7 dias que terminam no período
     series_since = %w[today yesterday].include?(params[:preset]) ? (until_at - 6.days).beginning_of_day : since
-    Rails.cache.fetch(['cevico:quote_journey:v4', account.id, since.to_i, until_at.to_i], expires_in: 5.minutes) do
+    Rails.cache.fetch(['cevico:quote_journey:v5', account.id, since.to_i, until_at.to_i], expires_in: 5.minutes) do
       journey = Crm::QuoteJourney.new(account, since: since, until_at: until_at)
       JSON.parse(journey.call(series_since: series_since, series_until: until_at).to_json)
     end
@@ -991,7 +991,7 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
   def quote_journey_people
     now = Crm::ResolvesPeriod::PERIOD_TZ.now
     since, until_at = standard_period_range || [(now - 6.days).beginning_of_day, now.end_of_day]
-    Rails.cache.fetch(['cevico:quote_journey_people:v1', account.id, since.to_i, until_at.to_i, params[:step].to_s],
+    Rails.cache.fetch(['cevico:quote_journey_people:v2', account.id, since.to_i, until_at.to_i, params[:step].to_s],
                       expires_in: 2.minutes) do
       JSON.parse(Crm::QuoteJourney.new(account, since: since, until_at: until_at).people(params[:step]).to_json)
     end
@@ -1001,7 +1001,7 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
   def economics_json
     now = Crm::ResolvesPeriod::PERIOD_TZ.now
     since, until_at = standard_period_range || [now.beginning_of_month, now.end_of_day]
-    Rails.cache.fetch(['cevico:economics:v1', account.id, economics_stamp, since.to_i, until_at.to_i], expires_in: 2.minutes) do
+    Rails.cache.fetch(['cevico:economics:v2', account.id, economics_stamp, since.to_i, until_at.to_i], expires_in: 2.minutes) do
       JSON.parse(Crm::SalesEconomics.new(account, since: since, until_at: until_at).call.to_json)
     end
   end

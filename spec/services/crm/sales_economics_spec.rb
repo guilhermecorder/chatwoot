@@ -180,9 +180,9 @@ RSpec.describe Crm::SalesEconomics do
     end
   end
 
-  it 'custo por etapa vai até a instalação (as 10 etapas da Jornada)' do
+  it 'custo por etapa vai até a instalação (as 11 etapas da Jornada)' do
     steps = described_class.new(account, since: tz.parse('2026-11-01 00:00'), until_at: now).call[:per_step]
-    expect(steps.pluck(:key)).to eq(%w[leads sondagem conta enviado investimento pagamento credito proposta fechado instalado])
+    expect(steps.pluck(:key)).to eq(%w[leads sondagem conta enviado investimento pagamento credito proposta vistoria fechado instalado])
   end
 
   it 'minutos comerciais pulam a noite, o domingo e os feriados', :aggregate_failures do

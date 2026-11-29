@@ -41,9 +41,17 @@ RSpec.describe Crm::KitQuote::AutoBuild do
     expect(engine).to have_received(:run).with(kwh_month: (495.3 / 0.95).round, grid: 'bifasico', roof: 'ceramica')
   end
 
-  it 'não começa sem a conta ou sem o telhado' do
+  it 'não começa sem a conta' do
+    ficha('telhado' => 'cerâmica')
+    expect(described_class.new(account, contact).call).to have_attributes(status: :falta_dados, motivo: include('conta de luz'))
+  end
+
+  it '29/11: só com a conta sai com telha cerâmica, sem pedir conferência', :aggregate_failures do
     ficha('conta' => 'R$ 300')
-    expect(described_class.new(account, contact).call).to have_attributes(status: :falta_dados, motivo: include('telhado'))
+    result = described_class.new(account, contact).call
+    expect(result.status).to eq(:pronto)
+    expect(engine).to have_received(:run).with(kwh_month: (300 / 0.95).round, grid: 'bifasico', roof: 'ceramica')
+    expect(result.conferir).to be_nil
   end
 
   it 'aumento da tabela entra no orçamento: soma os kWh e aparece como acréscimo na conta', :aggregate_failures do

@@ -15,7 +15,8 @@ class Crm::TeamResponse::ConversationMap
   LOST = /sem interesse|perdid/
   KEYS = [
     ['leads', /novos contatos/], ['sondagem', /solicitacao da conta|sondagem/], ['conta', /orcamento a fazer|orcamento pronto|recebimento da conta/],
-    ['enviado', /orcamento enviado/], ['pagamento', /vistoria|visita/], ['proposta', /negociacao|proposta/],
+    ['enviado', /orcamento enviado/], ['vistoria', /(vistoria|visita)( tecnica)? realizada/], ['pagamento', /vistoria|visita/],
+    ['proposta', /negociacao|proposta/],
     ['fechado', /contrato|homologacao/], ['instalado', /instalacao|pos.?venda|nps/], ['perdido', LOST]
   ].freeze
 

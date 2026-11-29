@@ -6,6 +6,7 @@ require 'rails_helper'
 # proposta → contrato) e período pela régua normal do sistema.
 # 🧭 18/11/2026: depois do orçamento são 6 etapas (investimento possível → forma de pagamento → CPF e crédito →
 # proposta de fechamento → contrato fechado → instalação realizada); cartão e à vista passam direto pelo crédito.
+# 🏠 29/11/2026: "Vistoria agendada" entre a proposta de fechamento e o contrato fechado (11 etapas).
 RSpec.describe Crm::QuoteJourney do
   let(:now) { Time.zone.local(2026, 11, 12, 12, 0) }
   let(:account) { create(:account) }
@@ -14,7 +15,7 @@ RSpec.describe Crm::QuoteJourney do
   let(:pipeline) { Crm::Pipeline.create!(account: account, name: 'Life', position: 0) }
   let!(:stages) do
     ['Novos Contatos', 'Solicitação da Conta', 'Orçamento a fazer', 'Orçamento pronto', 'Orçamento Enviado', 'Sem Interesse',
-     'Vistoria Técnica Agendada', 'Negociação', 'Contrato Assinado', 'Instalação',
+     'Vistoria Técnica Agendada', 'Vistoria Realizada', 'Negociação', 'Contrato Assinado', 'Instalação',
      'NPS - Indicação - Pós venda'].each_with_index.to_h do |name, i|
       [name,
        Crm::Stage.create!(pipeline: pipeline, name: name,
@@ -54,8 +55,8 @@ RSpec.describe Crm::QuoteJourney do
 
   it 'sem ninguém no período devolve tudo zerado, sem conversão inventada', :aggregate_failures do
     result = journey
-    expect(result[:steps].pluck(:count)).to eq([0] * 10)
-    expect(result[:steps].pluck(:to_next)).to eq([nil] * 10)
+    expect(result[:steps].pluck(:count)).to eq([0] * 11)
+    expect(result[:steps].pluck(:to_next)).to eq([nil] * 11)
     expect(result[:jumps].pluck(:pct)).to eq([nil, nil])
     expect(result[:sources]).to eq([])
   end
@@ -81,9 +82,10 @@ RSpec.describe Crm::QuoteJourney do
 
     expect(result[:steps].pluck(:label)).to eq(['Novos contatos', 'Sondagem', 'Conta para orçamento', 'Orçamento enviado',
                                                 'Investimento possível', 'Forma de pagamento', 'CPF e crédito',
-                                                'Proposta de fechamento', 'Contrato fechado', 'Instalação realizada'])
-    expect(result[:steps].pluck(:count)).to eq([12, 11, 10, 9, 8, 7, 6, 4, 3, 1])
-    expect(result[:steps].pluck(:to_next)).to eq([92, 91, 90, 89, 88, 86, 67, 75, 33, nil])
+                                                'Proposta de fechamento', 'Vistoria agendada', 'Contrato fechado',
+                                                'Instalação realizada'])
+    expect(result[:steps].pluck(:count)).to eq([12, 11, 10, 9, 8, 7, 6, 4, 3, 3, 1])
+    expect(result[:steps].pluck(:to_next)).to eq([92, 91, 90, 89, 88, 86, 67, 75, 100, 33, nil])
     expect(result[:jumps]).to eq([
                                    { from: 'leads', to: 'enviado', from_label: 'Novos contatos', to_label: 'Orçamento enviado', count: 9, pct: 75 },
                                    { from: 'leads', to: 'fechado', from_label: 'Novos contatos', to_label: 'Contrato fechado', count: 3, pct: 25 }
@@ -97,7 +99,38 @@ RSpec.describe Crm::QuoteJourney do
     lead('Contrato pela etiqueta').add_labels(['contrato-fechado'])
     lead('Instalado pela etiqueta').add_labels(['instalacao-realizada'])
 
-    expect(journey[:steps].pluck(:count)).to eq([4, 4, 4, 4, 4, 4, 3, 3, 2, 1])
+    expect(journey[:steps].pluck(:count)).to eq([4, 4, 4, 4, 4, 4, 3, 3, 2, 2, 1])
+  end
+
+  # 🏠 29/11 (Guilherme: "a gente agenda a vistoria, mas… não tem nenhum lugar aqui de vistoria agendada")
+  describe 'vistoria agendada' do
+    def visita!(contact, modality: 'avaliacao', canceled: false)
+      account.tasks.create!(title: "Visita técnica: #{contact.name}", creator: admin, assignee: admin, contact: contact,
+                            task_type: 'consulta', modality: modality, due_at: now + 2.days,
+                            canceled_at: canceled ? now - 1.hour : nil)
+    end
+
+    it 'conta o botão (etiqueta), a Visita técnica da Agenda e a coluna Vistoria Realizada', :aggregate_failures do
+      ficha!
+      card(lead('Proposta, sem vistoria'), 'Novos Contatos', 'Orçamento Enviado', 'Negociação')
+      lead('Marcou pelo botão').add_labels(['vistoria-agendada'])
+      visita!(lead('Visita na Agenda'))
+      card(lead('Vistoria feita'), 'Novos Contatos', 'Orçamento Enviado', 'Vistoria Técnica Agendada', 'Vistoria Realizada')
+
+      expect(journey[:steps].pluck(:count)).to eq([4, 4, 4, 4, 4, 4, 4, 4, 3, 0, 0])
+      expect(journey[:steps].find { |st| st[:key] == 'proposta' }[:to_next]).to eq(75)
+    end
+
+    it 'não conta a visita desmarcada, o Fechamento da Agenda nem quem só foi para Vistoria Técnica Agendada', :aggregate_failures do
+      ficha!
+      visita!(lead('Desmarcou'), canceled: true)
+      visita!(lead('Fechamento marcado'), modality: 'retorno')
+      card(lead('Escolheu a forma de pagamento'), 'Novos Contatos', 'Orçamento Enviado', 'Vistoria Técnica Agendada')
+
+      vistoria = journey[:steps].find { |st| st[:key] == 'vistoria' }
+      expect(vistoria[:count]).to eq(0)
+      expect(described_class.new(account, since: now - 30.days, until_at: now).people('vistoria')).to eq([])
+    end
   end
 
   it 'vale também o que não passa pelo funil: resumo do cliente, tarefa do atendente, orçamento do Gerador e etiquetas', :aggregate_failures do
@@ -113,7 +146,7 @@ RSpec.describe Crm::QuoteJourney do
     aprovado = lead('Crédito aprovado, etiqueta na conversa')
     account.conversations.find_by(contact: aprovado).add_labels(['credito-pre-aprovado'])
 
-    expect(journey[:steps].pluck(:count)).to eq([7, 6, 5, 3, 1, 1, 1, 0, 0, 0])
+    expect(journey[:steps].pluck(:count)).to eq([7, 6, 5, 3, 1, 1, 1, 0, 0, 0, 0])
   end
 
   it 'quebra por fonte de tráfego pela etiqueta de origem da conversa', :aggregate_failures do
@@ -125,8 +158,8 @@ RSpec.describe Crm::QuoteJourney do
     sources = journey[:sources]
 
     expect(sources.pluck(:label)).to eq(['Anúncio', 'Site', 'Sem origem'])
-    expect(sources.first).to include(key: 'anuncio', counts: [2, 1, 1, 1, 0, 0, 0, 0, 0, 0], lead_to_sent: 50, lead_to_closed: 0)
-    expect(sources.second).to include(counts: [1, 1, 0, 0, 0, 0, 0, 0, 0, 0], lead_to_sent: 0)
+    expect(sources.first).to include(key: 'anuncio', counts: [2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0], lead_to_sent: 50, lead_to_closed: 0)
+    expect(sources.second).to include(counts: [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], lead_to_sent: 0)
     expect(sources.sum { |s| s[:counts].first }).to eq(4)
   end
 
