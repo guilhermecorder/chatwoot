@@ -151,6 +151,7 @@ class Api::V1::Accounts::Crm::AppointmentsController < Api::V1::Accounts::BaseCo
         doctor: t.doctor,
         procedure: t.procedure,
         modality: t.modality,
+        booked_by: t.booked_by, # 👪 item 431: quem agendou (nome, telefone, parentesco)
         track: track_of(t),
         name: t.title.to_s.sub(/\A(Consulta|Teleconsulta|Exame|Cirurgia):\s*/i, '').strip.presence || contact&.name || 'Paciente',
         phone: t.phone.presence || contact&.phone_number,

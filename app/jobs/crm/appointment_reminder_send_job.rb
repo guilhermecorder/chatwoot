@@ -188,6 +188,9 @@ class Crm::AppointmentReminderSendJob < ApplicationJob # rubocop:disable Metrics
     # item 319: agendamento com telefone e sem cadastro → acha ou cria o paciente
     # (em sombra só procura; nada é criado)
     contact = task.contact || Crm::AppointmentOrigin.ensure_contact(account: account, task: task, create: !shadow)
+    # 👪 item 431: paciente sem telefone próprio (criança, idoso) → o aviso vai para quem
+    # agendou (antes a consulta era pulada com "sem telefone" e ninguém era avisado)
+    contact = booker_contact(account, task) || contact if contact && contact.phone_number.blank?
     blocked = skip_reason(rcfg, regua, task, contact, force: force)
     return skip(run, task, blocked) if blocked
 
@@ -254,6 +257,13 @@ class Crm::AppointmentReminderSendJob < ApplicationJob # rubocop:disable Metrics
   rescue StandardError => e
     Rails.logger.error "[CEVICO lembretes] task #{task.id}: #{e.message}"
     skip(run, task, "erro: #{e.message.truncate(60)}")
+  end
+
+  # 👪 item 431: o cadastro de quem agendou esta consulta (com telefone), se houver
+  def booker_contact(account, task)
+    id = task.booked_by&.dig('contact_id')
+    booker = id && account.contacts.find_by(id: id)
+    booker if booker&.phone_number.present?
   end
 
   # por que esta consulta NÃO recebe a régua (nil = pode receber)

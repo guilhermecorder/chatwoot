@@ -32,7 +32,9 @@ module Crm::SegmentBuilder # rubocop:disable Metrics/ModuleLength
   DEFAULTS = {
     'stage_ids' => [], 'procedure' => 'todas', 'min_age_days' => 3, 'quiet_hours' => 24,
     'skip_future_appointment' => true, 'exclude_campaign_days' => 30, 'size' => 100, 'order' => 'random', 'seed' => '',
-    'stage_days_min' => 0, 'stage_days_max' => 0
+    'stage_days_min' => 0, 'stage_days_max' => 0,
+    # 📅 item 431: lote para ANTECIPAR consulta — só quem já tem avaliação marcada (a partir de um dia)
+    'only_with_appointment' => false, 'appointment_from' => ''
   }.freeze
   LIMITS = { 'min_age_days' => 0..365, 'quiet_hours' => 0..720, 'exclude_campaign_days' => 0..365, 'size' => 0..50_000,
              'stage_days_min' => 0..730, 'stage_days_max' => 0..730 }.freeze
@@ -59,6 +61,12 @@ module Crm::SegmentBuilder # rubocop:disable Metrics/ModuleLength
     cfg['skip_future_appointment'] = raw.key?('skip_future_appointment') ? truthy?(raw['skip_future_appointment']) : true
     LIMITS.each_key { |k| cfg[k] = clamp(raw[k], DEFAULTS[k], LIMITS[k]) }
     cfg['seed'] = raw['seed'].to_s.first(40)
+    # 📅 item 431 (29/11, ele: "as meninas possam fazer uma antecipação de consultas… mandar em
+    # lote e a IA lidar conforme o paciente responde"): o público vira QUEM JÁ TEM avaliação
+    # marcada, de um dia em diante — e aí "tirar quem tem consulta marcada" deixa de valer
+    cfg['only_with_appointment'] = truthy?(raw['only_with_appointment'])
+    cfg['appointment_from'] = cfg['only_with_appointment'] ? Crm::AgendaSlots.iso_date(raw['appointment_from']).to_s : ''
+    cfg['skip_future_appointment'] = false if cfg['only_with_appointment']
     # janela ao contrário (mínimo maior que o máximo): vale só o mínimo
     cfg['stage_days_max'] = 0 if cfg['stage_days_max'].positive? && cfg['stage_days_max'] < cfg['stage_days_min']
     cfg
@@ -100,7 +108,19 @@ module Crm::SegmentBuilder # rubocop:disable Metrics/ModuleLength
     return Crm::Contact.none if ids.empty?
 
     scope = Crm::Contact.joins(:contact).where(stage_id: ids).where.not(contacts: { phone_number: [nil, ''] })
+    scope = scope.where(contact_id: appointment_contact_ids(account, src)) if src['only_with_appointment']
     procedure_filter(scope, src['procedure'])
+  end
+
+  # 📅 item 431: quem tem AVALIAÇÃO marcada (não cancelada) do dia pedido em diante — sem
+  # dia, de agora em diante. Retorno, pós-op, exame e teleconsulta não entram: o lote é
+  # para antecipar a consulta de avaliação.
+  def appointment_contact_ids(account, src, now: Time.current)
+    from = Crm::AgendaSlots.iso_date(src['appointment_from'])
+    start = from ? [Crm::AgendaSlots::TZ.parse(from.to_s).beginning_of_day, now].max : now
+    account.tasks.where(task_type: 'consulta', canceled_at: nil).where('due_at >= ?', start)
+           .where('tasks.modality IS NULL OR tasks.modality NOT IN (?)', Crm::AgendaSlots::NOT_EVALUATION)
+           .where.not(contact_id: nil).distinct.pluck(:contact_id)
   end
 
   def procedure_filter(scope, procedure)

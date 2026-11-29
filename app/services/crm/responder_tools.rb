@@ -170,8 +170,9 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
         name: 'horarios_do_dia',
         description: 'Vagas LIVRES reais de UM dia específico (qualquer data futura até 4 meses), para quando o paciente ' \
                      'pede um dia que não aparece em HORÁRIOS DISPONÍVEIS ("dia 07/10", "daqui a um mês"). Devolve os ' \
-                     'horários livres por unidade e médico. Lista vazia = não há consulta nesse dia (dia sem atendimento) ' \
-                     'ou está lotado: ofereça o dia de atendimento mais próximo.',
+                     'horários livres por unidade e médico. Lista vazia: siga o campo "aviso" — dia sem atendimento ou fechado ' \
+                     '(ofereça o dia de atendimento mais próximo) ou dia com atendimento no limite da marcação automática ' \
+                     '(ofereça o mais próximo e, se o paciente insistir nesse dia, peça o encaixe à equipe).',
         input_schema: {
           type: 'object',
           properties: {
@@ -433,12 +434,29 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
     slots = Crm::AgendaSlots.free_slots_on(@account, date, unit: args['unidade'].to_s.strip.presence, per_window: 8, modality: modality)
     log_acao('horarios_do_dia', true, "vagas de #{WEEKDAYS_SHORT[date.wday]} #{date.strftime('%d/%m')}: #{slots_count_text(slots)}")
     result = { dia: date.to_s, dia_semana: Crm::AgendaSlots::WEEKDAYS[date.wday], vagas: group_slots(slots, modality) }
-    result[:aviso] = 'Nenhuma vaga nesse dia (sem atendimento, fechado ou lotado). Ofereça o dia de atendimento mais próximo.' if slots.empty?
+    result[:aviso] = empty_day_notice(date, args['unidade'].to_s.strip.presence, modality) if slots.empty?
     if result[:vagas].any? { |v| v[:dia_cheio] }
-      result[:aviso] = 'Dia CHEIO (marcado com dia_cheio): diga que está bem cheio e pode haver espera e ofereça o dia mais ' \
-                       'tranquilo da lista HORÁRIOS DISPONÍVEIS. Só marque nele se o paciente disser que só pode nesse dia.'
+      result[:aviso] = 'Dia CHEIO (marcado com dia_cheio): diga que está bem cheio e pode haver espera e ofereça também o dia mais ' \
+                       'tranquilo da lista HORÁRIOS DISPONÍVEIS. Se o paciente PEDIU este dia (quer antecipar, tem urgência ou ' \
+                       'só pode nele), marque num dos horários devolvidos — não negue um dia que tem horário.'
     end
     result
+  end
+
+  # 🧩 item 431 (conversa #10557, 29/11): a IA respondeu "dia 30/11 está sem vaga" num dia
+  # em que a equipe podia (e queria) encaixar. Dia sem atendimento ou fechado é um "não"
+  # de verdade; dia LOTADO para o robô não é — a equipe encaixa à mão (item 430).
+  def empty_day_notice(date, unit, modality)
+    state = Crm::AgendaSlots.day_state(@account, date, unit: unit, modality: modality)
+    return 'Nenhuma vaga: neste dia não há atendimento (ou a agenda está fechada). Ofereça o dia de atendimento mais próximo.' unless state == :lotado
+
+    notice = 'Há atendimento neste dia, mas a marcação automática já chegou ao limite. NÃO diga que o dia está sem vaga nem ' \
+             'que é impossível: ofereça o horário mais próximo da lista HORÁRIOS DISPONÍVEIS'
+    return "#{notice}." unless TASK_TOOL_KEYS.include?(@agent_key)
+
+    "#{notice}; se o paciente insistir neste dia, quiser antecipar ou tiver urgência, diga que vai pedir um encaixe para a " \
+      'equipe e abra uma tarefa (abrir_tarefa, urgencia normal) com o dia pedido e o motivo — a equipe consegue encaixar ' \
+      'à mão e confirma com ele.'
   end
 
   # ⚖️ item 422: período do médico acima do teto da régua de carga = dia_cheio

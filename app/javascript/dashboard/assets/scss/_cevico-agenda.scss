@@ -1235,3 +1235,106 @@
   border-color: transparent;
 }
 .cv-page .cv-ag-ev-name .cv-ag-resched { margin-right: 3px; vertical-align: -1px; }
+
+/* 🧹 item 431 (29/11): aba "Abrir e fechar" — ABRIR UM DIA no topo, com botão forte
+   (azul: o Dr. Henrique é daltônico, verde × vermelho não serve de sinal), e as
+   listas em sanfona. */
+.cv-page .cv-ag-open-card {
+  border-color: rgba(37, 99, 235, 0.38);
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.07), rgba(37, 99, 235, 0.02));
+}
+.cv-page .cv-ag-open-icon,
+.cv-page .cv-ag-close-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+}
+.cv-page .cv-ag-close-icon { background: linear-gradient(135deg, #334155, #64748b); }
+.cv-page .cv-ag-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #1e40af, #2563eb);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.32);
+  transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+.cv-page .cv-ag-cta:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.cv-page .cv-ag-cta:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+/* sem o dia escolhido o botão continua legível (convida a escolher), só perde a sombra */
+.cv-page .cv-ag-cta:disabled {
+  cursor: default;
+  transform: none;
+  filter: none;
+  box-shadow: none;
+  color: #1e3a8a;
+  background: rgba(37, 99, 235, 0.14);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+.dark .cv-page .cv-ag-cta:disabled { color: #bfdbfe; background: rgba(59, 130, 246, 0.2); }
+.cv-page .cv-ag-acc { padding: 0; overflow: hidden; }
+.cv-page .cv-ag-acc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  text-align: left;
+}
+.cv-page .cv-ag-acc-head:hover { background: rgba(100, 116, 139, 0.07); }
+.cv-page .cv-ag-acc-head:focus-visible { outline: 2px solid #1d4ed8; outline-offset: -2px; }
+.cv-page .cv-ag-acc-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 11px;
+  color: rgb(var(--slate-10, 100 116 139));
+}
+.cv-page .cv-ag-acc-body { padding: 4px 14px 14px; }
+@media (max-width: 520px) {
+  .cv-page .cv-ag-acc-hint { display: none; }
+  .cv-page .cv-ag-acc-head > .cv-chip { margin-right: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-page .cv-ag-cta { transition: none; }
+}
+
+/* 👪 item 431: consulta marcada por outra pessoa — o número de referência é de quem agendou */
+.cv-page .cv-ag-card-booker {
+  padding: 0 6px;
+  border-radius: 999px;
+  font-weight: 600;
+  color: #1e40af;
+  background: rgba(37, 99, 235, 0.12);
+}
+.dark .cv-page .cv-ag-card-booker { color: #bfdbfe; background: rgba(59, 130, 246, 0.22); }
+.cv-page .cv-ag-booker-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #1e3a8a;
+  background: rgba(37, 99, 235, 0.09);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+.dark .cv-page .cv-ag-booker-note { color: #dbeafe; background: rgba(59, 130, 246, 0.16); }

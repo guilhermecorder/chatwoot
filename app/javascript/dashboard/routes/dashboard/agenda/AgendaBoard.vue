@@ -53,6 +53,7 @@ import {
   windowOnDay,
   isSoloWindow,
   evaluationLoad,
+  paceCap,
   spacedEvaluationSlots,
   resolveBlocked,
   resolveBlockedDays,
@@ -117,8 +118,32 @@ const router = useRouter();
 
 // Espaço do Paciente: consulta amarrada ao contato abre a página única
 // item 298: a conversa do paciente num popup, sem sair da Agenda
+// 👪 item 431 (29/11, "a mãe agendou a filha… preciso do número da mãe de referência,
+// com um aviso de que é o número da mãe"): quem agendou fica na consulta (booked_by)
+const lastDigits = v => String(v || '').replace(/\D/g, '').slice(-8);
+const bookerOf = task => task?.booked_by || null;
+const bookerName = task => {
+  const b = bookerOf(task);
+  if (!b) return '';
+  const first = String(b.contact_name || '').trim().split(/\s+/)[0] || 'quem agendou';
+  return b.relation ? `${first} (${b.relation})` : first;
+};
+// o telefone da consulta É o de quem agendou (paciente sem número próprio)?
+const phoneIsBookers = task =>
+  Boolean(bookerOf(task)?.phone) &&
+  (!task.phone || lastDigits(task.phone) === lastDigits(bookerOf(task).phone));
+const bookerTitle = task =>
+  `Agendado por ${bookerName(task)} · ${bookerOf(task)?.phone || ''}. É o número de quem agendou, não do paciente: use-o para falar sobre esta consulta.`;
+const openBookerChat = task =>
+  openPatientChat({
+    contactId: bookerOf(task).contact_id,
+    phone: bookerOf(task).phone,
+  });
 const openTaskChat = task =>
-  openPatientChat({ contactId: task.contact_id, phone: task.phone });
+  // paciente sem número próprio: a conversa que existe é a de quem agendou
+  phoneIsBookers(task)
+    ? openBookerChat(task)
+    : openPatientChat({ contactId: task.contact_id, phone: task.phone });
 const openPatientSpace = task => {
   if (!task?.contact_id) return;
   router.push(
@@ -764,7 +789,7 @@ const gridsOf = win => {
 const gridKey = w => `${w.doctor || w.unit}|${w.start}|${w.lane || ''}`;
 const laneTitle = lw =>
   `${LANE_LABELS[lw.lane]} · a cada ${lw.block} min` +
-  (lw.lane === EVALUATION_LANE ? ` · até ${hourlyCap.value} por hora` : '');
+  (lw.lane === EVALUATION_LANE ? ` · até ${hourCapOf(lw)} por hora` : '');
 const crowdingWarning = ({ date, time, unit, doctor, skipId, evaluation }) => {
   const lb = loadBalance.value;
   if (!lb.enabled || !date || !time) return '';
@@ -838,8 +863,12 @@ const hourLoad = (day, win, hh) =>
 const hoursOfWin = win => [...new Set(slotsFor(win).map(s => s.slice(0, 2)))];
 const countsHourly = win =>
   Boolean(win.doctor) && !win.exam && (!win.lane || win.lane === EVALUATION_LANE);
+// ⏱️ item 431: período com ritmo próprio (dia aberto com bloco de 10 min, por
+// exemplo) tem o teto da hora dele: 60 ÷ bloco. O resto segue o ritmo geral.
+const hourCapOf = win => (win?.paced ? paceCap(win) : hourlyCap.value);
 const hourFull = (day, win, slot) =>
-  countsHourly(win) && hourLoad(day, win, slot.slice(0, 2)) >= hourlyCap.value;
+  countsHourly(win) &&
+  hourLoad(day, win, slot.slice(0, 2)) >= hourCapOf(win);
 // 🩺 AGENDAMENTO EFICIENTE 1.0 (27/11, combinado com o Dr. Henrique): além do
 // teto por hora, avaliação UMA A CADA 15 MINUTOS (quarto de hora do relógio).
 // Retorno, pós-op e exame ficam livres (podem dividir o horário). Os robôs
@@ -856,7 +885,7 @@ const evaluationMinutes = (dayKey, unit, skipId) =>
     .filter(t => t.id !== skipId && t.unit === unit && isEvaluationTask(t))
     .map(taskStartMin);
 const quarterFull = (day, win, slot) => {
-  if (!countsHourly(win)) return false;
+  if (!countsHourly(win) || win.paced) return false;
   const others = evaluationMinutes(format(day, 'yyyy-MM-dd'), win.unit);
   return evaluationLoad({
     others,
@@ -2059,21 +2088,6 @@ const evaluationProblem = computed(() => {
     form.value.unit,
     editingTask.value?.id
   );
-  const caps = { hourlyCap: hourlyCap.value, quarterCap: quarterCap.value };
-  const load = evaluationLoad({ others, at, ...caps });
-  if (!load.overHour && !load.overQuarter) return null;
-  const where = UNITS[form.value.unit]?.label || form.value.unit;
-  const msgs = [];
-  if (load.overHour)
-    msgs.push(
-      `às ${hmOfMin(Math.floor(at / 60) * 60).slice(0, 2)}h ${where} ficaria com ${load.hour} avaliações (o limite é ${hourlyCap.value} por hora)`
-    );
-  if (load.overQuarter) {
-    const q = Math.floor(at / 15) * 15;
-    msgs.push(
-      `entre ${hmOfMin(q)} e ${hmOfMin(q + 14)} ficariam ${load.quarter} avaliações (o combinado é ${quarterCap.value === 1 ? 'uma' : quarterCap.value} a cada 15 minutos)`
-    );
-  }
   const spot = {
     dow: new Date(`${form.value.date}T12:00:00`).getDay(),
     unit: form.value.unit,
@@ -2083,12 +2097,30 @@ const evaluationProblem = computed(() => {
   const win =
     windowAt(windows.value, { ...spot, doctor: form.value.doctor }) ||
     windowAt(windows.value, spot);
-  const todayKey = format(new Date(), 'yyyy-MM-dd');
-  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   // sugestões: horários da grade de avaliação ainda por vir e sem cadeado
   const grid = win
     ? gridsOf(win).find(g => g.lane === EVALUATION_LANE) || win
     : null;
+  // ⏱️ item 431: no período com ritmo próprio vale o teto do bloco dele
+  const caps = grid?.paced
+    ? { hourlyCap: paceCap(grid), quarterCap: 99 }
+    : { hourlyCap: hourlyCap.value, quarterCap: quarterCap.value };
+  const load = evaluationLoad({ others, at, ...caps });
+  if (!load.overHour && !load.overQuarter) return null;
+  const where = UNITS[form.value.unit]?.label || form.value.unit;
+  const msgs = [];
+  if (load.overHour)
+    msgs.push(
+      `às ${hmOfMin(Math.floor(at / 60) * 60).slice(0, 2)}h ${where} ficaria com ${load.hour} avaliações (o limite é ${caps.hourlyCap} por hora)`
+    );
+  if (load.overQuarter) {
+    const q = Math.floor(at / 15) * 15;
+    msgs.push(
+      `entre ${hmOfMin(q)} e ${hmOfMin(q + 14)} ficariam ${load.quarter} avaliações (o combinado é ${quarterCap.value === 1 ? 'uma' : quarterCap.value} a cada 15 minutos)`
+    );
+  }
+  const todayKey = format(new Date(), 'yyyy-MM-dd');
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const formDay = new Date(`${form.value.date}T12:00:00`);
   const slots = grid
     ? slotsFor(grid)
@@ -3019,6 +3051,13 @@ const taskMenu = (task, extra = []) => {
         hint: 'sem sair da Agenda',
         action: () => openTaskChat(task),
       },
+      bookerOf(task) &&
+        !phoneIsBookers(task) && {
+          label: `Conversa de quem agendou`,
+          icon: 'i-lucide-users',
+          hint: bookerName(task),
+          action: () => openBookerChat(task),
+        },
       task.contact_id && {
         label: 'Abrir o Espaço do Paciente',
         icon: 'i-lucide-user-round',
@@ -3035,6 +3074,17 @@ const taskMenu = (task, extra = []) => {
         hint: task.phone,
         action: () => copyToClipboard(task.phone, 'Telefone copiado ✓'),
       },
+      bookerOf(task)?.phone &&
+        !phoneIsBookers(task) && {
+          label: 'Copiar telefone de quem agendou',
+          icon: 'i-lucide-users',
+          hint: `${bookerName(task)} · ${bookerOf(task).phone}`,
+          action: () =>
+            copyToClipboard(
+              bookerOf(task).phone,
+              'Telefone de quem agendou copiado ✓'
+            ),
+        },
       {
         label: 'Copiar nome',
         icon: 'i-lucide-copy',
@@ -4726,18 +4776,21 @@ class="text-xs"/></span>
                         :key="hh"
                         class="cv-chip"
                         :class="
-                          hourLoad(cursor, lw, hh) >= hourlyCap
+                          hourLoad(cursor, lw, hh) >= hourCapOf(lw)
                             ? 'cv-ag-full'
                             : 'cv-slate'
                         "
                         :title="
-                          hourLoad(cursor, lw, hh) >= hourlyCap
+                          hourLoad(cursor, lw, hh) >= hourCapOf(lw)
                             ? 'Hora cheia: os robôs não marcam mais avaliações aqui; a equipe pode encaixar'
                             : 'Avaliações marcadas nesta hora'
                         "
                       >
-                        {{ hh }}h · {{ hourLoad(cursor, lw, hh) }}/{{ hourlyCap
-                        }}<template v-if="hourLoad(cursor, lw, hh) >= hourlyCap">
+                        {{ hh }}h · {{ hourLoad(cursor, lw, hh) }}/{{
+                          hourCapOf(lw)
+                        }}<template
+                          v-if="hourLoad(cursor, lw, hh) >= hourCapOf(lw)"
+                        >
                           · cheia</template>
                       </span>
                     </div>
@@ -4828,7 +4881,7 @@ class="text-xs"/></span>
                             "
                             :title="
                               hourFull(cursor, lw, slot)
-                                ? `Hora cheia (${hourlyCap} avaliações): os robôs não marcam aqui, a equipe pode encaixar`
+                                ? `Hora cheia (${hourCapOf(lw)} avaliações): os robôs não marcam aqui, a equipe pode encaixar`
                                 : quarterFull(cursor, lw, slot)
                                   ? 'Já tem avaliação nestes 15 minutos: os robôs não marcam aqui, a equipe pode encaixar'
                                   : 'Bloco livre — clique para agendar'
@@ -4972,6 +5025,15 @@ class="cv-chip cv-amber"
                         <div class="cv-ag-card-meta">
                           <span v-if="task.phone"><span class="i-lucide-phone text-[10px]" />{{
                               task.phone
+                            }}</span>
+                          <span
+                            v-if="bookerOf(task)"
+                            class="cv-ag-card-booker"
+                            :title="bookerTitle(task)"
+                            ><span class="i-lucide-users text-[10px]" />{{
+                              phoneIsBookers(task)
+                                ? `nº de ${bookerName(task)}`
+                                : `agendou: ${bookerName(task)}`
                             }}</span>
                           <span v-if="task.doctor"><span class="i-lucide-stethoscope text-[10px]" />{{
                               task.doctor
@@ -5514,6 +5576,33 @@ class="cv-ag-head-pill"
                       v-if="phoneMissing && form.phone"
                       class="text-[11px] text-amber-700 mt-1 block"
                       >Com DDD: (11) 98888-7777</span>
+                    <span
+                      v-if="bookerOf(editingTask)"
+                      class="cv-ag-booker-note mt-1.5"
+                    >
+                      <span class="i-lucide-users text-xs flex-shrink-0 mt-px" />
+                      <span class="min-w-0">
+                        <template v-if="phoneIsBookers(editingTask)">
+                          Este número é de
+                          <strong>{{ bookerName(editingTask) }}</strong>, que
+                          agendou. Não é do paciente: os avisos da consulta
+                          chegam para essa pessoa.
+                        </template>
+                        <template v-else>
+                          Agendado por
+                          <strong>{{ bookerName(editingTask) }}</strong> ·
+                          {{ bookerOf(editingTask).phone }} (número de
+                          referência, de quem agendou).
+                        </template>
+                        <button
+                          type="button"
+                          class="font-semibold text-n-blue-11 hover:underline ml-1"
+                          @click="openBookerChat(editingTask)"
+                        >
+                          Abrir a conversa
+                        </button>
+                      </span>
+                    </span>
                     <span
                       v-if="phoneOwner && !editingExternal"
                       class="text-[11px] text-amber-800 mt-1 flex items-center gap-1 flex-wrap"

@@ -365,11 +365,27 @@ export const windowLanes = win => {
   );
 };
 // a faixa na grade de uma agenda: mesmo médico/horário, blocos da agenda
-export const laneWindow = (win, lane, steps = LANE_STEP_DEFAULTS) => ({
-  ...win,
-  block: Number(steps[lane]) || LANE_STEP_DEFAULTS[lane],
-  lane,
-});
+// ⏱️ item 431 (29/11, "tem médicos muito ágeis, eu poderia fazer consulta de 10
+// minutos… organizar o tempo e o bloco por aqui e o prompt acompanhe"): RITMO
+// PRÓPRIO. O bloco do DIA ABERTO (e da faixa da semana marcada com "os robôs seguem
+// este bloco") é o ritmo da AVALIAÇÃO naquele período: uma por bloco, até 60 ÷ bloco
+// por hora. Espelho de Crm::AgendaSlots (paced? / pace_cap).
+export const isPacedWindow = win =>
+  Boolean(win) &&
+  !isSoloWindow(win) &&
+  (Boolean(win.date) || win.own_pace === true || win.own_pace === 'true');
+export const paceCap = win => Math.ceil(60 / (Number(win?.block) || 15));
+export const laneWindow = (win, lane, steps = LANE_STEP_DEFAULTS) => {
+  const paced = lane === EVALUATION_LANE && isPacedWindow(win);
+  return {
+    ...win,
+    block: paced
+      ? Number(win.block) || LANE_STEP_DEFAULTS[lane]
+      : Number(steps[lane]) || LANE_STEP_DEFAULTS[lane],
+    lane,
+    paced,
+  };
+};
 // o cadeado fecha este horário da grade? Faixa com agenda (lane): o cadeado cai
 // dentro do bloco e é desta agenda (cadeado antigo, sem lane, fecha as duas).
 // Exame e sala cirúrgica: horário exato, como sempre.

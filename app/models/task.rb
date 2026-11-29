@@ -253,6 +253,45 @@ class Task < ApplicationRecord # rubocop:disable Metrics/ClassLength
   # rescheduled_at, só estas leituras mudam.
   RESCHEDULE_KIND = 'rescheduled'.freeze
 
+  # 👪 item 431 (29/11, ele: "a mãe agendou a filha… preciso que tenha o número da mãe de
+  # referência para ter uma via de comunicação, com um aviso de que é o número da mãe"):
+  # RESPONSÁVEL pela consulta. Quando alguém agenda para outra pessoa, o nome e o
+  # telefone de quem agendou ficam NA CONSULTA — uma linha { kind: 'booked_by' } na
+  # lista `comments` (jsonb que já existe, sem migration), como a da remarcação.
+  BOOKED_BY_KIND = 'booked_by'.freeze
+
+  # { 'contact_id', 'contact_name', 'phone', 'relation' } de quem agendou (nil = o próprio paciente)
+  def booked_by
+    entry = Array(comments).reverse.find { |e| e.is_a?(Hash) && e['kind'] == BOOKED_BY_KIND }
+    entry&.slice('contact_id', 'contact_name', 'phone', 'relation')
+  end
+
+  # grava (uma vez por responsável) SOMANDO no banco, como o carimbo da remarcação
+  def stamp_booked_by!(booker, relation: nil)
+    return unless books_for_other?(booker)
+
+    entry = booked_by_entry(booker, relation.to_s.strip.downcase.presence&.truncate(30))
+    Task.where(id: id).update_all( # rubocop:disable Rails/SkipsModelValidations
+      ["comments = (CASE WHEN jsonb_typeof(comments) = 'array' THEN comments ELSE '[]'::jsonb END) || ?::jsonb", [entry].to_json]
+    )
+    self.comments = Array(comments) + [entry]
+    clear_attribute_changes(%w[comments])
+  end
+
+  # outra pessoa, com telefone, que ainda não está carimbada nesta consulta
+  def books_for_other?(booker)
+    booker.present? && booker.phone_number.present? && booker.id != contact_id && booked_by&.dig('contact_id') != booker.id
+  end
+
+  def booked_by_entry(booker, kin)
+    {
+      'kind' => BOOKED_BY_KIND, 'at' => Time.current.iso8601(3), 'contact_id' => booker.id,
+      'contact_name' => booker.name.to_s, 'phone' => booker.phone_number, 'relation' => kin, 'name' => 'Robô',
+      'text' => "👪 Agendado por #{booker.name}#{" (#{kin})" if kin} · #{booker.phone_number} — é o número de quem " \
+                'agendou, não do paciente. Use-o para falar sobre esta consulta.'
+    }
+  end
+
   # todos os momentos em que a consulta foi remarcada (mais antigo primeiro)
   def rescheduled_times
     Array(comments).filter_map do |entry|

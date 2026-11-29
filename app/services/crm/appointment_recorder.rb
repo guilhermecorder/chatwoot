@@ -108,10 +108,11 @@ class Crm::AppointmentRecorder # rubocop:disable Metrics/ClassLength -- item 346
         status: :todo,
         assignee: future.assignee || Crm::TaskOwner.resolve(account, contact: owner, task_type: 'consulta')
       )
+      future.stamp_booked_by!(result[:booked_by], relation: result[:relation]) # 👪 item 431
       return :rescheduled
     end
 
-    account.tasks.create!(
+    task = account.tasks.create!(
       title: "Consulta: #{name}",
       description: notes,
       due_at: result[:starts_at],
@@ -128,6 +129,8 @@ class Crm::AppointmentRecorder # rubocop:disable Metrics/ClassLength -- item 346
       # no nome de quem cuida da coluna do paciente (aviso no painel dela)
       assignee: Crm::TaskOwner.resolve(account, contact: contact, task_type: 'consulta')
     )
+    # 👪 item 431: consulta marcada por outra pessoa leva o nome e o número de quem agendou
+    task.stamp_booked_by!(result[:booked_by], relation: result[:relation])
     :created
   end
   # rubocop:enable Metrics/ParameterLists, Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity

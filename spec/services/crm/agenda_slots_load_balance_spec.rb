@@ -46,12 +46,25 @@ RSpec.describe Crm::AgendaSlots do
       setting.update!(agenda_config: setting.agenda_config.merge('quarter_evaluations' => 3))
     end
 
-    it 'o vizinho de um encaixe de avaliações fica livre', :aggregate_failures do
+    # 🧩 item 431 (29/11): "se num horário tem duas pessoas, o OUTRO horário tem que estar
+    # liberado" = UM vizinho livre por encaixe (antes os dois vizinhos ficavam travados)
+    it 'o encaixe de avaliações mantém UM vizinho livre', :aggregate_failures do
       book(wed, '09:00')
       book(wed, '09:00')
       times = free_times(wed)
+      expect(times).not_to include('09:00')
+      expect(times).to include('08:30', '08:45', '09:15', '09:30') # os dois vizinhos ainda vazios: qualquer um serve
+
+      book(wed, '08:45') # ocupou um vizinho → o outro vira o respiro do encaixe
+      times = free_times(wed)
       expect(times).not_to include('08:45', '09:00', '09:15')
       expect(times).to include('08:30', '09:30')
+    end
+
+    it 'encaixe na ponta do período: o único vizinho que existe fica livre' do
+      book(wed, '08:00')
+      book(wed, '08:00')
+      expect(free_times(wed)).not_to include('08:00', '08:15')
     end
 
     it 'avaliação em cima de retorno + pós-op continua livre, e o vizinho também', :aggregate_failures do

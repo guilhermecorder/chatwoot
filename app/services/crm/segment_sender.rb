@@ -225,6 +225,12 @@ module Crm::SegmentSender # rubocop:disable Metrics/ModuleLength
     if src['skip_future_appointment']
       (Crm::RecurringCampaign.future_appointment_contact_ids(account, now) & contact_ids).each { |id| out[id] ||= 'consulta marcada' }
     end
+    # 📅 item 431: lote de antecipar consulta — quem já antecipou (ou desmarcou) enquanto a fila andava sai
+    if src['only_with_appointment']
+      (contact_ids - Crm::SegmentBuilder.appointment_contact_ids(account, src, now: now)).each do |id|
+        out[id] ||= 'não tem mais consulta no período'
+      end
+    end
     if src['quiet_hours'].positive?
       (Crm::RecurringCampaign.active_conversation_contact_ids(account, src['quiet_hours'], now) & contact_ids).each do |id|
         out[id] ||= 'conversou há pouco'

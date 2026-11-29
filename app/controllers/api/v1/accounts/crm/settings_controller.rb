@@ -1426,7 +1426,7 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
     if params.key?(:windows)
       # item 307: `only` = tipos que a faixa aceita (vazio = todos)
       cfg['windows'] = Array(params[:windows]).map do |w|
-        win = w.permit(:dow, :unit, :doctor, :turno, :start, :end, :block, :from, :until, :solo, only: []).to_h
+        win = w.permit(:dow, :unit, :doctor, :turno, :start, :end, :block, :from, :until, :solo, :own_pace, only: []).to_h
         only = Array(win.delete('only')).map(&:to_s) & Crm::AgendaSlots::RESERVABLE
         win = only.any? ? win.merge('only' => only) : win
         window_validity(win)
@@ -3470,7 +3470,9 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
       date = Crm::AgendaSlots.iso_date(win[key])
       date ? win[key] = date.to_s : win.delete(key)
     end
-    Crm::AgendaSlots.solo?(win) ? win.merge('solo' => true) : win.except('solo')
+    win = Crm::AgendaSlots.solo?(win) ? win.merge('solo' => true) : win.except('solo')
+    # ⏱️ item 431: "os robôs seguem este bloco" (ritmo próprio da avaliação) — só fica quando é true
+    Crm::AgendaSlots.truthy?(win['own_pace']) && !win['solo'] ? win.merge('own_pace' => true) : win.except('own_pace')
   end
 
   # 📅 item 375: abertura pontual = {date, doctor, unit, start, end, block};

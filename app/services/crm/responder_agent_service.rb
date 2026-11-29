@@ -43,9 +43,15 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
             type: 'boolean',
             description: 'true quando a consulta é de OUTRA pessoa (mãe, filho, esposa, amigo): aí nome e telefone são os DO ' \
                          'PACIENTE, ditados por quem conversa. false quando é para quem está conversando.'
+          },
+          # 👪 item 431: quem agenda, em relação ao paciente — vai junto com o número de referência
+          parentesco: {
+            type: 'string',
+            description: 'Só com para_outra_pessoa=true: o que QUEM CONVERSA é do paciente, em uma ou duas palavras ' \
+                         '("mãe", "pai", "marido", "filha", "amiga"). String vazia quando não foi dito ou quando é para quem conversa.'
           }
         },
-        required: %w[nome telefone dia hora unidade procedimento para_outra_pessoa],
+        required: %w[nome telefone dia hora unidade procedimento para_outra_pessoa parentesco],
         additionalProperties: false,
         description: 'Dados da consulta (obrigatório quando agendar=true; strings vazias quando agendar=false)'
       },
@@ -73,7 +79,9 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
                       'TELEFONE COM DDD de quem vai passar na consulta ("Pra deixar reservado, me passa o nome completo e o ' \
                       'telefone com DDD de quem vai passar na consulta?"). No agendamento vão o nome e o telefone DO PACIENTE, ' \
                       'com para_outra_pessoa=true; nunca o nome de quem conversa. Se o paciente não tiver telefone próprio ' \
-                      '(criança, idoso), deixe o telefone deste WhatsApp: os avisos da consulta chegam por aqui.'.freeze
+                      '(criança, idoso), deixe o telefone deste WhatsApp: os avisos da consulta chegam por aqui. O número ' \
+                      'deste WhatsApp fica na consulta como contato de quem agendou — preencha "parentesco" com o que quem ' \
+                      'conversa é do paciente (mãe, pai, marido…), sem perguntar de novo se já foi dito.'.freeze
   # voltas de tool use por resposta: a IA pede → o sistema executa → a IA lê.
   # Passou do teto, a última chamada vai com tool_choice none (tem que responder).
   MAX_TOOL_ROUNDS = 5

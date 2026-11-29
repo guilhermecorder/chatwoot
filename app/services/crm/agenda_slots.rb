@@ -108,6 +108,24 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     ActiveModel::Type::Boolean.new.cast(win['solo']) == true
   end
 
+  # ⏱️ item 431 (29/11, ele: "tem médicos que são muito ágeis, eu poderia fazer consulta de
+  # 10 minutos… quero organizar o tempo e o bloco por aqui, e o prompt acompanhe este
+  # comando"): RITMO PRÓPRIO. O bloco escolhido no DIA ABERTO (e na faixa da semana
+  # marcada com "os robôs seguem este bloco") passa a ser o ritmo da AVALIAÇÃO naquele
+  # período, para a grade e para todo robô: uma avaliação por bloco e até 60 ÷ bloco
+  # por hora (10 min = 6 por hora). Sem ritmo próprio vale o ritmo geral da clínica
+  # (15 min, 4 por hora). Retorno e pós-op seguem a grade deles; a faixa sem encaixe
+  # (item 415) já era agenda única e continua igual.
+  def paced?(win)
+    !solo?(win) && (win['date'].present? || truthy?(win['own_pace']))
+  end
+
+  # teto de avaliações por hora de um período com ritmo próprio
+  def pace_cap(win)
+    block = win['block'].to_i
+    block.positive? ? (60.0 / block).ceil : HOURLY_DEFAULT
+  end
+
   def reserved_for(win)
     Array(win['only']).map(&:to_s) & RESERVABLE
   end
@@ -266,8 +284,11 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   end
 
   # a faixa na grade deste tipo: sem encaixe = agenda única (bloco da própria faixa)
-  def lane_window(win, step)
-    solo?(win) ? win : win.merge('block' => step)
+  # ⏱️ item 431: período com RITMO PRÓPRIO mantém o bloco dele na grade de avaliação
+  def lane_window(win, step, lane = nil)
+    return win if solo?(win) || (lane == EVALUATION_LANE && paced?(win))
+
+    win.merge('block' => step)
   end
 
   # cadeados de horário: [{date:, min:, unit:, lane:}] (lane nil = os antigos, fecham as duas grades)
@@ -387,8 +408,22 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     at = starts_at.in_time_zone(TZ)
     hhmm = at.strftime('%H:%M')
     hour = evaluations_per_hour(account, at.to_date, at.to_date)[hour_key(at.to_date, hhmm, unit)]
+    # ⏱️ item 431: período com ritmo próprio só responde pelo teto da hora dele
+    paced = paced_window_at(account, at, unit)
+    return [pace_excess(paced, at, hour)].compact if paced
+
     quarter = evaluations_per_quarter(account, at.to_date, at.to_date)[quarter_key(at.to_date, hhmm, unit)]
     [hour_excess(account, at, hour), quarter_excess(account, hhmm, quarter)].compact
+  end
+
+  def paced_window_at(account, at, unit)
+    win = covering_window(slot_context(account, at.to_date, at.to_date), at, unit)
+    win if win && paced?(win)
+  end
+
+  def pace_excess(win, at, count)
+    cap = pace_cap(win)
+    "às #{at.strftime('%H')}h ficaram #{count} avaliações (o ritmo deste período é de até #{cap} por hora)" if count > cap
   end
 
   # nota do Secretário quando as avaliações ficam acumuladas (nil = nada a avisar)
@@ -457,9 +492,9 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
       now: TZ.now,
       lane: lane,
       # item 307: só as faixas deste tipo de atendimento — já na grade dele
-      wins: windows_for(account, modality).map { |w| lane_window(w, step) },
+      wins: windows_for(account, modality).map { |w| lane_window(w, step, lane) },
       # item 375: aberturas pontuais (com 'date') — somam às faixas da semana
-      open: open_windows_for(account, modality).map { |w| lane_window(w, step) },
+      open: open_windows_for(account, modality).map { |w| lane_window(w, step, lane) },
       locks: lock_list(cfg),
       blocked_days: Array(cfg['blocked_days']).select { |b| b.is_a?(String) }.to_set,
       # item 267: fechamentos de PARTE do dia (uma unidade ou um médico)
@@ -507,14 +542,19 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     end
   end
 
-  def slot_free?(ctx, day, win, hhmm) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+  def slot_free?(ctx, day, win, hhmm) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     return false if TZ.parse("#{day} #{hhmm}") <= ctx[:now]
     return false if slot_locked?(ctx, day, hhmm, win)
     return false if taken?(ctx, day, hhmm, win) || hub_overlap?(ctx, day, hhmm, win)
     return false if ctx[:spacing] && !spaced?(ctx, day, win, hhmm)
-    return false if ctx[:quarter_cap] && ctx[:per_quarter][quarter_key(day, hhmm, win['unit'])] >= ctx[:quarter_cap]
 
-    ctx[:cap].nil? || ctx[:per_hour][hour_key(day, hhmm, win['unit'])] < ctx[:cap]
+    # ⏱️ item 431: no período com ritmo próprio vale "uma por bloco" (o taken? acima) e o
+    # teto da hora é o do bloco (10 min = 6); no resto, o ritmo geral (1 a cada 15 min, 4/h)
+    paced = paced?(win)
+    return false if ctx[:quarter_cap] && !paced && ctx[:per_quarter][quarter_key(day, hhmm, win['unit'])] >= ctx[:quarter_cap]
+
+    cap = ctx[:cap] && paced ? pace_cap(win) : ctx[:cap]
+    cap.nil? || ctx[:per_hour][hour_key(day, hhmm, win['unit'])] < cap
   end
 
   # já tem alguém DESTA grade neste horário? (robô nunca encaixa: um por horário).
@@ -599,7 +639,22 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     around = neighbor_evals(ctx, day, win, hhmm)
     return around.all?(&:zero?) if here == 1
 
-    around.all? { |n| n < 2 }
+    [-1, 1].all? { |dir| pair_keeps_room?(ctx, day, win, hhmm, dir) }
+  end
+
+  # 🧩 item 431 (29/11, conversa #10557: a IA negou a segunda 30/11 com 4 horários de
+  # avaliação vazios na tela — a equipe tinha feito 6 encaixes e CADA encaixe travava
+  # os DOIS vizinhos). A regra dele é "se num horário tem duas pessoas, o OUTRO
+  # horário tem que estar liberado": um vizinho livre por encaixe, não os dois. O
+  # horário vazio ao lado de um encaixe só fica vetado quando ele é o ÚLTIMO respiro
+  # daquele encaixe (o vizinho do outro lado já tem avaliação ou está fora do período).
+  def pair_keeps_room?(ctx, day, win, hhmm, dir)
+    block = win['block'].to_i
+    side = hm_to_min(hhmm) + (dir * block)
+    return true if slot_evals(ctx, day, win, min_to_hm(side)) < 2
+
+    far = side + (dir * block)
+    far >= hm_to_min(win['start']) && far < hm_to_min(win['end']) && slot_evals(ctx, day, win, min_to_hm(far)).zero?
   end
 
   def neighbor_evals(ctx, day, win, hhmm)
@@ -729,6 +784,21 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     end
   end
 
+  # 🧩 item 431: por que o dia veio SEM vaga para o robô? :fechado (cadeado do dia, da
+  # unidade ou do médico), :sem_atendimento (ninguém atende ali nesse dia) ou :lotado
+  # (tem médico atendendo, mas a régua dos robôs encheu). No :lotado a equipe ainda
+  # pode encaixar à mão (item 430) — o robô não deve dizer que é impossível.
+  def day_state(account, date, unit: nil, modality: AI_MODALITY)
+    day = date.to_date
+    ctx = slot_context(account, day, day, modality: modality)
+    return :fechado if ctx[:blocked_days].include?(day.to_s)
+
+    wins = windows_on(ctx, day).select { |w| unit.blank? || w['unit'] == unit }
+    return :sem_atendimento if wins.empty?
+
+    wins.all? { |w| window_blocked?(ctx, day, w) } ? :fechado : :lotado
+  end
+
   # texto compacto p/ entrar no prompt do agente:
   # "quarta 22/07 · Tatuapé · Dr. Gustavo Bittar: 08:30, 08:40, 08:50"
   def free_slots_text(account, days: 10, per_window: 3, modality: AI_MODALITY)
@@ -770,7 +840,8 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   # Agenda → Configurações → Regras para a IA. Vazio = nada entra no prompt.
   def rules_text(account)
     custom = agenda_config(account)['ai_rules'].to_s.strip
-    (reserved_rules(account) + open_day_rules(account) + [hourly_rule(account), balance_rule(account), custom.presence]).compact.join("\n")
+    (reserved_rules(account) + open_day_rules(account) + pace_rules(account) +
+      [hourly_rule(account), balance_rule(account), custom.presence]).compact.join("\n")
   end
 
   # 📅 item 375: a abertura pontual já entra na lista HORÁRIOS DISPONÍVEIS por
@@ -781,7 +852,30 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
       date = Date.iso8601(w['date'])
       "- ABERTURA EXTRA em #{WEEKDAYS[date.wday]} #{date.strftime('%d/%m')} · #{UNIT_LABELS[w['unit']] || w['unit']} · #{w['doctor']}: " \
         "atende das #{w['start']} às #{w['end']} SÓ neste dia (fora da rotina da semana). Pode oferecer e marcar " \
-        'esses horários normalmente, como em qualquer dia de atendimento.'
+        "esses horários normalmente, como em qualquer dia de atendimento.#{pace_text(account, w)}"
+    end
+  end
+
+  # ⏱️ item 431: o robô fica sabendo que aquele período tem ritmo próprio — e não
+  # "estranha" horários de 10 em 10 nem recusa a 5ª avaliação da hora
+  def pace_text(account, win)
+    return '' unless paced?(win) && accepts?(win, AI_MODALITY)
+
+    block = win['block'].to_i
+    return '' if block == lane_steps_from(agenda_config(account))[EVALUATION_LANE]
+
+    " Neste período a avaliação é a cada #{block} minutos (até #{pace_cap(win)} por hora) — " \
+      'vale o que a lista e a ferramenta horarios_do_dia mostrarem.'
+  end
+
+  # faixas da SEMANA com ritmo próprio (as aberturas já dizem na linha delas)
+  def pace_rules(account)
+    windows(account).select { |w| paced?(w) && !expired?(w) }.filter_map do |w|
+      text = pace_text(account, w)
+      next if text.blank?
+
+      "- RITMO PRÓPRIO · #{WEEKDAYS[w['dow']]} #{w['start']}–#{w['end']}#{validity_text(w)} · " \
+        "#{UNIT_LABELS[w['unit']] || w['unit']} · #{w['doctor']}:#{text}"
     end
   end
 
@@ -814,7 +908,8 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     "- Cada unidade recebe no máximo #{cap} avaliações (consultas novas) por hora, #{spacing} — a avaliação é a " \
       'consulta mais demorada e precisa chegar espaçada para o atendimento fluir sem fila. Retorno e ' \
       'pós-operatório têm agenda própria do médico e exame também: eles não ocupam horário de avaliação, nem o ' \
-      'contrário. Se a hora que o paciente pedir estiver completa, diga com naturalidade que ' \
+      'contrário. Período marcado acima com ritmo próprio segue o ritmo dele. ' \
+      'Se a hora que o paciente pedir estiver completa, diga com naturalidade que ' \
       'esse horário já está completo e ofereça os mais próximos da lista HORÁRIOS DISPONÍVEIS — de preferência ' \
       'espalhando ao longo do dia.'
   end
@@ -827,9 +922,9 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
 
     '- AGENDA EQUILIBRADA: a lista HORÁRIOS DISPONÍVEIS já vem com os dias mais tranquilos de cada médico — ' \
       'ofereça a partir dela, sempre dois horários. Se o paciente pedir um dia fora da lista, consulte horarios_do_dia: ' \
-      'quando vier "dia_cheio", diga com naturalidade que esse dia está bem cheio e pode haver espera, ofereça o dia ' \
-      'mais tranquilo da lista e, se ele disser que só pode naquele dia, marque num horário que a ferramenta devolveu. ' \
-      'Sem horário devolvido, ofereça o dia de atendimento mais próximo.'
+      'quando vier "dia_cheio", diga com naturalidade que esse dia está bem cheio e pode haver espera e ofereça também o dia ' \
+      'mais tranquilo da lista; se ele PEDIU aquele dia (quer antecipar, tem urgência, só pode nele), marque num horário ' \
+      'que a ferramenta devolveu — não negue um dia que tem horário devolvido. Sem horário devolvido, siga o "aviso" da ferramenta.'
   end
 
   # bloco pronto para colar no contexto do agente ('' quando não há regra)

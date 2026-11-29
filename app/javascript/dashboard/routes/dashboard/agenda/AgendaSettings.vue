@@ -34,6 +34,7 @@ import {
   windowAt,
   sameBlock,
   isSoloWindow,
+  isPacedWindow,
   windowInForce,
   dateKey,
   patientNameOf,
@@ -78,6 +79,14 @@ const visibleTabs = computed(() =>
   canConfigure.value ? TABS : TABS.filter(x => x.key === 'abrir')
 );
 const tab = ref(canConfigure.value ? props.initialTab : 'abrir');
+// 🧹 item 431: sanfonas da aba Abrir e fechar — tudo recolhido; os formulários
+// de abrir e de fechar um dia ficam sempre à vista
+const acc = ref({
+  abertos: false,
+  fechados: false,
+  medicos: false,
+  cadeados: false,
+});
 
 const WEEKDAY_FULL = [
   'Domingo',
@@ -235,26 +244,39 @@ const futureOpenings = computed(() =>
     .sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`))
 );
 const BLOCK_OPTIONS = [5, 10, 15, 20, 30];
-// o bloco que o médico já usa nas faixas dele NAQUELA unidade (a Dra. Roberta
-// atende de 5 em 5 no Tatuapé e de 15 em 15 na Paulista); sem faixa lá, a 1ª dele
-const usualBlock = (doctor, unit) => {
-  const wins = savedWindows.value.filter(w => w.doctor === doctor);
-  return Number((wins.find(w => w.unit === unit) || wins[0])?.block) || 15;
-};
 const firstUnit = () => Object.keys(props.units)[0] || 'paulista';
+// ⏱️ item 431: o bloco do dia aberto virou o RITMO DA AVALIAÇÃO que os robôs seguem
+// naquele dia — por isso nasce no ritmo geral da clínica (15 min) e só muda quando
+// alguém escolhe de propósito (antes vinha o bloco antigo da faixa do médico)
+const generalStep = () =>
+  Number(settings.value?.agenda_lane_steps?.avaliacao) || 15;
 const newOpen = ref({
   date: '',
   doctor: DOCTORS[0].name,
   unit: firstUnit(),
   start: '08:00',
   end: '12:00',
-  block: usualBlock(DOCTORS[0].name, firstUnit()),
+  block: generalStep(),
 });
-watch(
-  () => [newOpen.value.doctor, newOpen.value.unit],
-  ([d, u]) => {
-    newOpen.value.block = usualBlock(d, u);
-  }
+const openingsHint = computed(() => {
+  const next = futureOpenings.value[0];
+  return next
+    ? `próximo: ${fmtDay(parseKey(next.date))} · ${doctorShort(next.doctor)}`
+    : 'nenhuma abertura';
+});
+const closingsHint = computed(() => {
+  const next = futureClosings.value[0];
+  return next
+    ? `próximo: ${fmtDay(parseKey(dayOf(next)))} · ${closeScopeLabel(next)}`
+    : 'nenhum dia fechado';
+});
+const closedDoctorCount = computed(
+  () => DOCTORS.filter(d => isDoctorClosed(d.name)).length
+);
+const doctorsHint = computed(() =>
+  closedDoctorCount.value
+    ? `${closedDoctorCount.value} com a agenda fechada`
+    : 'todos com a agenda aberta'
 );
 const openValid = computed(() => {
   const o = newOpen.value;
@@ -410,7 +432,7 @@ const conflicts = computed(() => {
     .filter(Boolean)
     .sort((a, b) => a.at - b.at);
 });
-const showConflicts = ref(true);
+const showConflicts = ref(false); // 🧹 item 431: começa recolhido (a lista chegou a 87 linhas)
 
 // ── 2. FAIXAS DE HORÁRIO ─────────────────────────────────────────────
 let uid = 0;
@@ -425,6 +447,7 @@ const cloneWindows = list =>
     from: w.from || '',
     until: w.until || '',
     solo: isSoloWindow(w),
+    own_pace: isPacedWindow(w),
     uid: nextUid(),
   }));
 const cleanWindows = list =>
@@ -445,6 +468,8 @@ const cleanWindows = list =>
       if (w.from) base.from = w.from;
       if (w.until) base.until = w.until;
       if (w.solo) base.solo = true;
+      // ⏱️ item 431: "os robôs seguem este bloco" (não combina com sem encaixe, que já é agenda única)
+      if (w.own_pace && !w.solo) base.own_pace = true;
       // os 3 tipos marcados = aceita tudo = sem reserva
       return only.length && only.length < RESERVABLE.length
         ? { ...base, only }
@@ -486,6 +511,7 @@ const addWindow = dow => {
     from: '',
     until: '',
     solo: false,
+    own_pace: false,
     uid: nextUid(),
   });
 };
@@ -940,71 +966,177 @@ onMounted(() => {
         </div>
 
         <!-- 1. ABRIR E FECHAR -->
+        <!-- 🧹 item 431 (29/11, ele: "fica muito poluído… sanfonar… o dias abertos
+             precisa de um botão mais evidente, contrastado, e ir para cima, no topo"):
+             ABRIR UM DIA no topo, com botão forte; FECHAR UM DIA logo abaixo; e as
+             listas (dias abertos, dias fechados, médicos, cadeados) em sanfona. -->
         <template v-if="tab === 'abrir'">
-          <section class="space-y-2">
-            <p class="cv-ag-block-title">Médicos</p>
-            <p class="text-[11px] text-n-slate-10">
-              Fechar tira o médico da grade inteira na hora, e a IA para de
-              oferecer os horários dele. Reabrir devolve tudo como estava.
-            </p>
-            <div
-              v-for="d in DOCTORS"
-              :key="d.name"
-              class="cv-sub flex items-center gap-3 flex-wrap px-3.5 py-3"
-            >
-              <span
-                class="w-3 h-3 rounded-full flex-shrink-0"
-                :style="{ backgroundColor: d.color }"
-              />
-              <div class="flex-1 min-w-[180px]">
-                <p
-                  class="text-sm font-semibold text-n-slate-12 flex items-center gap-2 flex-wrap"
-                >
-                  {{ d.name }}
-                  <span
-                    class="cv-chip"
-                    :class="isDoctorClosed(d.name) ? 'cv-red' : 'cv-green'"
-                    >{{
-                      isDoctorClosed(d.name)
-                        ? 'agenda fechada'
-                        : 'agenda aberta'
-                    }}</span>
-                </p>
-                <p class="text-[11px] text-n-slate-10 mt-0.5">
-                  {{ doctorSummary(d.name) }}
+          <!-- 📅 item 375: ABERTURA PONTUAL — um dia/turno a mais numa data só -->
+          <section class="cv-sub cv-ag-open-card p-3.5 space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span class="cv-ag-open-icon">
+                <span class="i-lucide-calendar-plus text-base" />
+              </span>
+              <div class="min-w-0">
+                <p class="text-sm font-bold text-n-slate-12">Abrir um dia</p>
+                <p class="text-[11px] text-n-slate-10">
+                  Um dia ou um turno a mais, só naquela data. Entra na grade e a
+                  IA passa a oferecer na hora, sem mexer na rotina da semana.
                 </p>
               </div>
+            </div>
+            <div class="flex items-end gap-2 flex-wrap">
+              <label class="flex-1 min-w-[130px]">
+                <span class="cv-label block mb-0.5">Dia</span>
+                <input
+                  v-model="newOpen.date"
+                  type="date"
+                  :min="todayKey()"
+                  class="cv-input w-full !h-9 text-xs"
+                />
+              </label>
+              <label class="flex-1 min-w-[170px]">
+                <span class="cv-label block mb-0.5">Médico</span>
+                <select
+                  v-model="newOpen.doctor"
+                  class="cv-input w-full !h-9 text-xs"
+                >
+                  <option v-for="d in DOCTORS" :key="d.name" :value="d.name">
+                    {{ d.name }}
+                  </option>
+                </select>
+              </label>
+              <label class="flex-1 min-w-[130px]">
+                <span class="cv-label block mb-0.5">Unidade</span>
+                <select
+                  v-model="newOpen.unit"
+                  class="cv-input w-full !h-9 text-xs"
+                >
+                  <option v-for="(u, key) in units" :key="key" :value="key">
+                    {{ u.label }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <div class="flex items-end gap-2 flex-wrap">
+              <label class="w-[108px]">
+                <span class="cv-label block mb-0.5">Das</span>
+                <input
+                  v-model="newOpen.start"
+                  type="time"
+                  step="300"
+                  class="cv-input w-full !h-9 text-xs"
+                />
+              </label>
+              <label class="w-[108px]">
+                <span class="cv-label block mb-0.5">Até</span>
+                <input
+                  v-model="newOpen.end"
+                  type="time"
+                  step="300"
+                  class="cv-input w-full !h-9 text-xs"
+                />
+              </label>
+              <label class="w-[150px]">
+                <span class="cv-label block mb-0.5">Avaliação a cada</span>
+                <select
+                  v-model.number="newOpen.block"
+                  class="cv-input w-full !h-9 text-xs"
+                >
+                  <option v-for="b in BLOCK_OPTIONS" :key="b" :value="b">
+                    {{ b }} min · {{ Math.ceil(60 / b) }} por hora
+                  </option>
+                </select>
+              </label>
               <button
-                v-if="canLock"
-                class="cv-btn"
+                class="cv-ag-cta ml-auto w-full sm:w-auto"
+                :disabled="!openValid || busy === 'open'"
+                @click="addOpening"
+              >
+                <span class="i-lucide-calendar-plus text-base" />
+                {{ newOpen.date ? 'Abrir este dia' : 'Escolha o dia para abrir' }}
+              </button>
+            </div>
+            <p class="text-[11px] text-n-slate-10">
+              <span class="i-lucide-sparkles text-[11px] align-[-1px]" />
+              A IA segue este ritmo neste dia: uma avaliação a cada
+              {{ newOpen.block }} minutos, até
+              {{ Math.ceil(60 / (newOpen.block || 15)) }} por hora. Retorno e
+              pós-operatório continuam na agenda deles.
+            </p>
+            <p v-if="openClash" class="text-[11px]" style="color: #b45309">
+              {{ openClash }}
+            </p>
+          </section>
+
+          <section class="cv-sub cv-ag-acc">
+            <button
+              class="cv-ag-acc-head"
+              :aria-expanded="acc.abertos"
+              @click="acc.abertos = !acc.abertos"
+            >
+              <span class="i-lucide-calendar-check text-sm text-n-slate-10" />
+              <span class="text-sm font-bold text-n-slate-12">Dias abertos</span>
+              <span class="cv-chip cv-slate tabular-nums">{{
+                futureOpenings.length
+              }}</span>
+              <span class="cv-ag-acc-hint">{{ openingsHint }}</span>
+              <span
                 :class="
-                  isDoctorClosed(d.name) ? '' : 'cv-btn-ghost cv-btn-danger'
+                  acc.abertos ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'
                 "
-                :disabled="busy === `doc:${d.name}`"
-                @click="toggleDoctor(d.name)"
+                class="text-sm text-n-slate-10"
+              />
+            </button>
+            <div v-if="acc.abertos" class="cv-ag-acc-body space-y-1.5">
+              <div
+                v-for="(o, i) in futureOpenings"
+                :key="i"
+                class="cv-row flex items-center gap-2 flex-wrap px-3 py-2"
+                :style="{ '--cv-rgb': hexToRgbSpaced(doctorColor(o.doctor)) }"
               >
                 <span
-                  :class="
-                    isDoctorClosed(d.name)
-                      ? 'i-lucide-lock-open'
-                      : 'i-lucide-lock'
-                  "
-                  class="text-sm"
+                  class="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                  :style="{ backgroundColor: doctorColor(o.doctor) }"
                 />
-                {{
-                  isDoctorClosed(d.name) ? 'Reabrir agenda' : 'Fechar agenda'
-                }}
-              </button>
+                <span class="text-xs font-semibold text-n-slate-12">{{
+                  fmtDay(parseKey(o.date))
+                }}</span>
+                <span class="text-xs text-n-slate-12 tabular-nums">{{ o.start }}–{{ o.end }}</span>
+                <span class="cv-chip cv-green">{{ doctorShort(o.doctor) }}</span>
+                <span class="cv-chip cv-slate">{{ unitLabel(o.unit) }}</span>
+                <span class="text-[11px] text-n-slate-10">avaliação a cada {{ o.block }} min</span>
+                <button
+                  class="cv-btn cv-btn-ghost cv-btn-sm ml-auto"
+                  :disabled="busy === 'open'"
+                  @click="removeOpening(o)"
+                >
+                  <span class="i-lucide-x text-xs" /> Remover
+                </button>
+              </div>
+              <p
+                v-if="!futureOpenings.length"
+                class="text-xs text-n-slate-9 pl-1"
+              >
+                Nenhuma abertura pontual daqui para frente.
+              </p>
             </div>
           </section>
 
-          <section class="space-y-2">
-            <p class="cv-ag-block-title">Dias fechados</p>
-            <p class="text-[11px] text-n-slate-10">
-              Feriado, congresso, folga: o dia some da grade e a IA não oferece.
-              Pode ser a clínica toda, só uma unidade ou só um médico.
-            </p>
-            <div class="cv-sub flex items-end gap-2 flex-wrap p-3">
+          <section class="cv-sub p-3.5 space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span class="cv-ag-close-icon">
+                <span class="i-lucide-calendar-off text-base" />
+              </span>
+              <div class="min-w-0">
+                <p class="text-sm font-bold text-n-slate-12">Fechar um dia</p>
+                <p class="text-[11px] text-n-slate-10">
+                  Feriado, congresso, folga: o dia some da grade e a IA não
+                  oferece. A clínica toda, só uma unidade ou só um médico.
+                </p>
+              </div>
+            </div>
+            <div class="flex items-end gap-2 flex-wrap">
               <label class="flex-1 min-w-[130px]">
                 <span class="cv-label block mb-0.5">Dia</span>
                 <input
@@ -1027,186 +1159,188 @@ onMounted(() => {
               </label>
               <button
                 v-if="canLock"
-                class="cv-btn"
+                class="cv-btn w-full sm:w-auto"
                 :disabled="!newClose.date || busy === 'days'"
                 @click="addClosing"
               >
-                <span class="i-lucide-lock text-sm" /> Fechar
+                <span class="i-lucide-lock text-sm" /> Fechar este dia
               </button>
             </div>
-            <div
-              v-for="(b, i) in futureClosings"
-              :key="i"
-              class="cv-row flex items-center gap-2 flex-wrap px-3 py-2"
-            >
-              <span class="i-lucide-calendar-off text-sm text-n-slate-10" />
-              <span class="text-xs font-semibold text-n-slate-12">{{
-                fmtDay(parseKey(dayOf(b)))
-              }}</span>
-              <span class="cv-chip cv-red">{{ closeScopeLabel(b) }}</span>
-              <button
-                v-if="canLock"
-                class="cv-btn cv-btn-ghost cv-btn-sm ml-auto"
-                :disabled="busy === 'days'"
-                @click="reopenDay(b)"
-              >
-                <span class="i-lucide-lock-open text-xs" /> Reabrir
-              </button>
-            </div>
-            <p
-              v-if="!futureClosings.length"
-              class="text-xs text-n-slate-9 pl-1"
-            >
-              Nenhum dia fechado daqui para frente.
-            </p>
           </section>
 
-          <!-- 📅 item 375: ABERTURA PONTUAL — um dia/turno a mais numa data só -->
-          <section class="space-y-2">
-            <p class="cv-ag-block-title">Dias abertos</p>
-            <p class="text-[11px] text-n-slate-10">
-              Um dia ou um turno a mais, só naquela data: entra na grade e a IA
-              passa a oferecer na hora, sem mexer na rotina da semana. Serve
-              também para somar um turno num dia em que o médico já atende.
-            </p>
-            <div class="cv-sub p-3 space-y-2">
-              <div class="flex items-end gap-2 flex-wrap">
-                <label class="flex-1 min-w-[130px]">
-                  <span class="cv-label block mb-0.5">Dia</span>
-                  <input
-                    v-model="newOpen.date"
-                    type="date"
-                    :min="todayKey()"
-                    class="cv-input w-full !h-9 text-xs"
-                  />
-                </label>
-                <label class="flex-1 min-w-[170px]">
-                  <span class="cv-label block mb-0.5">Médico</span>
-                  <select
-                    v-model="newOpen.doctor"
-                    class="cv-input w-full !h-9 text-xs"
-                  >
-                    <option v-for="d in DOCTORS" :key="d.name" :value="d.name">
-                      {{ d.name }}
-                    </option>
-                  </select>
-                </label>
-                <label class="flex-1 min-w-[130px]">
-                  <span class="cv-label block mb-0.5">Unidade</span>
-                  <select
-                    v-model="newOpen.unit"
-                    class="cv-input w-full !h-9 text-xs"
-                  >
-                    <option v-for="(u, key) in units" :key="key" :value="key">
-                      {{ u.label }}
-                    </option>
-                  </select>
-                </label>
-              </div>
-              <div class="flex items-end gap-2 flex-wrap">
-                <label class="w-[108px]">
-                  <span class="cv-label block mb-0.5">Das</span>
-                  <input
-                    v-model="newOpen.start"
-                    type="time"
-                    step="300"
-                    class="cv-input w-full !h-9 text-xs"
-                  />
-                </label>
-                <label class="w-[108px]">
-                  <span class="cv-label block mb-0.5">Até</span>
-                  <input
-                    v-model="newOpen.end"
-                    type="time"
-                    step="300"
-                    class="cv-input w-full !h-9 text-xs"
-                  />
-                </label>
-                <label class="w-[112px]">
-                  <span class="cv-label block mb-0.5">Bloco</span>
-                  <select
-                    v-model.number="newOpen.block"
-                    class="cv-input w-full !h-9 text-xs"
-                  >
-                    <option v-for="b in BLOCK_OPTIONS" :key="b" :value="b">
-                      {{ b }} min
-                    </option>
-                  </select>
-                </label>
+          <section class="cv-sub cv-ag-acc">
+            <button
+              class="cv-ag-acc-head"
+              :aria-expanded="acc.fechados"
+              @click="acc.fechados = !acc.fechados"
+            >
+              <span class="i-lucide-calendar-x text-sm text-n-slate-10" />
+              <span class="text-sm font-bold text-n-slate-12">Dias fechados</span>
+              <span class="cv-chip cv-slate tabular-nums">{{
+                futureClosings.length
+              }}</span>
+              <span class="cv-ag-acc-hint">{{ closingsHint }}</span>
+              <span
+                :class="
+                  acc.fechados ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'
+                "
+                class="text-sm text-n-slate-10"
+              />
+            </button>
+            <div v-if="acc.fechados" class="cv-ag-acc-body space-y-1.5">
+              <div
+                v-for="(b, i) in futureClosings"
+                :key="i"
+                class="cv-row flex items-center gap-2 flex-wrap px-3 py-2"
+              >
+                <span class="i-lucide-calendar-off text-sm text-n-slate-10" />
+                <span class="text-xs font-semibold text-n-slate-12">{{
+                  fmtDay(parseKey(dayOf(b)))
+                }}</span>
+                <span class="cv-chip cv-red">{{ closeScopeLabel(b) }}</span>
                 <button
-                  class="cv-btn ml-auto"
-                  :disabled="!openValid || busy === 'open'"
-                  @click="addOpening"
+                  v-if="canLock"
+                  class="cv-btn cv-btn-ghost cv-btn-sm ml-auto"
+                  :disabled="busy === 'days'"
+                  @click="reopenDay(b)"
                 >
-                  <span class="i-lucide-calendar-plus text-sm" /> Abrir
+                  <span class="i-lucide-lock-open text-xs" /> Reabrir
                 </button>
               </div>
-              <p v-if="openClash" class="text-[11px]" style="color: #b45309">
-                {{ openClash }}
+              <p
+                v-if="!futureClosings.length"
+                class="text-xs text-n-slate-9 pl-1"
+              >
+                Nenhum dia fechado daqui para frente.
               </p>
             </div>
-            <div
-              v-for="(o, i) in futureOpenings"
-              :key="i"
-              class="cv-row flex items-center gap-2 flex-wrap px-3 py-2"
-              :style="{ '--cv-rgb': hexToRgbSpaced(doctorColor(o.doctor)) }"
-            >
-              <span
-                class="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                :style="{ backgroundColor: doctorColor(o.doctor) }"
-              />
-              <span class="text-xs font-semibold text-n-slate-12">{{
-                fmtDay(parseKey(o.date))
-              }}</span>
-              <span class="text-xs text-n-slate-12 tabular-nums">{{ o.start }}–{{ o.end }}</span>
-              <span class="cv-chip cv-green">{{ doctorShort(o.doctor) }}</span>
-              <span class="cv-chip cv-slate">{{ unitLabel(o.unit) }}</span>
-              <span class="text-[11px] text-n-slate-10">blocos de {{ o.block }} min</span>
-              <button
-                class="cv-btn cv-btn-ghost cv-btn-sm ml-auto"
-                :disabled="busy === 'open'"
-                @click="removeOpening(o)"
-              >
-                <span class="i-lucide-x text-xs" /> Remover
-              </button>
-            </div>
-            <p
-              v-if="!futureOpenings.length"
-              class="text-xs text-n-slate-9 pl-1"
-            >
-              Nenhuma abertura pontual daqui para frente.
-            </p>
           </section>
 
-          <section class="space-y-2">
-            <p class="cv-ag-block-title">Horários com cadeado</p>
-            <p class="text-[11px] text-n-slate-10">
-              Um horário só (almoço, atraso do médico). Para fechar, use o
-              cadeado no canto do horário, na visão Dia.
-            </p>
-            <div
-              v-for="(s, i) in lockedSlots"
-              :key="i"
-              class="cv-row flex items-center gap-2 flex-wrap px-3 py-2"
+          <section class="cv-sub cv-ag-acc">
+            <button
+              class="cv-ag-acc-head"
+              :aria-expanded="acc.medicos"
+              @click="acc.medicos = !acc.medicos"
+            >
+              <span class="i-lucide-stethoscope text-sm text-n-slate-10" />
+              <span class="text-sm font-bold text-n-slate-12">Médicos</span>
+              <span
+                class="cv-chip"
+                :class="closedDoctorCount ? 'cv-red' : 'cv-green'"
+                >{{ doctorsHint }}</span>
+              <span class="cv-ag-acc-hint">fechar ou reabrir a agenda inteira de um médico</span>
+              <span
+                :class="
+                  acc.medicos ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'
+                "
+                class="text-sm text-n-slate-10"
+              />
+            </button>
+            <div v-if="acc.medicos" class="cv-ag-acc-body space-y-2">
+              <p class="text-[11px] text-n-slate-10">
+                Fechar tira o médico da grade inteira na hora, e a IA para de
+                oferecer os horários dele. Reabrir devolve tudo como estava.
+              </p>
+              <div
+                v-for="d in DOCTORS"
+                :key="d.name"
+                class="cv-row flex items-center gap-3 flex-wrap px-3.5 py-3"
+              >
+                <span
+                  class="w-3 h-3 rounded-full flex-shrink-0"
+                  :style="{ backgroundColor: d.color }"
+                />
+                <div class="flex-1 min-w-[180px]">
+                  <p
+                    class="text-sm font-semibold text-n-slate-12 flex items-center gap-2 flex-wrap"
+                  >
+                    {{ d.name }}
+                    <span
+                      class="cv-chip"
+                      :class="isDoctorClosed(d.name) ? 'cv-red' : 'cv-green'"
+                      >{{
+                        isDoctorClosed(d.name)
+                          ? 'agenda fechada'
+                          : 'agenda aberta'
+                      }}</span>
+                  </p>
+                  <p class="text-[11px] text-n-slate-10 mt-0.5">
+                    {{ doctorSummary(d.name) }}
+                  </p>
+                </div>
+                <button
+                  v-if="canLock"
+                  class="cv-btn"
+                  :class="
+                    isDoctorClosed(d.name) ? '' : 'cv-btn-ghost cv-btn-danger'
+                  "
+                  :disabled="busy === `doc:${d.name}`"
+                  @click="toggleDoctor(d.name)"
+                >
+                  <span
+                    :class="
+                      isDoctorClosed(d.name)
+                        ? 'i-lucide-lock-open'
+                        : 'i-lucide-lock'
+                    "
+                    class="text-sm"
+                  />
+                  {{
+                    isDoctorClosed(d.name) ? 'Reabrir agenda' : 'Fechar agenda'
+                  }}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="cv-sub cv-ag-acc">
+            <button
+              class="cv-ag-acc-head"
+              :aria-expanded="acc.cadeados"
+              @click="acc.cadeados = !acc.cadeados"
             >
               <span class="i-lucide-lock text-sm text-n-slate-10" />
-              <span class="text-xs font-semibold text-n-slate-12 tabular-nums">{{ fmtDay(parseKey(s.date)) }} · {{ s.time }}</span>
-              <span class="cv-chip cv-slate">{{ unitLabel(s.unit) }}</span>
-              <span v-if="s.doctor" class="text-[11px] text-n-slate-10">{{
-                doctorShort(s.doctor)
+              <span class="text-sm font-bold text-n-slate-12">Horários com cadeado</span>
+              <span class="cv-chip cv-slate tabular-nums">{{
+                lockedSlots.length
               }}</span>
-              <button
-                v-if="canLock"
-                class="cv-btn cv-btn-ghost cv-btn-sm ml-auto"
-                :disabled="busy === 'slots'"
-                @click="reopenSlot(s)"
+              <span class="cv-ag-acc-hint">um horário só (almoço, atraso do médico)</span>
+              <span
+                :class="
+                  acc.cadeados ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'
+                "
+                class="text-sm text-n-slate-10"
+              />
+            </button>
+            <div v-if="acc.cadeados" class="cv-ag-acc-body space-y-1.5">
+              <p class="text-[11px] text-n-slate-10">
+                Para fechar um horário, use o cadeado no canto dele, na visão
+                Dia.
+              </p>
+              <div
+                v-for="(s, i) in lockedSlots"
+                :key="i"
+                class="cv-row flex items-center gap-2 flex-wrap px-3 py-2"
               >
-                <span class="i-lucide-lock-open text-xs" /> Reabrir
-              </button>
+                <span class="i-lucide-lock text-sm text-n-slate-10" />
+                <span class="text-xs font-semibold text-n-slate-12 tabular-nums">{{ fmtDay(parseKey(s.date)) }} · {{ s.time }}</span>
+                <span class="cv-chip cv-slate">{{ unitLabel(s.unit) }}</span>
+                <span v-if="s.doctor" class="text-[11px] text-n-slate-10">{{
+                  doctorShort(s.doctor)
+                }}</span>
+                <button
+                  v-if="canLock"
+                  class="cv-btn cv-btn-ghost cv-btn-sm ml-auto"
+                  :disabled="busy === 'slots'"
+                  @click="reopenSlot(s)"
+                >
+                  <span class="i-lucide-lock-open text-xs" /> Reabrir
+                </button>
+              </div>
+              <p v-if="!lockedSlots.length" class="text-xs text-n-slate-9 pl-1">
+                Nenhum horário fechado daqui para frente.
+              </p>
             </div>
-            <p v-if="!lockedSlots.length" class="text-xs text-n-slate-9 pl-1">
-              Nenhum horário fechado daqui para frente.
-            </p>
           </section>
         </template>
 
@@ -1630,6 +1764,21 @@ class="cv-chip cv-slate"
                     class="text-xs"
                   />
                   sem encaixe
+                </button>
+                <button
+                  class="cv-chip cv-chip-lg"
+                  :class="w.own_pace && !w.solo ? 'cv-chip-on' : ''"
+                  :disabled="!isAdmin || w.solo"
+                  :title="`Ritmo próprio: nesta faixa a avaliação vai de ${w.block} em ${w.block} minutos (até ${Math.ceil(60 / (Number(w.block) || 15))} por hora), para a grade e para os robôs, em vez do ritmo geral da clínica`"
+                  @click="w.own_pace = !w.own_pace"
+                >
+                  <span
+                    :class="
+                      w.own_pace && !w.solo ? 'i-lucide-check' : 'i-lucide-timer'
+                    "
+                    class="text-xs"
+                  />
+                  robôs seguem este bloco
                 </button>
                 <span
                   class="text-[11px] ml-auto flex items-center gap-1"

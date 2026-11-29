@@ -9,7 +9,7 @@ import { ref, computed, watch } from 'vue';
 import { useAlert } from 'dashboard/composables';
 import CrmAPI from 'dashboard/api/crm';
 import {
-  NAME_VAR, buildVariant, variantTokens, variantVar, setVariantVar, variantMissingVar, previewParts,
+  NAME_VAR, buildVariant, variantTokens, variantVar, setVariantVar, variantMissingVar, previewParts, dayRangeText,
   stepSize, perDay, paceSentence, fmtInt, people,
 } from './segmentacaoHelpers';
 
@@ -54,7 +54,18 @@ const clone = v => JSON.parse(JSON.stringify(v));
 const name = ref('');
 const kind = ref('teste');
 const source = ref({ stage_ids: [], procedure: 'todas', size: 100, order: 'random', min_age_days: 3, quiet_hours: 24,
-  skip_future_appointment: true, exclude_campaign_days: 30, stage_days_min: 0, stage_days_max: 0 });
+  skip_future_appointment: true, exclude_campaign_days: 30, stage_days_min: 0, stage_days_max: 0,
+  only_with_appointment: false, appointment_from: '' });
+// 📅 item 431: MONTADOR de dia e horário — qual variável está aberta e o que foi escolhido
+const picker = ref({ key: '', date: '', from: '08:00', to: '11:00', withHours: true });
+const pickerKey = (i, token) => `${i}:${token}`;
+const openPicker = (i, token) => {
+  const key = pickerKey(i, token);
+  picker.value = { ...picker.value, key: picker.value.key === key ? '' : key };
+};
+const pickerText = computed(() =>
+  dayRangeText({ date: picker.value.date, from: picker.value.withHours ? picker.value.from : '', to: picker.value.withHours ? picker.value.to : '' })
+);
 const pace = ref({ per_hour: 150, step_minutes: 60, hour_from: 9, hour_to: 18, weekdays_only: true, daily_cap: 1000,
   inbox_daily_cap: 300, default_inbox_id: 0, route_by_origin: true });
 // uma vaga por mensagem: { data: variante montada (ou null) }
@@ -140,6 +151,18 @@ const setVar = (i, token, value) => {
   setVariantVar(slots.value[i].data, token, value);
   touch();
 };
+// 📅 item 431: o texto montado vira o valor fixo da variável
+const usePicker = (i, token) => {
+  if (!pickerText.value) return;
+  setVar(i, token, pickerText.value);
+  picker.value = { ...picker.value, key: '' };
+};
+// lote de antecipar: quem tem consulta é o público, então a regra de tirar quem tem consulta sai
+const onOnlyAppointment = () => {
+  if (source.value.only_with_appointment) source.value.skip_future_appointment = false;
+  else source.value.appointment_from = '';
+  touch();
+};
 const filledSlots = computed(() => slots.value.filter(s => s.data && !variantMissingVar(s.data)));
 const variantsPayload = computed(() => slots.value.map((s, i) => ({ ...(s.data || {}), label: slotLabel(i) })).filter(v => v.template_params));
 
@@ -173,7 +196,10 @@ const baseSentence = computed(() => {
   else if (de > 0) bits.push(`que estão na coluna há ${de}+ dias`);
   else if (ate > 0) bits.push(`que estão na coluna há no máximo ${ate} dias`);
   if (Number(s.quiet_hours) > 0) bits.push(`sem conversa nas últimas ${s.quiet_hours} h`);
-  if (s.skip_future_appointment) bits.push('sem consulta marcada');
+  if (s.only_with_appointment) {
+    const from = s.appointment_from ? ` de ${s.appointment_from.slice(8, 10)}/${s.appointment_from.slice(5, 7)} em diante` : '';
+    bits.push(`que já têm avaliação marcada${from}`);
+  } else if (s.skip_future_appointment) bits.push('sem consulta marcada');
   if (Number(s.exclude_campaign_days) > 0) bits.push(`sem campanha nos últimos ${s.exclude_campaign_days} dias`);
   bits.push('fora de outros segmentos');
   return bits.join(' · ');
@@ -294,8 +320,20 @@ const reserve = async () => {
               </select>
             </label>
             <label class="flex items-center gap-2 cursor-pointer select-none">
-              <input v-model="source.skip_future_appointment" type="checkbox" class="rounded border-n-weak" :disabled="!canEdit" @change="touch" />
+              <input v-model="source.skip_future_appointment" type="checkbox" class="rounded border-n-weak" :disabled="!canEdit || source.only_with_appointment" @change="touch" />
               tirar quem tem consulta ou cirurgia marcada
+            </label>
+          </div>
+          <!-- 📅 item 431: lote para ANTECIPAR consulta — o público é quem já tem avaliação marcada -->
+          <div class="flex items-center gap-x-4 gap-y-2 flex-wrap text-xs text-n-slate-12 mt-3">
+            <label class="flex items-center gap-2 cursor-pointer select-none font-semibold">
+              <input v-model="source.only_with_appointment" type="checkbox" class="rounded border-n-weak" :disabled="!canEdit" @change="onOnlyAppointment" />
+              só quem JÁ tem avaliação marcada (lote para antecipar consulta)
+            </label>
+            <label v-if="source.only_with_appointment" class="flex items-center gap-1.5">
+              com a consulta de
+              <input v-model="source.appointment_from" type="date" class="cv-input !h-8 !w-auto" :disabled="!canEdit" @change="touch" />
+              em diante
             </label>
           </div>
         </div>
@@ -397,16 +435,53 @@ const reserve = async () => {
             <option v-for="t in templates" :key="t.name" :value="t.name">{{ t.name }} ({{ t.language }})</option>
           </select>
           <template v-if="slot.data">
-            <div v-for="token in variantTokens(slot.data)" :key="token" class="flex items-center gap-2 mt-1.5">
-              <span class="cv-chip font-mono flex-shrink-0">{{ tokenLabel(token) }}</span>
-              <input
-                :value="variantVar(slot.data, token)"
-                class="cv-input !h-8 w-full text-xs font-mono"
-                :placeholder="token === '1' ? NAME_VAR : 'texto fixo'"
-                :disabled="!canEdit"
-                @input="setVar(i, token, $event.target.value)"
-              />
-            </div>
+            <template v-for="token in variantTokens(slot.data)" :key="token">
+              <div class="flex items-center gap-2 mt-1.5">
+                <span class="cv-chip font-mono flex-shrink-0">{{ tokenLabel(token) }}</span>
+                <input
+                  :value="variantVar(slot.data, token)"
+                  class="cv-input !h-8 w-full text-xs font-mono"
+                  :placeholder="token === '1' ? NAME_VAR : 'texto fixo'"
+                  :disabled="!canEdit"
+                  @input="setVar(i, token, $event.target.value)"
+                />
+                <button
+                  v-if="token !== '1' && canEdit"
+                  class="cv-btn cv-btn-sm cv-btn-ghost cv-iconbtn flex-shrink-0"
+                  title="Montar o dia e o horário desta variável (igual para o lote inteiro)"
+                  aria-label="Montar o dia e o horário desta variável"
+                  :aria-expanded="picker.key === pickerKey(i, token)"
+                  @click="openPicker(i, token)"
+                >
+                  <span class="i-lucide-calendar-clock text-sm" />
+                </button>
+              </div>
+              <!-- 📅 item 431: montador — escolhe o dia e a faixa, o texto sai pronto -->
+              <div v-if="picker.key === pickerKey(i, token)" class="novo-picker">
+                <label class="flex items-center gap-1.5">
+                  dia
+                  <input v-model="picker.date" type="date" class="cv-input !h-8 !w-auto" />
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                  <input v-model="picker.withHours" type="checkbox" class="rounded border-n-weak" />
+                  com horário
+                </label>
+                <template v-if="picker.withHours">
+                  <label class="flex items-center gap-1.5">
+                    das
+                    <input v-model="picker.from" type="time" step="300" class="cv-input !h-8 !w-auto" />
+                  </label>
+                  <label class="flex items-center gap-1.5">
+                    às
+                    <input v-model="picker.to" type="time" step="300" class="cv-input !h-8 !w-auto" />
+                  </label>
+                </template>
+                <span v-if="pickerText" class="novo-picker-text">{{ pickerText }}</span>
+                <button class="cv-btn cv-btn-sm" :disabled="!pickerText" @click="usePicker(i, token)">
+                  <span class="i-lucide-check text-xs" /> Usar
+                </button>
+              </div>
+            </template>
             <p v-if="variantMissingVar(slot.data)" class="text-[11px] text-red-600 mt-1">preencha todas as variáveis do modelo</p>
             <div class="novo-bubble mt-2">
               <!-- numa linha só de propósito: o balão é pre-wrap -->
@@ -676,6 +751,22 @@ const reserve = async () => {
   border-bottom: 0;
   color: rgb(var(--cv-rgb));
   font-size: 13px;
+}
+.novo-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: rgba(37, 99, 235, 0.07);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+.novo-picker-text {
+  flex: 1 1 180px;
+  font-weight: 600;
 }
 .novo-bubble {
   padding: 8px 10px;

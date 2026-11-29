@@ -122,3 +122,18 @@ export const paceSentence = pace => {
 // 'A' → 'Mensagem A'
 export const variantLabel = (variants, key) =>
   (variants || []).find(v => v.key === key)?.label || `Mensagem ${key}`;
+
+// 📅 item 431 (29/11, "que se pudesse escolher o dia do mês, o dia da semana, uma faixa de
+// horário… pré-programar na mensagem modelo e só personalizar o nome"): MONTADOR de dia
+// e horário — vira o texto fixo de uma variável do modelo, igual para o lote inteiro.
+//   com horário → "Segunda-feira (30/11): das 08h00 às 11h00"
+//   só o dia    → "sexta-feira (04/12)" (minúsculo: entra no meio da frase, "até sexta-feira…")
+const WEEKDAY_NAMES = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+const hourText = hm => String(hm || '').replace(':', 'h');
+export const dayRangeText = ({ date, from, to }) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return '';
+  const d = new Date(`${date}T12:00:00`);
+  const day = `${WEEKDAY_NAMES[d.getDay()]} (${date.slice(8, 10)}/${date.slice(5, 7)})`;
+  if (!from || !to) return day;
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)}: das ${hourText(from)} às ${hourText(to)}`;
+};

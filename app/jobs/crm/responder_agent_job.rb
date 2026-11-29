@@ -698,6 +698,8 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
         result: { found: true, starts_at: starts_at, name: ag[:nome], phone: phone,
                   # 💰 (#132) sem preço fixo: o valor da consulta vem do pré-configurado (item 324)
                   unit: ag[:unidade], procedure: ag[:procedimento], doctor: doctor,
+                  # 👪 item 431: o número de quem agendou fica na consulta como contato de referência
+                  booked_by: (other ? requester : nil), relation: ag[:parentesco],
                   notes: ["Agendado pelo #{agent_name(agent_key)} (WhatsApp)",
                           other && "👪 #{Crm::PatientLink.summary(requester, patient)}"].compact.join("\n") },
         contact: patient, conversation: conversation, new_only: other && patient.phone_number.blank?
