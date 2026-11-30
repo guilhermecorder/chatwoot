@@ -129,6 +129,18 @@ const salvarEdicao = () => {
 // 💬 mensagem de fechamento com os números da proposta (16/11, Guilherme: "um botão para gerar automático, puxar esses
 // números do orçamento? E os que têm validade"): prévia → enviar na conversa do cliente
 const fechamento = ref(null); // { tipo, texto, falta, janela_aberta, modelo_aprovado, tem_conversa }
+// 30/11 (Guilherme: "fica muito poluído"): os dois botões da mensagem de fechamento ficam recolhidos
+const fechamentoAberto = ref(false);
+const alternarFechamento = () => {
+  fechamentoAberto.value = !fechamentoAberto.value;
+  if (!fechamentoAberto.value) fechamento.value = null;
+};
+const nomeArquivo = a => {
+  if (String(a.tipo).startsWith('image/')) return 'Resumo';
+  return /justific/i.test(a.nome) ? 'Justificativa' : 'Proposta';
+};
+const iconeArquivo = a =>
+  String(a.tipo).startsWith('image/') ? 'i-lucide-image' : 'i-lucide-file-text';
 const fechamentoOcupado = ref(false);
 const erroDe = (e, padrao) => e?.response?.data?.error || padrao;
 const abrirFechamento = async tipo => {
@@ -179,6 +191,7 @@ const mandarFechamento = async () => {
 
 const TXT = {
   fechamento: 'Mensagem de fechamento',
+  fechamentoCurto: 'Fechamento',
   fechPagamento: 'Forma de pagamento',
   fechPrazo: 'Prazo',
   fechPagamentoDica:
@@ -200,7 +213,9 @@ const TXT = {
   semArquivos: 'Sem PDF guardado',
   marcarEnviada: 'Marcar como enviada',
   abrir: 'Abrir',
-  piso: 'Piso para negociar (20%):',
+  piso: 'piso',
+  pisoDica: 'Piso para negociar (lucro de 20%)',
+  fechamentoDica: 'Mensagem de fechamento: forma de pagamento ou prazo',
   whats: 'Enviar pelo WhatsApp',
   whatsDica:
     'Manda a proposta, o resumo e a pergunta de fechamento. Fora da janela de 24 h, manda antes o aviso "seu orçamento está pronto".',
@@ -214,214 +229,59 @@ const TXT = {
 
 <template>
   <article class="qc" :style="{ '--s': situacao.cor }">
-    <header class="flex items-start gap-3">
-      <div class="min-w-0 flex-1">
-        <p
-          v-if="mostrarCliente"
-          class="text-sm font-semibold text-n-slate-12 break-words"
-        >
-          {{ orcamento.cliente?.nome || 'Cliente' }}
-        </p>
-        <p class="qc-valor text-n-slate-12">{{ reais(orcamento.valor) }}</p>
-        <p class="text-xs text-n-slate-11">
-          {{ NOME_TIPO[orcamento.tipo] || orcamento.tipo }} · {{ TXT.lucro }}
-          <span
-            class="font-semibold"
-            :class="orcamento.na_faixa ? 'text-n-teal-11' : 'text-n-ruby-11'"
-          >
-            {{ pct(orcamento.margem) }}
-          </span>
-        </p>
-        <p v-if="orcamento.piso?.valor" class="qc-floor">
-          {{ TXT.piso }} {{ reais(orcamento.piso.valor) }}
-        </p>
-        <p class="text-[11px] text-n-slate-10 mt-0.5">
-          {{ dia(orcamento.criado_em) }}
-          <template v-if="orcamento.por">
-            {{ TXT.geradoPor }} {{ orcamento.por }}
-          </template>
-        </p>
-      </div>
+    <header class="qc-top">
       <span class="qc-badge">
         <span :class="situacao.icone" />
         {{ situacao.texto }}
       </span>
+      <span v-if="orcamento.tipo" class="qc-tag">
+        {{ NOME_TIPO[orcamento.tipo] || orcamento.tipo }}
+      </span>
     </header>
 
-    <div v-if="orcamento.arquivos?.length" class="flex flex-wrap gap-1.5">
+    <div class="qc-main">
+      <p v-if="mostrarCliente" class="qc-nome">
+        {{ orcamento.cliente?.nome || 'Cliente' }}
+      </p>
+      <p class="qc-valor">{{ reais(orcamento.valor) }}</p>
+      <div class="qc-nums">
+        <span
+          class="qc-num"
+          :class="orcamento.na_faixa ? 'qc-num-ok' : 'qc-num-bad'"
+        >
+          {{ TXT.lucro }} <b>{{ pct(orcamento.margem) }}</b>
+        </span>
+        <span
+          v-if="orcamento.piso?.valor"
+          class="qc-num qc-num-piso"
+          :title="TXT.pisoDica"
+        >
+          {{ TXT.piso }} <b>{{ reais(orcamento.piso.valor) }}</b>
+        </span>
+      </div>
+    </div>
+
+    <div v-if="orcamento.arquivos?.length" class="qc-docs">
       <a
         v-for="a in orcamento.arquivos"
         :key="a.nome"
         :href="a.url"
         target="_blank"
         rel="noopener noreferrer"
-        class="qc-file text-n-slate-12"
+        class="qc-doc"
         :title="a.nome"
       >
-        <span
-          :class="
-            String(a.tipo).startsWith('image/')
-              ? 'i-lucide-image'
-              : 'i-lucide-file-text'
-          "
-        />
-        {{
-          String(a.tipo).startsWith('image/')
-            ? 'Resumo'
-            : /justific/i.test(a.nome)
-              ? 'Justificativa'
-              : 'Proposta'
-        }}
+        <span :class="iconeArquivo(a)" />
+        {{ nomeArquivo(a) }}
       </a>
     </div>
-    <p v-else class="text-xs text-n-slate-10">{{ TXT.semArquivos }}</p>
+    <p v-else class="qc-quando">{{ TXT.semArquivos }}</p>
 
-    <section v-if="podeEditar && !naLixeira" class="qc-fech">
-      <p class="qc-fech-rot text-n-slate-11">{{ TXT.fechamento }}</p>
-      <div class="flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          class="qc-act text-n-slate-12"
-          :class="{ 'qc-act-on': fechamento?.tipo === 'pagamento' }"
-          :title="TXT.fechPagamentoDica"
-          :disabled="ocupado || fechamentoOcupado"
-          @click="abrirFechamento('pagamento')"
-        >
-          <span class="i-lucide-credit-card" />
-          {{ TXT.fechPagamento }}
-        </button>
-        <button
-          type="button"
-          class="qc-act text-n-slate-12"
-          :class="{ 'qc-act-on': fechamento?.tipo === 'prazo' }"
-          :title="TXT.fechPrazoDica"
-          :disabled="ocupado || fechamentoOcupado"
-          @click="abrirFechamento('prazo')"
-        >
-          <span class="i-lucide-calendar-clock" />
-          {{ TXT.fechPrazo }}
-        </button>
-      </div>
-      <div v-if="fechamento" class="qc-fech-previa">
-        <p v-if="fechamento.texto" class="qc-fech-texto">
-          {{ fechamento.texto }}
-        </p>
-        <p
-          class="qc-fech-aviso"
-          :class="podeMandarFechamento ? 'text-n-teal-11' : 'text-n-amber-11'"
-        >
-          {{ avisoFechamento }}
-        </p>
-        <div class="flex justify-end gap-1.5">
-          <button
-            type="button"
-            class="qc-act text-n-slate-12"
-            @click="fechamento = null"
-          >
-            {{ TXT.cancelar }}
-          </button>
-          <button
-            type="button"
-            class="qc-act qc-act-wa"
-            :disabled="!podeMandarFechamento || fechamentoOcupado"
-            @click="mandarFechamento"
-          >
-            <span class="i-lucide-send" />
-            {{ TXT.fechMandar }}
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <form
-      v-if="editando && !naLixeira"
-      class="qc-edit"
-      @submit.prevent="salvarEdicao"
-    >
-      <label class="qc-campo qc-largo">
-        <span>{{ TXT.fNome }}</span>
-        <input v-model="form.nome" maxlength="80" required />
-      </label>
-      <label class="qc-campo">
-        <span>{{ TXT.fCidade }}</span>
-        <input v-model="form.cidade" maxlength="60" />
-      </label>
-      <label class="qc-campo qc-uf">
-        <span>{{ TXT.fUf }}</span>
-        <input v-model="form.uf" maxlength="2" />
-      </label>
-      <label class="qc-campo">
-        <span>{{ TXT.fTelhado }}</span>
-        <input v-model="form.telhado" maxlength="40" />
-      </label>
-      <label class="qc-campo qc-uf">
-        <span>{{ TXT.fValidade }}</span>
-        <input
-          v-model.number="form.validade_dias"
-          type="number"
-          min="1"
-          max="30"
-        />
-      </label>
-      <div class="qc-largo flex justify-end gap-1.5">
-        <button
-          type="button"
-          class="qc-act text-n-slate-12"
-          @click="editando = false"
-        >
-          {{ TXT.cancelar }}
-        </button>
-        <button type="submit" class="qc-act qc-act-main" :disabled="ocupado">
-          <span class="i-lucide-save" />
-          {{ TXT.salvar }}
-        </button>
-      </div>
-    </form>
-
-    <p v-if="naLixeira" class="qc-trash text-n-slate-12">
-      <strong>{{ orcamento.excluido_por || TXT.alguem }}</strong>
-      {{ TXT.excluiu }}
-      <template v-if="orcamento.motivo">
-        {{ `· “${orcamento.motivo}”` }}
-      </template>
-    </p>
-    <footer v-if="naLixeira" class="qc-foot">
-      <button
-        type="button"
-        class="qc-act qc-act-main"
-        :disabled="ocupado"
-        @click="emit('restaurar', orcamento)"
-      >
-        <span class="i-lucide-rotate-ccw" />
-        {{ TXT.restaurar }}
-      </button>
-    </footer>
-    <footer v-else class="qc-foot">
-      <button
-        v-if="podeEditar"
-        type="button"
-        class="qc-act qc-act-del"
-        :title="TXT.excluir"
-        :disabled="ocupado"
-        @click="excluir"
-      >
-        <span class="i-lucide-trash-2" />
-      </button>
-      <button
-        v-if="podeEditar && !editando"
-        type="button"
-        class="qc-act text-n-slate-12"
-        :title="TXT.editarDica"
-        :disabled="ocupado"
-        @click="abrirEdicao"
-      >
-        <span class="i-lucide-pencil" />
-        {{ TXT.editar }}
-      </button>
+    <template v-if="!naLixeira">
       <button
         v-if="podeEditar && !orcamento.enviado_em && orcamento.arquivos?.length"
         type="button"
-        class="qc-act qc-act-wa"
+        class="qc-wa"
         :disabled="ocupado"
         :title="TXT.whatsDica"
         @click="emit('whatsapp', orcamento)"
@@ -429,231 +289,444 @@ const TXT = {
         <span class="i-lucide-message-circle" />
         {{ TXT.whats }}
       </button>
+
+      <footer class="qc-tools">
+        <button
+          v-if="podeEditar && !editando"
+          type="button"
+          class="qc-tool qc-tool-ico"
+          :title="TXT.editarDica"
+          :aria-label="TXT.editar"
+          :disabled="ocupado"
+          @click="abrirEdicao"
+        >
+          <span class="i-lucide-pencil" />
+        </button>
+        <button
+          v-if="podeEditar"
+          type="button"
+          class="qc-tool"
+          :class="{ 'qc-tool-on': fechamentoAberto }"
+          :title="TXT.fechamentoDica"
+          :disabled="ocupado"
+          @click="alternarFechamento"
+        >
+          <span class="i-lucide-message-square-text" />
+          {{ TXT.fechamentoCurto }}
+        </button>
+        <span class="flex-1" />
+        <button
+          v-if="podeEditar && !orcamento.enviado_em"
+          type="button"
+          class="qc-tool qc-tool-ico"
+          :disabled="ocupado"
+          :title="TXT.marcarEnviada"
+          :aria-label="TXT.marcarEnviada"
+          @click="emit('enviar', orcamento)"
+        >
+          <span class="i-lucide-check-check" />
+        </button>
+        <button
+          v-if="mostrarCliente && orcamento.cliente?.id"
+          type="button"
+          class="qc-tool qc-tool-ico"
+          :title="TXT.abrir"
+          :aria-label="TXT.abrir"
+          @click="emit('abrir', orcamento)"
+        >
+          <span class="i-lucide-user-round" />
+        </button>
+        <button
+          v-if="podeEditar"
+          type="button"
+          class="qc-tool qc-tool-ico qc-tool-del"
+          :title="TXT.excluir"
+          :aria-label="TXT.excluir"
+          :disabled="ocupado"
+          @click="excluir"
+        >
+          <span class="i-lucide-trash-2" />
+        </button>
+      </footer>
+
+      <section v-if="podeEditar && fechamentoAberto" class="qc-panel">
+        <div class="qc-pair">
+          <button
+            type="button"
+            class="qc-tool"
+            :class="{ 'qc-tool-on': fechamento?.tipo === 'pagamento' }"
+            :title="TXT.fechPagamentoDica"
+            :disabled="ocupado || fechamentoOcupado"
+            @click="abrirFechamento('pagamento')"
+          >
+            <span class="i-lucide-credit-card" />
+            {{ TXT.fechPagamento }}
+          </button>
+          <button
+            type="button"
+            class="qc-tool"
+            :class="{ 'qc-tool-on': fechamento?.tipo === 'prazo' }"
+            :title="TXT.fechPrazoDica"
+            :disabled="ocupado || fechamentoOcupado"
+            @click="abrirFechamento('prazo')"
+          >
+            <span class="i-lucide-calendar-clock" />
+            {{ TXT.fechPrazo }}
+          </button>
+        </div>
+        <template v-if="fechamento">
+          <p v-if="fechamento.texto" class="qc-fech-texto">
+            {{ fechamento.texto }}
+          </p>
+          <p
+            class="qc-fech-aviso"
+            :class="podeMandarFechamento ? 'text-n-teal-11' : 'text-n-amber-11'"
+          >
+            {{ avisoFechamento }}
+          </p>
+          <button
+            type="button"
+            class="qc-wa"
+            :disabled="!podeMandarFechamento || fechamentoOcupado"
+            @click="mandarFechamento"
+          >
+            <span class="i-lucide-send" />
+            {{ TXT.fechMandar }}
+          </button>
+        </template>
+      </section>
+
+      <form
+        v-if="editando"
+        class="qc-panel qc-edit"
+        @submit.prevent="salvarEdicao"
+      >
+        <label class="qc-campo qc-largo">
+          <span>{{ TXT.fNome }}</span>
+          <input v-model="form.nome" maxlength="80" required />
+        </label>
+        <label class="qc-campo">
+          <span>{{ TXT.fCidade }}</span>
+          <input v-model="form.cidade" maxlength="60" />
+        </label>
+        <label class="qc-campo qc-uf">
+          <span>{{ TXT.fUf }}</span>
+          <input v-model="form.uf" maxlength="2" />
+        </label>
+        <label class="qc-campo">
+          <span>{{ TXT.fTelhado }}</span>
+          <input v-model="form.telhado" maxlength="40" />
+        </label>
+        <label class="qc-campo qc-uf">
+          <span>{{ TXT.fValidade }}</span>
+          <input
+            v-model.number="form.validade_dias"
+            type="number"
+            min="1"
+            max="30"
+          />
+        </label>
+        <div class="qc-largo flex justify-end gap-2">
+          <button type="button" class="qc-tool" @click="editando = false">
+            {{ TXT.cancelar }}
+          </button>
+          <button
+            type="submit"
+            class="qc-tool qc-tool-main"
+            :disabled="ocupado"
+          >
+            <span class="i-lucide-save" />
+            {{ TXT.salvar }}
+          </button>
+        </div>
+      </form>
+    </template>
+
+    <template v-else>
+      <p class="qc-trash">
+        <strong>{{ orcamento.excluido_por || TXT.alguem }}</strong>
+        {{ TXT.excluiu }}
+        <template v-if="orcamento.motivo">
+          {{ `· “${orcamento.motivo}”` }}
+        </template>
+      </p>
       <button
-        v-if="podeEditar && !orcamento.enviado_em"
         type="button"
-        class="qc-act text-n-slate-12"
+        class="qc-tool qc-tool-main"
         :disabled="ocupado"
-        :title="TXT.marcarEnviada"
-        @click="emit('enviar', orcamento)"
+        @click="emit('restaurar', orcamento)"
       >
-        <span class="i-lucide-check-check" />
+        <span class="i-lucide-rotate-ccw" />
+        {{ TXT.restaurar }}
       </button>
-      <button
-        v-if="mostrarCliente && orcamento.cliente?.id"
-        type="button"
-        class="qc-act text-n-slate-12"
-        @click="emit('abrir', orcamento)"
-      >
-        <span class="i-lucide-user-round" />
-        {{ TXT.abrir }}
-      </button>
-    </footer>
+    </template>
+
+    <p class="qc-quando">
+      {{ dia(orcamento.criado_em) }}
+      <template v-if="orcamento.por">
+        {{ TXT.geradoPor }} {{ orcamento.por }}
+      </template>
+    </p>
   </article>
 </template>
 
 <style scoped>
+/* 30/11 · padrão de vidro da CEVICO: interior branco nítido, cor só no fio, no selo e no botão */
 .qc {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px 16px 12px;
-  border-radius: 18px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-top: 3px solid var(--s);
-  box-shadow: 0 6px 18px -14px rgb(15 23 42 / 0.45);
+  gap: 14px;
+  padding: 18px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid color-mix(in srgb, var(--s) 30%, #e2e8f0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 14px 30px -20px color-mix(in srgb, var(--s) 55%, rgb(15 23 42 / 0.5));
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  color: #0f172a;
 }
 .dark .qc {
-  background: #16181b;
-  border-color: #2b2e33;
-  border-top-color: var(--s);
+  background: rgba(10, 11, 14, 0.86);
+  border-color: color-mix(in srgb, var(--s) 40%, #2b2e33);
+  color: #f8fafc;
 }
-.qc-valor {
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  margin: 2px 0;
+.qc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .qc-badge {
-  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
+  gap: 6px;
+  padding: 5px 10px;
   border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--s);
-  background: color-mix(in srgb, var(--s) 12%, transparent);
-  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--s);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 .qc-badge > span {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
 }
-.qc-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 9px;
+.qc-tag {
   font-size: 12px;
-  font-weight: 600;
-  background: rgb(15 23 42 / 0.05);
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: #334155;
+  background: rgb(15 23 42 / 0.06);
 }
-.qc-file:hover {
-  background: rgb(15 23 42 / 0.1);
+.dark .qc-tag {
+  color: #e2e8f0;
+  background: rgb(255 255 255 / 0.08);
 }
-.dark .qc-file {
-  background: rgb(255 255 255 / 0.06);
+.qc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-.dark .qc-file:hover {
-  background: rgb(255 255 255 / 0.12);
+.qc-nome {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
-.qc-file > span {
-  width: 14px;
-  height: 14px;
-  color: #ea580c;
+.qc-valor {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
-.qc-foot {
+.qc-nums {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
   gap: 6px;
-  padding-top: 10px;
-  border-top: 1px solid rgb(15 23 42 / 0.07);
+  margin-top: 4px;
 }
-.dark .qc-foot {
-  border-top-color: rgb(255 255 255 / 0.07);
+.qc-num {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 9px;
 }
-.qc-act {
+.qc-num b {
+  font-weight: 900;
+}
+.qc-num-ok {
+  color: #065f46;
+  background: rgb(5 150 105 / 0.12);
+}
+.qc-num-bad {
+  color: #991b1b;
+  background: rgb(220 38 38 / 0.12);
+}
+.qc-num-piso {
+  color: #5b21b6;
+  background: rgb(124 58 237 / 0.11);
+}
+.dark .qc-num-ok {
+  color: #6ee7b7;
+}
+.dark .qc-num-bad {
+  color: #fca5a5;
+}
+.dark .qc-num-piso {
+  color: #c4b5fd;
+}
+.qc-docs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 6px;
+}
+.qc-doc {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
   padding: 0 10px;
-  border-radius: 9px;
+  border-radius: 11px;
   font-size: 12px;
-  font-weight: 600;
-  border: 1px solid rgb(15 23 42 / 0.12);
-}
-.dark .qc-act {
-  border-color: rgb(255 255 255 / 0.12);
-}
-.qc-act:hover {
-  background: rgb(15 23 42 / 0.05);
-}
-.qc-act > span {
-  width: 14px;
-  height: 14px;
-}
-.qc-floor {
-  margin-top: 4px;
-  font-size: 11px;
   font-weight: 700;
-  color: #7c3aed;
+  color: inherit;
+  background: rgb(15 23 42 / 0.05);
+  border: 1px solid rgb(15 23 42 / 0.08);
 }
-.qc-act-wa {
-  color: #fff;
-  background: #16a34a;
-  border-color: #16a34a;
+.qc-doc:hover {
+  background: rgb(234 88 12 / 0.1);
+  border-color: rgb(234 88 12 / 0.35);
 }
-.qc-act-wa:hover {
-  background: #15803d;
+.dark .qc-doc {
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.1);
 }
-.qc-act-main {
-  color: #fff;
-  background: #16a34a;
-  border-color: #16a34a;
+.qc-doc > span {
+  width: 15px;
+  height: 15px;
+  color: #ea580c;
 }
-.qc-act-main:hover {
-  background: #15803d;
-}
-.qc-act-del {
-  color: #dc2626;
-  padding: 0 8px;
-  margin-right: auto;
-}
-.qc-trash {
-  font-size: 12px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgb(220 38 38 / 0.08);
-}
-.qc-edit {
-  display: grid;
-  grid-template-columns: 1fr 64px;
+.qc-wa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 10px;
-  border-radius: 12px;
-  background: rgb(15 23 42 / 0.04);
+  width: 100%;
+  height: 44px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #15803d, #22c55e);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 10px 20px -12px rgb(21 128 61 / 0.9);
+  transition:
+    transform 0.15s ease,
+    filter 0.15s ease;
 }
-.dark .qc-edit {
-  background: rgb(255 255 255 / 0.05);
+.qc-wa:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
 }
-.qc-largo {
-  grid-column: 1 / -1;
-}
-.qc-campo {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 11px;
-  font-weight: 600;
-}
-.qc-campo input {
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  font-size: 13px;
-  border: 1px solid rgb(15 23 42 / 0.15);
-  background: #fff;
-  margin: 0;
-}
-.dark .qc-campo input {
-  background: #0f1113;
-  border-color: rgb(255 255 255 / 0.15);
-}
-.qc-act:disabled {
+.qc-wa:disabled {
   opacity: 0.5;
 }
-.qc-fech {
+.qc-wa > span {
+  width: 17px;
+  height: 17px;
+}
+.qc-tools {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid rgb(15 23 42 / 0.08);
 }
-.qc-fech-rot {
-  font-size: 11px;
+.dark .qc-tools {
+  border-top-color: rgb(255 255 255 / 0.08);
+}
+.qc-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 11px;
+  font-size: 12px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: inherit;
+  background: transparent;
+  border: 1px solid rgb(15 23 42 / 0.14);
 }
-.qc-act-on {
+.qc-tool:hover:not(:disabled) {
+  background: rgb(15 23 42 / 0.05);
+}
+.dark .qc-tool {
+  border-color: rgb(255 255 255 / 0.16);
+}
+.qc-tool:disabled {
+  opacity: 0.5;
+}
+.qc-tool > span {
+  width: 15px;
+  height: 15px;
+}
+.qc-tool-ico {
+  width: 34px;
+  padding: 0;
+}
+.qc-tool-on {
+  color: #c2410c;
   border-color: #ea580c;
   background: rgb(234 88 12 / 0.1);
 }
-.qc-fech-previa {
+.qc-tool-del {
+  color: #dc2626;
+  border-color: rgb(220 38 38 / 0.3);
+}
+.qc-tool-main {
+  color: #fff;
+  background: linear-gradient(135deg, #15803d, #22c55e);
+  border-color: transparent;
+}
+.qc-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 12px;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
   background: rgb(15 23 42 / 0.04);
+  border: 1px solid rgb(15 23 42 / 0.08);
 }
-.dark .qc-fech-previa {
+.dark .qc-panel {
   background: rgb(255 255 255 / 0.05);
+  border-color: rgb(255 255 255 / 0.08);
+}
+.qc-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 .qc-fech-texto {
+  margin: 0;
   white-space: pre-wrap;
   font-size: 13px;
   line-height: 1.45;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: #dcf8c6;
   color: #111b21;
 }
@@ -662,7 +735,48 @@ const TXT = {
   color: #e9edef;
 }
 .qc-fech-aviso {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+.qc-edit {
+  display: grid;
+  grid-template-columns: 1fr 72px;
+}
+.qc-largo {
+  grid-column: 1 / -1;
+}
+.qc-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.qc-campo input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  border: 1px solid rgb(15 23 42 / 0.18);
+  background: #fff;
+  margin: 0;
+}
+.dark .qc-campo input {
+  background: #0f1113;
+  border-color: rgb(255 255 255 / 0.15);
+}
+.qc-trash {
+  margin: 0;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(220 38 38 / 0.08);
+}
+.qc-quando {
+  margin: 0;
   font-size: 11px;
   font-weight: 600;
+  color: #64748b;
 }
 </style>

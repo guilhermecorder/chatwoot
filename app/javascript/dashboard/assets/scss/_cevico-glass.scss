@@ -1444,3 +1444,74 @@ button.cv-tag:disabled { opacity: 0.55; transform: none; cursor: default; }
   background: linear-gradient(135deg, var(--cv-deep), var(--cv));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 10px -6px rgb(var(--cv-deep-rgb) / 0.6);
 }
+
+/* ── 💧 VIDRO LÍQUIDO (30/11, LIFE · Meu Painel, Guilherme: "adicionar um liquid glass"):
+   a mesma regra do cristal (.cv-frame) aplicada aos blocos de um contêiner
+   .cv-liquid — interior BRANCO nítido no claro e PRETO no escuro, a página
+   aparece desfocada atrás, a luz mora só na borda (fio de cima mais forte,
+   reflexo curvo no alto) e a cor do dia fica no fio da moldura e no ícone.
+   Nunca fosco/leitoso. Só entra onde alguém põe a classe. ── */
+.cv-page .cv-liquid .cv-block {
+  border-radius: 26px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.88) 38%, rgba(255, 255, 255, 0.9) 100%);
+  backdrop-filter: blur(26px) saturate(1.7);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 0 0 1px rgb(var(--cv-rgb) / 0.2),
+    0 1px 2px rgb(var(--cv-deep-rgb) / 0.08),
+    0 22px 48px -24px rgb(var(--cv-deep-rgb) / 0.42);
+}
+/* reflexo curvo do vidro: uma meia-lua de luz no alto, sem tocar no miolo */
+.cv-page .cv-liquid .cv-block::before {
+  inset: 0 0 auto 0;
+  height: 70px;
+  border-radius: 26px 26px 0 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0));
+  opacity: 0.55;
+}
+/* a refração da borda (no lugar da luz colorida do canto) */
+.cv-page .cv-liquid .cv-block::after {
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: inherit;
+  background: none;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgb(var(--cv-rgb) / 0.12),
+    inset 1px 0 0 rgba(255, 255, 255, 0.6),
+    inset -1px 0 0 rgba(255, 255, 255, 0.6),
+    inset 0 0 24px rgba(255, 255, 255, 0.35);
+}
+.dark .cv-page .cv-liquid .cv-block {
+  background:
+    linear-gradient(180deg, rgba(22, 23, 28, 0.9) 0%, rgba(9, 9, 13, 0.86) 40%, rgba(7, 7, 11, 0.86) 100%);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 0 0 1px rgb(var(--cv-rgb) / 0.28),
+    0 24px 48px -22px rgba(0, 0, 0, 0.7);
+}
+.dark .cv-page .cv-liquid .cv-block::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0));
+  opacity: 1;
+}
+.dark .cv-page .cv-liquid .cv-block::after {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    inset 1px 0 0 rgba(255, 255, 255, 0.1),
+    inset -1px 0 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 22px rgba(255, 255, 255, 0.04);
+}
+/* o ícone do título ganha o mesmo brilho de vidro */
+.cv-page .cv-liquid .cv-block .cv-icon {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 6px 14px -6px rgb(var(--cv-deep-rgb) / 0.55);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .cv-page .cv-liquid .cv-block { background: #fff; }
+  .dark .cv-page .cv-liquid .cv-block { background: #0b0b10; }
+}

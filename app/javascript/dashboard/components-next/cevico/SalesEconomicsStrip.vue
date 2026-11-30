@@ -146,6 +146,12 @@ const TXT = {
   whyHint: 'assunto do pedido, pelo motivo que a IA deixou na tarefa',
   all: 'Todos',
   whoWaits: 'Quem está esperando',
+  answeredInCap: 'Respondidos em',
+  waitingCap: 'Sem resposta',
+  waitingHint: 'clientes esperando agora',
+  waitingFor: 'Tempo esperando por uma pessoa',
+  whyHintShort: 'clique para filtrar os cartões',
+  hideSuggestion: 'Fechar resposta',
   aiSaid: 'IA',
   clientSaid: 'Cliente',
   noReason: 'a IA não deixou o motivo',
@@ -565,6 +571,15 @@ const barHeight = (d, h) => {
 // ── IA pede gente: assunto e lista completa ─────────────────────────────────
 const topic = ref('');
 const showAllWaiting = ref(false);
+// 30/11: cartões em grade — 12 cabem em 3 fileiras de 4 no computador
+const WAIT_PAGE = 12;
+const openSuggest = ref({});
+const toggleSuggest = w => {
+  openSuggest.value = {
+    ...openSuggest.value,
+    [w.conversation_id]: !openSuggest.value[w.conversation_id],
+  };
+};
 const reqs = computed(() => team.value.human_requests || {});
 const waitingList = computed(() =>
   (reqs.value.sem_resposta_lista || []).filter(
@@ -572,10 +587,9 @@ const waitingList = computed(() =>
   )
 );
 const waitingShown = computed(() =>
-  showAllWaiting.value ? waitingList.value : waitingList.value.slice(0, 12)
-);
-const topicMax = computed(() =>
-  Math.max(1, ...(reqs.value.motivos || []).map(t => t.total))
+  showAllWaiting.value
+    ? waitingList.value
+    : waitingList.value.slice(0, WAIT_PAGE)
 );
 
 const load = async () => {
@@ -1251,66 +1265,80 @@ onMounted(load);
           </section>
 
           <!-- IA pediu gente -->
-          <section v-if="part === 'espera'" class="ec-box ec-radar">
-            <span class="ec-label">{{ TXT.requests }}</span>
-            <div class="ec-kpis">
-              <div>
+          <!-- 30/11 (Guilherme: "reformule o design, com mais contraste, e organize em quadradinhos…
+               o Fernando é uma pessoa muito visual"): 3 números em cartões, motivos em pílulas que
+               filtram, e quem espera em GRADE de cartões (auto-fill do contêiner) -->
+          <section v-if="part === 'espera'" class="ec-radar">
+            <ol class="rd-kpis">
+              <li class="rd-kpi">
+                <span class="rd-kpi-label">{{ TXT.requests }}</span>
                 <b class="tabular-nums">{{ reqs.total || 0 }}</b>
-                <small class="ec-sub">{{ TXT.requestsTotal }}</small>
-              </div>
-              <div>
+                <small>{{ TXT.requestsTotal }}</small>
+              </li>
+              <li class="rd-kpi">
+                <span class="rd-kpi-label">{{ TXT.answeredInCap }}</span>
                 <b class="tabular-nums">{{ minutes(reqs.mediana_min) }}</b>
-                <small class="ec-sub">
-                  {{ TXT.answeredIn
-                  }}<template v-if="reqs.answered">
-                    ·
-                    {{ pct(reqs.ate_30_min, reqs.answered) }}
-                    {{ TXT.within30 }}</template
-                  >
-                </small>
-              </div>
-              <div>
-                <b
-                  class="tabular-nums"
-                  :class="reqs.sem_resposta ? 'ec-hot' : ''"
-                  >{{ reqs.sem_resposta || 0 }}</b
+                <small v-if="reqs.answered"
+                  >{{ pct(reqs.ate_30_min, reqs.answered) }}
+                  {{ TXT.within30 }}</small
                 >
-                <small class="ec-sub">{{ TXT.waiting }}</small>
-              </div>
-            </div>
+              </li>
+              <li
+                class="rd-kpi"
+                :class="reqs.sem_resposta ? 'rd-kpi-hot' : 'rd-kpi-ok'"
+              >
+                <span class="rd-kpi-label">{{ TXT.waitingCap }}</span>
+                <b class="tabular-nums">{{ reqs.sem_resposta || 0 }}</b>
+                <small>{{ TXT.waitingHint }}</small>
+              </li>
+            </ol>
 
             <template v-if="reqs.motivos?.length">
-              <p class="ec-mini">
-                {{ TXT.why }} <small class="ec-sub">· {{ TXT.whyHint }}</small>
+              <p class="rd-title">
+                {{ TXT.why }}
+                <small>{{ TXT.whyHintShort }}</small>
               </p>
-              <ul class="ec-topics">
-                <li
+              <div class="rd-topics">
+                <button
+                  type="button"
+                  class="rd-topic"
+                  :class="!topic ? 'rd-topic-on' : ''"
+                  @click="topic = ''"
+                >
+                  <span class="rd-topic-label">{{ TXT.all }}</span>
+                  <b class="rd-topic-wait tabular-nums">{{
+                    reqs.sem_resposta || 0
+                  }}</b>
+                  <small class="tabular-nums">{{ reqs.total || 0 }}</small>
+                </button>
+                <button
                   v-for="t in reqs.motivos"
                   :key="t.key"
-                  :class="topic === t.key ? 'ec-topic-on' : ''"
+                  type="button"
+                  class="rd-topic"
+                  :class="topic === t.key ? 'rd-topic-on' : ''"
+                  :title="`${t.total} ${TXT.requestsTotal} · ${t.sem_resposta} ${TXT.waiting}`"
                   @click="topic = topic === t.key ? '' : t.key"
                 >
-                  <span class="ec-topic-label">{{ t.label }}</span>
-                  <span class="ec-topic-bar">
-                    <i :style="{ width: `${(t.total * 100) / topicMax}%` }" />
-                    <i
-                      class="ec-topic-open"
-                      :style="{
-                        width: `${(t.sem_resposta * 100) / topicMax}%`,
-                      }"
-                    />
-                  </span>
-                  <b class="tabular-nums">{{ t.total }}</b>
-                  <small class="ec-sub tabular-nums ec-hot"
-                    >{{ t.sem_resposta }} {{ TXT.waiting }}</small
+                  <span class="rd-topic-label">{{ t.label }}</span>
+                  <b
+                    class="rd-topic-wait tabular-nums"
+                    :class="t.sem_resposta ? '' : 'rd-topic-zero'"
+                    >{{ t.sem_resposta }}</b
                   >
-                </li>
-              </ul>
+                  <small class="tabular-nums">{{ t.total }}</small>
+                </button>
+              </div>
+              <p class="rd-legend">
+                <span class="rd-dot rd-dot-wait" />{{ TXT.waiting }}
+                <span class="rd-dot rd-dot-total" />{{ TXT.requestsTotal }}
+              </p>
             </template>
 
             <template v-if="reqs.sem_resposta_lista?.length">
-              <p class="ec-mini">
-                {{ TXT.whoWaits }} ({{ waitingList.length }})
+              <p class="rd-title">
+                {{ TXT.whoWaits }}
+                <b class="rd-count tabular-nums">{{ waitingList.length }}</b>
                 <button
                   v-if="topic"
                   type="button"
@@ -1320,68 +1348,118 @@ onMounted(load);
                   {{ TXT.all }}
                 </button>
               </p>
-              <ul class="ec-wait">
-                <li v-for="w in waitingShown" :key="w.conversation_id">
-                  <div class="ec-wait-top">
-                    <a :href="conversationUrl(w.display_id)" class="ec-link">
-                      {{ w.name || `#${w.display_id}` }}
-                    </a>
-                    <span
-                      v-if="w.etapa"
-                      class="ec-stage-chip"
-                      :style="{ '--step': stepColor(w.etapa_key) }"
-                      >{{ w.etapa }}</span
-                    >
-                    <small class="ec-sub tabular-nums">
-                      #{{ w.display_id }}
-                      <template v-if="w.pedidos > 1"
-                        >· {{ w.pedidos }} {{ TXT.requestsN }}</template
-                      >
-                    </small>
-                    <small v-if="w.cliente_esperando" class="ec-tag">{{
-                      TXT.clientWaiting
-                    }}</small>
-                    <b class="tabular-nums ec-hot">{{ minutes(w.minutes) }}</b>
+              <ul class="rd-grid">
+                <li
+                  v-for="w in waitingShown"
+                  :key="w.conversation_id"
+                  class="rd-card"
+                  :style="{ '--step': stepColor(w.etapa_key) }"
+                >
+                  <div class="rd-card-top">
+                    <div class="rd-card-who">
+                      <a :href="conversationUrl(w.display_id)" class="rd-name">
+                        {{ w.name || `#${w.display_id}` }}
+                      </a>
+                      <span class="rd-card-meta">
+                        <span v-if="w.etapa" class="ec-stage-chip">{{
+                          w.etapa
+                        }}</span>
+                        <small class="tabular-nums">
+                          #{{ w.display_id }}
+                          <template v-if="w.pedidos > 1"
+                            >· {{ w.pedidos }} {{ TXT.requestsN }}</template
+                          >
+                        </small>
+                      </span>
+                    </div>
+                    <span class="rd-time" :title="TXT.waitingFor">
+                      <span class="i-lucide-clock-alert text-[13px]" />
+                      <b class="tabular-nums">{{ minutes(w.minutes) }}</b>
+                    </span>
                   </div>
-                  <p class="ec-wait-line">
-                    <small class="ec-tag ec-tag-soft">{{
-                      w.topic_label
-                    }}</small>
-                    <span v-if="w.motivo"
-                      ><b>{{ TXT.aiSaid }}:</b> {{ w.motivo }}</span
-                    >
+
+                  <div class="rd-tags">
+                    <span class="rd-tag">{{ w.topic_label }}</span>
+                    <span v-if="w.cliente_esperando" class="rd-tag rd-tag-hot">
+                      <span
+                        class="i-lucide-message-circle-warning text-[12px]"
+                      />
+                      {{ TXT.clientWaiting }}
+                    </span>
+                  </div>
+
+                  <p class="rd-why">
+                    <span class="rd-who-said">{{ TXT.aiSaid }}</span>
+                    <span v-if="w.motivo">{{ w.motivo }}</span>
                     <span v-else class="ec-zero">{{ TXT.noReason }}</span>
                   </p>
-                  <p v-if="w.cliente_disse" class="ec-wait-line ec-sub">
-                    <b>{{ TXT.clientSaid }}:</b> {{ `“${w.cliente_disse}”` }}
+                  <p v-if="w.cliente_disse" class="rd-quote">
+                    <span class="rd-who-said">{{ TXT.clientSaid }}</span>
+                    {{ `“${w.cliente_disse}”` }}
                   </p>
-                  <div v-if="w.sugestao" class="ec-suggest">
-                    <span class="ec-label">{{ TXT.suggestion }}</span>
+
+                  <div
+                    v-if="w.sugestao && openSuggest[w.conversation_id]"
+                    class="rd-suggest"
+                  >
+                    <span class="rd-suggest-label">{{ TXT.suggestion }}</span>
                     <p>{{ w.sugestao }}</p>
-                    <div class="ec-suggest-actions">
-                      <button
-                        type="button"
-                        class="ec-btn"
-                        @click="copySuggestion(w)"
-                      >
-                        <span class="i-lucide-copy text-[12px]" />
-                        {{
-                          copiedId === w.conversation_id ? TXT.copied : TXT.copy
-                        }}
-                      </button>
-                      <a
-                        :href="conversationUrl(w.display_id)"
-                        class="ec-btn ec-btn-solid"
-                        >{{ TXT.openConv }}</a
-                      >
-                    </div>
+                  </div>
+
+                  <div class="rd-actions">
+                    <button
+                      v-if="w.sugestao"
+                      type="button"
+                      class="rd-btn rd-btn-toggle"
+                      :aria-expanded="!!openSuggest[w.conversation_id]"
+                      @click="toggleSuggest(w)"
+                    >
+                      <span
+                        class="text-[13px]"
+                        :class="
+                          openSuggest[w.conversation_id]
+                            ? 'i-lucide-chevron-up'
+                            : 'i-lucide-sparkles'
+                        "
+                      />
+                      {{
+                        openSuggest[w.conversation_id]
+                          ? TXT.hideSuggestion
+                          : TXT.suggestion
+                      }}
+                    </button>
+                    <button
+                      v-if="w.sugestao"
+                      type="button"
+                      class="rd-btn"
+                      @click="copySuggestion(w)"
+                    >
+                      <span
+                        class="text-[13px]"
+                        :class="
+                          copiedId === w.conversation_id
+                            ? 'i-lucide-check'
+                            : 'i-lucide-copy'
+                        "
+                      />
+                      {{
+                        copiedId === w.conversation_id ? TXT.copied : TXT.copy
+                      }}
+                    </button>
+                    <a
+                      :href="conversationUrl(w.display_id)"
+                      class="rd-btn rd-btn-solid"
+                    >
+                      <span class="i-lucide-message-square-text text-[13px]" />
+                      {{ TXT.openConv }}
+                    </a>
                   </div>
                 </li>
               </ul>
               <button
-                v-if="waitingList.length > 12"
+                v-if="waitingList.length > WAIT_PAGE"
                 type="button"
-                class="ec-btn mt-2"
+                class="rd-btn rd-more"
                 @click="showAllWaiting = !showAllWaiting"
               >
                 {{
@@ -1891,82 +1969,13 @@ onMounted(load);
     grid-template-columns: 1.3fr 1fr;
   }
 }
-.ec-topics {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ec-topics li {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(60px, 1fr) auto auto;
-  gap: 8px;
-  align-items: center;
-  padding: 5px 4px;
-  border-radius: 6px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.ec-topics li:hover,
-.ec-topic-on {
-  background: rgba(100, 116, 139, 0.12);
-}
-.ec-topic-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ec-topic-bar {
-  position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: rgba(100, 116, 139, 0.12);
-}
-.ec-topic-bar i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 4px;
-  background: rgba(100, 116, 139, 0.45);
-}
-.ec-topic-bar i.ec-topic-open {
-  background: var(--ec-accent);
-}
+
 .ec-clear {
   margin-left: 6px;
   text-decoration: underline;
   color: inherit;
 }
-.ec-wait {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ec-wait li {
-  padding: 8px 0;
-  border-top: 1px solid rgba(100, 116, 139, 0.15);
-  font-size: 12px;
-}
-.ec-wait-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-}
-.ec-wait-top > b {
-  margin-left: auto;
-}
-.ec-wait-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
-  margin-top: 4px;
-  line-height: 1.4;
-}
-.ec-tag-soft {
-  text-transform: none;
-  color: #334155;
-  background: rgba(100, 116, 139, 0.14);
-}
+
 :global(.dark .ec-tab),
 :global(.dark .ec-cal-head),
 :global(.dark .ec-heat th) {
@@ -1983,8 +1992,6 @@ onMounted(load);
 :global(.dark .ec-cal-day),
 :global(.dark .ec-heat td),
 :global(.dark .ec-hours-line),
-:global(.dark .ec-wait li),
-:global(.dark .ec-topics li),
 :global(.dark .ec-day-head),
 :global(.dark .ec-bar) {
   color: #fff;
@@ -1998,13 +2005,7 @@ onMounted(load);
 :global(.dark .ec-bar.ec-heat-bus) {
   background: rgba(255, 255, 255, 0.05);
 }
-:global(.dark .ec-wait li) {
-  border-top-color: rgba(255, 255, 255, 0.08);
-}
-:global(.dark .ec-tag-soft) {
-  color: rgba(255, 255, 255, 0.85);
-  background: rgba(255, 255, 255, 0.1);
-}
+
 :global(.dark .ec-cal-absent) {
   background: rgba(220, 38, 38, 0.22);
 }
@@ -2317,23 +2318,7 @@ onMounted(load);
   color: #14532d;
   background: rgba(74, 222, 128, 0.35);
 }
-.ec-suggest {
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px dashed rgba(56, 189, 248, 0.6);
-  background: rgba(56, 189, 248, 0.08);
-}
-.ec-suggest p {
-  margin: 4px 0 8px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  white-space: pre-line;
-}
-.ec-suggest-actions {
-  display: flex;
-  gap: 8px;
-}
+
 :global(.dark .ec-micro-box) {
   background: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.16);
@@ -2345,7 +2330,6 @@ onMounted(load);
   color: #4ade80;
 }
 :global(.dark .ec-move-path),
-:global(.dark .ec-suggest p),
 :global(.dark .ec-dayconv li),
 :global(.dark .ec-moves li) {
   color: rgba(255, 255, 255, 0.88);
@@ -2358,19 +2342,477 @@ onMounted(load);
   color: #bbf7d0;
   background: rgba(74, 222, 128, 0.2);
 }
-:global(.dark .ec-radar .ec-wait li) {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.16);
-}
-:global(.dark .ec-radar .ec-link) {
-  color: #fff;
-}
-:global(.dark .ec-suggest) {
-  background: rgba(56, 189, 248, 0.1);
-  border-color: rgba(56, 189, 248, 0.5);
-}
+
 /* mês mais agradável: azul em degradê, número grande */
 .ec-cal-day b {
   font-size: 15px;
+}
+
+/* ── 30/11 Radar em cartões (Guilherme: "mais contraste… organize em quadradinhos"):
+   fundo BRANCO nítido, texto quase preto, o tempo esperando em vermelho cheio e a
+   cor da etapa no fio do topo do cartão. Grade pelo contêiner (auto-fill). ── */
+.ec-radar {
+  min-width: 0;
+}
+.rd-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rd-kpi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid #dbe1e8;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 16px -12px rgba(15, 23, 42, 0.35);
+}
+.rd-kpi-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #475569;
+}
+.rd-kpi b {
+  font-size: clamp(19px, 5.6cqi, 28px);
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: #0f172a;
+}
+.rd-kpi small {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+.rd-kpi-hot {
+  border-color: #fca5a5;
+  background: #fff5f5;
+}
+.rd-kpi-hot b {
+  color: #b91c1c;
+}
+.rd-kpi-ok b {
+  color: #15803d;
+}
+.rd-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.rd-title small {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+.rd-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #fff;
+  background: #dc2626;
+}
+.rd-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rd-topic {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  color: #1e293b;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.rd-topic:hover {
+  border-color: #64748b;
+}
+.rd-topic small {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+.rd-topic-wait {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fff;
+  background: #dc2626;
+}
+.rd-topic-wait.rd-topic-zero {
+  color: #475569;
+  background: #e2e8f0;
+}
+.rd-topic-on,
+.rd-topic-on:hover {
+  border-color: #0f172a;
+  color: #fff;
+  background: #0f172a;
+}
+.rd-topic-on small {
+  color: #cbd5e1;
+}
+.rd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #64748b;
+}
+.rd-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+}
+.rd-dot-total {
+  margin-left: 8px;
+  background: #94a3b8;
+}
+.rd-dot-wait {
+  background: #dc2626;
+}
+.rd-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rd-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 16px 14px 14px;
+  border-radius: 18px;
+  border: 1px solid #d5dce4;
+  background: #fff;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 10px 22px -16px rgba(15, 23, 42, 0.45);
+}
+.rd-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 4px;
+  border-radius: 0 0 4px 4px;
+  background: var(--step, #94a3b8);
+}
+.rd-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rd-card-who {
+  min-width: 0;
+}
+.rd-name {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  color: #0f172a;
+}
+.rd-name:hover {
+  text-decoration: underline;
+}
+.rd-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 5px;
+}
+.rd-card-meta small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+}
+.rd-time {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  white-space: nowrap;
+  color: #fff;
+  background: #dc2626;
+  box-shadow: 0 6px 14px -8px rgba(220, 38, 38, 0.8);
+}
+.rd-time b {
+  font-size: 14px;
+  font-weight: 800;
+}
+.rd-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.rd-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #334155;
+  background: #f1f5f9;
+}
+.rd-tag-hot {
+  border-color: #fecaca;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+.rd-who-said {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+  color: #fff;
+  background: #334155;
+}
+.rd-why {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #0f172a;
+}
+.rd-quote {
+  padding: 7px 10px;
+  border-left: 3px solid #94a3b8;
+  border-radius: 0 10px 10px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #334155;
+  background: #f8fafc;
+}
+.rd-quote .rd-who-said {
+  background: #64748b;
+}
+.rd-suggest {
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+}
+.rd-suggest-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+.rd-suggest p {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-line;
+  color: #0f172a;
+}
+.rd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+.rd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #0f172a;
+  background: #fff;
+}
+.rd-btn:hover {
+  background: #f1f5f9;
+}
+.rd-btn-toggle {
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.rd-btn-toggle:hover {
+  background: #dbeafe;
+}
+.rd-btn-solid,
+.rd-btn-solid:hover {
+  border-color: var(--ec-accent);
+  color: #fff;
+  background: var(--ec-accent);
+}
+.rd-btn-solid:hover {
+  filter: brightness(1.06);
+}
+.rd-more {
+  margin-top: 12px;
+}
+/* celular: os 3 números lado a lado e os motivos numa faixa que rola para o lado */
+@container (max-width: 560px) {
+  .rd-kpis {
+    gap: 6px;
+  }
+  .rd-kpi {
+    padding: 10px;
+    border-radius: 14px;
+  }
+  .rd-kpi-label {
+    font-size: 9.5px;
+    line-height: 1.25;
+  }
+  .rd-kpi small {
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+  .rd-topics {
+    flex-wrap: nowrap;
+    margin: 0 -4px;
+    padding: 2px 4px 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .rd-topic {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+:global(.dark .rd-kpi),
+:global(.dark .rd-card) {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+:global(.dark .rd-kpi b),
+:global(.dark .rd-name),
+:global(.dark .rd-title),
+:global(.dark .rd-why),
+:global(.dark .rd-suggest p) {
+  color: #fff;
+}
+:global(.dark .rd-kpi-label),
+:global(.dark .rd-kpi small),
+:global(.dark .rd-card-meta small),
+:global(.dark .rd-title small),
+:global(.dark .rd-legend) {
+  color: rgba(255, 255, 255, 0.72);
+}
+:global(.dark .rd-kpi-hot) {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(220, 38, 38, 0.16);
+}
+:global(.dark .rd-kpi-hot b) {
+  color: #fca5a5;
+}
+:global(.dark .rd-kpi-ok b) {
+  color: #4ade80;
+}
+:global(.dark .rd-topic),
+:global(.dark .rd-btn) {
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+:global(.dark .rd-topic small) {
+  color: rgba(255, 255, 255, 0.65);
+}
+:global(.dark .rd-topic-on),
+:global(.dark .rd-topic-on:hover) {
+  border-color: #fff;
+  color: #0f172a;
+  background: #fff;
+}
+:global(.dark .rd-topic-on small) {
+  color: #475569;
+}
+:global(.dark .rd-tag) {
+  border-color: transparent;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.1);
+}
+:global(.dark .rd-tag-hot) {
+  color: #fecaca;
+  background: rgba(220, 38, 38, 0.25);
+}
+:global(.dark .rd-quote) {
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.05);
+}
+:global(.dark .rd-suggest) {
+  border-color: rgba(147, 197, 253, 0.4);
+  background: rgba(59, 130, 246, 0.14);
+}
+:global(.dark .rd-suggest-label) {
+  color: #93c5fd;
+}
+:global(.dark .rd-btn-toggle) {
+  border-color: rgba(147, 197, 253, 0.4);
+  color: #bfdbfe;
+  background: rgba(59, 130, 246, 0.14);
+}
+:global(.dark .rd-btn-solid) {
+  border-color: var(--ec-accent);
+  background: var(--ec-accent);
 }
 </style>

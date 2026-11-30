@@ -27,6 +27,7 @@ import ProposalClientPicker from 'dashboard/components-next/cevico/ProposalClien
 import CvTutorial from 'dashboard/components-next/cevico/CvTutorial.vue';
 import KitQuoteAccess from './components/KitQuoteAccess.vue';
 import KitQuoteCard from './components/KitQuoteCard.vue';
+import KitManualForm from './components/KitManualForm.vue';
 import {
   parseMoney,
   formatMoney as reais,
@@ -208,6 +209,17 @@ const geradosDaAba = computed(() => {
   if (ordem.value === 'valor') return lista.sort((a, b) => b.valor - a.valor);
   return lista.sort((a, b) => quando(b) - quando(a));
 });
+// 30/11 (Guilherme: "fica muito poluído"): mostra os 6 primeiros; o resto abre no "Ver todos"
+const LIMITE_CARTOES = 6;
+const verTodos = ref(false);
+watch([aba, busca], () => {
+  verTodos.value = false;
+});
+const geradosVisiveis = computed(() =>
+  verTodos.value || busca.value.trim()
+    ? geradosDaAba.value
+    : geradosDaAba.value.slice(0, LIMITE_CARTOES)
+);
 const trocarNasListas = (id, novo) => {
   const troca = lista =>
     novo
@@ -730,6 +742,17 @@ const trocarModelo = chave => {
 };
 const voltarPeloConsumo = () => cotar();
 
+// 🧾 kit informado na mão (30/11): vira a opção escolhida e o DRE sai só com o preço que o vendedor digitou
+const usarKitManual = opcao => {
+  tipo.value = opcao.tipo;
+  escolher(opcao);
+  nextTick(() =>
+    document
+      .getElementById('cot-preco')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  );
+};
+
 // ── 5. proposta + justificativa ──────────────────────────────────────────
 const paraArquivo = ({ nome, tipo: mime, base64 }) => {
   const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
@@ -1042,7 +1065,7 @@ const ETAPAS = [
 const feitas = computed(() => [
   !!nomeCliente.value.trim(),
   !!parseMoney(contaHoje.value),
-  !!resultado.value,
+  !!resultado.value || !!escolhida.value?.manual,
   !!dre.value,
   gerado.value,
 ]);
@@ -1419,7 +1442,7 @@ const TXT = {
           </div>
           <div v-if="geradosDaAba.length" class="cot-cards">
             <KitQuoteCard
-              v-for="o in geradosDaAba"
+              v-for="o in geradosVisiveis"
               :key="o.id"
               :orcamento="o"
               :na-lixeira="aba === 'lixeira'"
@@ -1434,6 +1457,15 @@ const TXT = {
             />
           </div>
           <p v-else class="cot-empty text-n-slate-11">{{ TXT.nenhumNaAba }}</p>
+          <button
+            v-if="geradosDaAba.length > geradosVisiveis.length"
+            type="button"
+            class="cot-more"
+            @click="verTodos = true"
+          >
+            <span class="i-lucide-chevrons-down" />
+            {{ `Ver todos (${geradosDaAba.length})` }}
+          </button>
         </section>
 
         <div class="cot-grid">
@@ -1808,6 +1840,15 @@ const TXT = {
               </div>
             </section>
 
+            <!-- 3b. kit cotado no portal do fornecedor (30/11) -->
+            <KitManualForm
+              id="cot-manual"
+              :pode-editar="podeCotar"
+              :potencia-necessaria="resultado?.potencia_necessaria_kwp || 0"
+              :tipo-inicial="tipo"
+              @usar="usarKitManual"
+            />
+
             <!-- 3. As opções -->
             <section v-if="resultado" id="cot-opcoes" class="cot-sec cot-teal">
               <div class="cot-head">
@@ -2064,6 +2105,12 @@ const TXT = {
                     {{ TXT.placas }} {{ numero(escolhida.potencia_kwp) }}
                     {{ TXT.kwp }}
                   </p>
+                  <p v-if="escolhida.manual" class="cot-manual-tag">
+                    <span class="i-lucide-clipboard-pen-line" />
+                    {{
+                      `Kit informado na mão · ${escolhida.fornecedor} · ${escolhida.paineis} + ${escolhida.inversor}`
+                    }}
+                  </p>
                 </div>
               </div>
 
@@ -2127,7 +2174,12 @@ const TXT = {
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-                  <button type="button" class="cot-link" @click="maisCotacao">
+                  <button
+                    v-if="!escolhida.manual"
+                    type="button"
+                    class="cot-link"
+                    @click="maisCotacao"
+                  >
                     <span class="i-lucide-plus" />
                     {{ TXT.acrescentarCotacaoFeitaNa }}
                   </button>
@@ -2560,6 +2612,22 @@ const TXT = {
 </template>
 
 <style scoped>
+.cot-manual-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #5b21b6, #8b5cf6);
+}
+.cot-manual-tag > span {
+  width: 14px;
+  height: 14px;
+}
 /* 🗣️ 15/11: o que o cliente disse — preto e amarelo, alto contraste nos dois temas */
 .cot-disse {
   display: flex;
@@ -3750,5 +3818,177 @@ const TXT = {
   padding: 14px;
   border-radius: 14px;
   background: color-mix(in srgb, var(--c) 9%, transparent);
+}
+
+/* ══ 30/11 · padrão de vidro da CEVICO (Guilherme: "mais clean, mais contrastante") ══
+   interior branco nítido (preto no escuro), a cor só no fio da borda, no ícone e no botão;
+   títulos maiores e mais respiro. Vem por último para valer sobre as regras antigas. */
+.cot {
+  background-color: #f1f3f7;
+  background-image: radial-gradient(
+    1100px 420px at 50% -180px,
+    rgb(234 88 12 / 0.14),
+    rgb(234 88 12 / 0) 70%
+  );
+}
+.dark .cot {
+  background-color: #08090b;
+  background-image: radial-gradient(
+    1100px 420px at 50% -180px,
+    rgb(234 88 12 / 0.2),
+    rgb(234 88 12 / 0) 70%
+  );
+}
+.cot-top {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  border-bottom: 1px solid rgb(15 23 42 / 0.08);
+}
+.dark .cot-top {
+  background: rgba(10, 11, 14, 0.78);
+  border-bottom-color: rgb(255 255 255 / 0.08);
+}
+.cot-sec {
+  gap: 24px;
+  padding: 26px 22px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid color-mix(in srgb, var(--c) 30%, #e2e8f0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 18px 40px -26px color-mix(in srgb, var(--c) 60%, rgb(15 23 42 / 0.5));
+  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+}
+@media (min-width: 640px) {
+  .cot-sec {
+    padding: 34px;
+  }
+}
+.cot-sec::before {
+  display: none;
+}
+.dark .cot-sec {
+  background: rgba(10, 11, 14, 0.86);
+  border-color: color-mix(in srgb, var(--c) 40%, #2b2e33);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 40px -26px rgba(0, 0, 0, 0.8);
+}
+.cot-ico {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--c) 70%, #000),
+    var(--c)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 10px 20px -12px var(--c);
+}
+.cot-title {
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+.cot-sub {
+  font-size: 14px;
+}
+.cot-tile {
+  background: rgb(15 23 42 / 0.035);
+  border: 1px solid rgb(15 23 42 / 0.09);
+  border-radius: 18px;
+}
+.dark .cot-tile {
+  background: rgb(255 255 255 / 0.04);
+  border-color: rgb(255 255 255 / 0.09);
+}
+.cot-steps {
+  gap: 6px;
+  padding: 6px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgb(15 23 42 / 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.dark .cot-steps {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgb(255 255 255 / 0.08);
+  box-shadow: none;
+}
+.cot-step {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 15px;
+}
+.dark .cot-step {
+  background: transparent;
+  border-color: transparent;
+}
+.cot-step.is-now {
+  background: #fff;
+  border-color: rgb(234 88 12 / 0.45);
+  box-shadow: 0 6px 16px -10px rgb(234 88 12 / 0.8);
+}
+.dark .cot-step.is-now {
+  background: rgb(255 255 255 / 0.08);
+}
+.cot-step-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+.cot-seg {
+  flex-wrap: wrap;
+  max-width: 100%;
+  background: rgb(15 23 42 / 0.06);
+  border: 1px solid rgb(15 23 42 / 0.06);
+}
+.cot-search {
+  height: 46px;
+  border-radius: 14px;
+  border-color: rgb(15 23 42 / 0.14);
+}
+.cot-cards {
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+.cot-btn {
+  border-radius: 15px;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--c) 72%, #000),
+    var(--c)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 12px 24px -14px var(--c);
+}
+.cot-more {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #065f46;
+  background: rgb(5 150 105 / 0.1);
+  border: 1px solid rgb(5 150 105 / 0.3);
+}
+.dark .cot-more {
+  color: #6ee7b7;
+}
+.cot-more > span {
+  width: 16px;
+  height: 16px;
 }
 </style>

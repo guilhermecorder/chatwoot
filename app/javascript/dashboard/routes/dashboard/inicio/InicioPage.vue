@@ -5479,6 +5479,18 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- 🧭 30/11 (LIFE, Guilherme: "os primeiros indicadores… é o dos dados do funil, que no caso é a jornada
+           de venda. Esse é o primeiro de tudo, do topo. Aí esse radar, quem está esperando… Aí abaixo das
+           conversas, aí você já pode colocar os outros indicadores"): Jornada → Radar logo abaixo do cabeçalho,
+           em vidro líquido (cv-liquid); a vitrine e o resto vêm depois -->
+      <div
+        v-if="!organizeMode && !estiloClassico && tasksByHeat"
+        class="cvg-arejado-jornada cv-liquid"
+      >
+        <QuoteJourneyStrip />
+        <SalesEconomicsStrip part="espera" />
+      </div>
+
       <!-- 🧭 item 336: VITRINE GIRATÓRIA (frase do dia + equipe), some no modo edição -->
       <div v-if="!organizeMode && !estiloClassico" class="cvg-arejado-vitrine">
         <CvVitrine :paineis="vitrinePaineis" lembrar="cevico:vitrine:inicio" />
@@ -5488,14 +5500,10 @@ onUnmounted(() => {
            a mesma faixa do Clássico, no alto do Novo — só fora da clínica -->
       <div
         v-if="!organizeMode && !estiloClassico && tasksByHeat"
-        class="cvg-arejado-jornada"
+        class="cvg-arejado-jornada cv-liquid"
       >
-        <!-- 📡 27/11 (LIFE, Guilherme: "o follow-up para cima, o radar de oportunidade lá em cima, lá no topo, e
-             essa gestão de equipe comercial lá embaixo"): Radar → Follow-up → Jornada → Custos → Tarefas → Equipe -->
-        <SalesEconomicsStrip part="espera" />
         <!-- 📬 22/11 (LIFE): o follow-up da venda -->
         <FollowupStrip />
-        <QuoteJourneyStrip />
         <!-- 📊 27/11 (LIFE): custos, retorno (ROAS), custo e conversão de cada etapa -->
         <SalesEconomicsStrip part="custos" />
         <!-- 🌡️ 25/11 (LIFE): sem o Clássico, as tarefas por temperatura moram aqui no Novo -->

@@ -8,6 +8,9 @@ import {
   quotesAverage,
   prefillFromSummary,
   roofFromText,
+  parseKitText,
+  manualOption,
+  manualKitProblem,
 } from '../proposalBuilder';
 
 const option = (extra = {}) => ({
@@ -131,5 +134,105 @@ describe('proposalBuilder', () => {
     expect(roofFromText('telhado de zinco')).toBe('metalica');
     expect(roofFromText('laje')).toBe('laje');
     expect(roofFromText('não sei')).toBe('');
+  });
+
+  describe('kit informado na mão (30/11)', () => {
+    it('lê a descrição que o Fernando copia do portal', () => {
+      expect(parseKitText('12 placas ZN 650 inversor de 7,5K')).toEqual({
+        placas: 12,
+        marca: 'ZN',
+        watts: 650,
+        inversorQtd: 1,
+        inversorMarca: '',
+        inversorKw: 7.5,
+        tipo: 'string',
+      });
+      expect(
+        parseKitText(
+          '10 módulos Jinko 610W + 3 microinversores Hoymiles 2,25kW'
+        )
+      ).toMatchObject({
+        placas: 10,
+        marca: 'Jinko',
+        watts: 610,
+        inversorQtd: 3,
+        inversorMarca: 'Hoymiles',
+        inversorKw: 2.25,
+        tipo: 'micro',
+      });
+    });
+
+    it('monta a opção completa com o preço digitado e soma o frete', () => {
+      const opcao = manualOption({
+        fornecedor: 'AVT',
+        placas: 12,
+        marca: 'ZN',
+        watts: 650,
+        tipo: 'string',
+        inversorKw: 7.5,
+        preco: '9.850,00',
+        frete: '150',
+      });
+      expect(opcao).toMatchObject({
+        manual: true,
+        fornecedor: 'AVT',
+        tipo: 'string',
+        placas: 12,
+        potencia_kwp: 7.8,
+        paineis: '12 x ZN 650 W',
+        inversor: '1 x inversor 7,5 kW',
+        total: 10000,
+        completa: true,
+      });
+      expect(opcao.equipamento.placa).toEqual({
+        quantidade: 12,
+        marca: 'ZN',
+        potencia_w: 650,
+      });
+    });
+
+    it('com kit na mão, só ele entra no preço', () => {
+      const opcao = manualOption({
+        fornecedor: 'AVT',
+        placas: 12,
+        marca: 'ZN',
+        watts: 650,
+        preco: 10000,
+      });
+      const quotes = quotesFor(
+        { string: { cotacoes: [{ fornecedor: 'Bluesun', valor: 1 }] } },
+        opcao,
+        [{ fornecedor: 'Cordeiro', valor: '9000' }]
+      );
+      expect(quotes).toHaveLength(1);
+      expect(quotes[0]).toMatchObject({
+        fornecedor: 'AVT',
+        valor: 10000,
+        entra_na_media: true,
+      });
+    });
+
+    it('avisa o que falta antes de usar', () => {
+      expect(manualKitProblem({ placas: 12, watts: 650, preco: 1 })).toMatch(
+        /fornecedor/
+      );
+      expect(
+        manualKitProblem({ fornecedor: 'AVT', watts: 650, preco: 1 })
+      ).toMatch(/placas/);
+      expect(
+        manualKitProblem({ fornecedor: 'AVT', placas: 12, preco: 1 })
+      ).toMatch(/potência/);
+      expect(
+        manualKitProblem({ fornecedor: 'AVT', placas: 12, watts: 650 })
+      ).toMatch(/preço/);
+      expect(
+        manualKitProblem({
+          fornecedor: 'AVT',
+          placas: 12,
+          watts: 650,
+          preco: 1,
+        })
+      ).toBe('');
+    });
   });
 });

@@ -56,6 +56,17 @@ export const optionDetail = option => {
 // Devolve [{ fornecedor, valor, detalhe, entra_na_media, manual }]
 export const quotesFor = (averages, option, manual = []) => {
   if (!option) return [];
+  // kit montado na mão pelo vendedor (30/11): o preço do kit é o que ele viu no portal do fornecedor
+  if (option.manual) {
+    return [
+      {
+        fornecedor: option.fornecedor,
+        valor: option.total,
+        detalhe: `kit informado na mão: ${option.paineis} + ${option.inversor}`,
+        entra_na_media: true,
+      },
+    ];
+  }
   const chosen = {
     fornecedor: option.fornecedor,
     valor: option.total,
@@ -120,4 +131,87 @@ export const prefillFromSummary = (summary = []) => {
     cidade: city,
     telhado: roofFromText(find(/telhado/i)),
   };
+};
+
+// ── 🧾 kit informado na mão (30/11, Guilherme: "ele abre o painel do outro fornecedor… já vai ter o preço
+// também… preencher isso: a informação do produto, o preço, e aí ele já calcula tudo na DRE").
+// "12 placas ZN 650 inversor de 7,5K" → { placas: 12, marca: 'ZN', watts: 650, inversorKw: 7.5, … }
+const toNumber = text => Number(String(text).replace(',', '.'));
+export const parseKitText = text => {
+  const raw = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const kit = {};
+  const panels = raw.match(
+    /(\d+)\s*(?:x\s*)?(?:placas?|m[oó]dulos?|pain[eé]is|painel)\s*(?:de\s*)?(.*?)\s*(\d{3})\s*w?\b/i
+  );
+  if (panels) {
+    kit.placas = Number(panels[1]);
+    kit.marca = panels[2].replace(/[+,;-]+$/, '').trim();
+    kit.watts = Number(panels[3]);
+  }
+  // o inversor vem depois das placas: procura só no resto (senão "650 inversor" vira 650 inversores)
+  const rest = panels ? raw.slice(panels.index + panels[0].length) : raw;
+  const inverter = rest.match(
+    /(?:(\d+)\s*(?:x\s*)?)?(micro\s*-?\s*)?inversor(?:es)?\s*(?:de\s*)?([A-Za-zÀ-ú]+\s+)?(\d+(?:[.,]\d+)?)\s*k/i
+  );
+  if (inverter) {
+    kit.inversorQtd = Number(inverter[1] || 1);
+    kit.inversorMarca = (inverter[3] || '').trim();
+    kit.inversorKw = toNumber(inverter[4]);
+  }
+  kit.tipo = /micro/i.test(raw) ? 'micro' : 'string';
+  return kit;
+};
+
+const decimalText = value =>
+  String(Math.round(value * 100) / 100).replace('.', ',');
+
+// a opção no mesmo formato da que vem do fornecedor (Crm::KitQuote.option), marcada como manual e completa
+export const manualOption = kit => {
+  const placas = Math.round(Number(kit.placas) || 0);
+  const watts = Number(kit.watts) || 0;
+  const preco = parseMoney(kit.preco);
+  const frete = parseMoney(kit.frete);
+  const qtd = Math.max(Math.round(Number(kit.inversorQtd) || 1), 1);
+  const kw = Number(kit.inversorKw) || 0;
+  const tipo = kit.tipo === 'micro' ? 'micro' : 'string';
+  const marca = String(kit.marca || '').trim();
+  const inversorMarca = String(kit.inversorMarca || '').trim();
+  const kwp = Math.round(((placas * watts) / 1000) * 100) / 100;
+  const nomeInversor = tipo === 'micro' ? 'microinversor' : 'inversor';
+  return {
+    manual: true,
+    fornecedor: String(kit.fornecedor || '').trim() || 'Fornecedor',
+    tipo,
+    placas,
+    potencia_kwp: kwp,
+    paineis: `${placas} x ${marca} ${watts} W`.replace(/\s+/g, ' '),
+    inversor:
+      `${qtd} x ${nomeInversor} ${inversorMarca} ${kw ? `${decimalText(kw)} kW` : ''}`
+        .replace(/\s+/g, ' ')
+        .trim(),
+    preco,
+    frete,
+    total: Math.round((preco + frete) * 100) / 100,
+    completa: true,
+    falta: '',
+    equipamento: {
+      placa: { quantidade: placas, marca, potencia_w: watts },
+      inversores: [
+        { quantidade: qtd, marca: inversorMarca, potencia_kw: kw || null },
+      ],
+    },
+  };
+};
+
+// o que falta para usar o kit informado na mão ('' = pode usar)
+export const manualKitProblem = kit => {
+  if (!String(kit.fornecedor || '').trim())
+    return 'Diga de qual fornecedor é o kit.';
+  if (!(Number(kit.placas) > 0)) return 'Informe quantas placas.';
+  if (!(Number(kit.watts) >= 100))
+    return 'Informe a potência da placa (ex.: 650 W).';
+  if (!(parseMoney(kit.preco) > 0)) return 'Informe o preço do kit.';
+  return '';
 };
