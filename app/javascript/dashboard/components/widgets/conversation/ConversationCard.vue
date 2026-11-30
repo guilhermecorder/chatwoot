@@ -110,15 +110,27 @@ const nameColor = computed(() =>
 const journeyStages = computed(() =>
   (crmPipelines.value || []).flatMap(p => p.stages || [])
 );
-const chatStage = computed(
-  () => journeyStages.value.find(s => s.id === props.chat.crm_stage_id) || null
-);
+// item 435: o paciente pode estar em mais de um funil — vale a 1ª coluna dele
+// que exista nos funis carregados (antes só a 1ª da lista; se ela fosse de um
+// funil fora da tela, o cartão mostrava "sem coluna")
+const chatStageIds = computed(() => {
+  const ids = props.chat.crm_stage_ids;
+  if (Array.isArray(ids) && ids.length) return ids;
+  return props.chat.crm_stage_id ? [props.chat.crm_stage_id] : [];
+});
+const chatStage = computed(() => {
+  const found = chatStageIds.value
+    .map(id => journeyStages.value.find(s => s.id === id))
+    .find(Boolean);
+  return found || null;
+});
 // Rodada 5 (#196): o balão de mover lista só as colunas do funil do card —
 // mover para coluna de outro funil trocava o card de funil (paciente da
 // CEVICO virava "parceiro")
+const chatStageId = computed(() => chatStage.value?.id ?? null);
 const chatPipelineStages = computed(() => {
   const pipeline = (crmPipelines.value || []).find(p =>
-    (p.stages || []).some(s => s.id === props.chat.crm_stage_id)
+    (p.stages || []).some(s => s.id === chatStageId.value)
   );
   return pipeline?.stages || [];
 });
@@ -139,12 +151,19 @@ const toggleStagePopover = () => {
   showStagePopover.value = !showStagePopover.value;
 };
 const pickStage = async stage => {
-  if (isMovingStage.value || stage.id === props.chat.crm_stage_id) return;
+  if (isMovingStage.value || stage.id === chatStageId.value) return;
   isMovingStage.value = true;
   try {
+    const previous = chatStageId.value;
     await CrmAPI.moveConversationStage(props.chat.id, stage.id);
     // eslint-disable-next-line vue/no-mutating-props
     props.chat.crm_stage_id = stage.id;
+    // item 435: a coluna mostrada sai de crm_stage_ids — troca a antiga pela nova
+    // eslint-disable-next-line vue/no-mutating-props
+    props.chat.crm_stage_ids = [
+      stage.id,
+      ...chatStageIds.value.filter(id => id !== previous && id !== stage.id),
+    ];
     showStagePopover.value = false;
   } catch {
     // mantém o balão aberto para tentar de novo
@@ -440,12 +459,12 @@ const isCleanCard = computed(() => listMode.value === 'clean');
                   v-for="s in chatPipelineStages"
                   :key="s.id"
                   class="cv-tag cv-tag-btn cv-tag-md"
-                  :class="s.id === chat.crm_stage_id ? 'cv-tag-solid' : ''"
+                  :class="s.id === chatStageId ? 'cv-tag-solid' : ''"
                   :style="{ '--lb': s.color || '#94A3B8' }"
                   :disabled="isMovingStage"
                   @click="pickStage(s)"
                 >
-                  <span v-if="s.id !== chat.crm_stage_id" class="cv-tag-dot" />
+                  <span v-if="s.id !== chatStageId" class="cv-tag-dot" />
                   {{ s.name }}
                 </button>
               </div>

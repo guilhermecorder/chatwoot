@@ -31,6 +31,7 @@ const TEMPLATES = [
   tpl('confirmacao_consulta_paulista', 'Confirma a sua consulta na Paulista?'),
   tpl('lembrete_consulta_dia', 'Sua consulta é hoje.'),
   tpl('hello_world', 'Hello World'),
+  tpl('boas_noticias_indicacao', 'Conversei com o Dr. Henrique: boa notícia!'),
 ];
 
 const factory = (props = {}) =>
@@ -40,6 +41,19 @@ const factory = (props = {}) =>
   });
 
 const group = (w, key) => w.find(`[data-test="grupo-${key}"]`);
+const openGroup = (w, key) =>
+  group(w, key).find('[data-test="grupo-cabecalho"]').trigger('click');
+const openDrawer = (w, key) =>
+  w
+    .find(`[data-test="subgrupo-${key}"] [data-test="subgrupo-cabecalho"]`)
+    .trigger('click');
+const drawers = w =>
+  w
+    .findAll('[data-test="subgrupo-cabecalho"]')
+    .map(
+      h =>
+        `${h.find('[data-test="subgrupo-nome"]').text()} · ${h.find('[data-test="subgrupo-total"]').text()}`
+    );
 // o nome leva um espaço invisível depois de cada "_" (quebra de linha no celular)
 const names = w =>
   w
@@ -50,50 +64,66 @@ const headOf = h =>
   `${h.find('[data-test="grupo-nome"]').text()} · ${h.find('[data-test="grupo-total"]').text()}`;
 
 // 🪗 item 432: a janela de modelos em sanfona por grupo
-describe('ModelosSanfona (item 432)', () => {
+describe('ModelosSanfona (itens 432 e 436)', () => {
   afterEach(() => {
     document.body.innerHTML = '';
   });
 
-  it('começa só com os grupos: nome, quantidade e tudo recolhido', () => {
+  it('começa só com os grupos, na ordem do processo: nome, dica, quantidade e tudo recolhido', () => {
     const w = factory();
     const heads = w.findAll('[data-test="grupo-cabecalho"]');
     expect(heads.map(headOf)).toEqual([
-      'Antecipar consulta · 2',
-      'Confirmação de consulta · 1',
-      'Lembretes · 1',
+      'Abordagem · 3',
+      'Agendamento da consulta · 2',
       'Outros · 1',
     ]);
+    expect(w.find('[data-test="grupo-dica"]').text()).toContain('antecipar');
+    // "Outros" fica separado, depois de "Fora da jornada"
+    expect(w.findAll('[data-test="fora-da-jornada"]')).toHaveLength(1);
     heads.forEach(h => expect(h.attributes('aria-expanded')).toBe('false'));
     expect(w.findAll('[data-test="modelo-nome"]')).toHaveLength(0);
     expect(w.text()).not.toContain('surgiu uma vaga');
     w.unmount();
   });
 
-  it('abrir o grupo mostra só os NOMES dos modelos (sem o texto)', async () => {
+  it('abrir o grupo mostra as SUBGAVETAS fechadas; abrir a subgaveta mostra só os NOMES', async () => {
     const w = factory();
-    await group(w, 'antecipar')
-      .find('[data-test="grupo-cabecalho"]')
-      .trigger('click');
+    await openGroup(w, 'abordagem');
+    expect(drawers(w)).toEqual([
+      'Antecipar consulta · 2',
+      'Retorno do médico · 1',
+    ]);
+    expect(names(w)).toEqual([]);
+    await openDrawer(w, 'antecipar');
     expect(names(w)).toEqual([
       'antecipar_consulta_1_dia',
       'antecipar_consulta_2_dias',
     ]);
     expect(w.findAll('[data-test="modelo-detalhe"]')).toHaveLength(0);
     expect(w.text()).not.toContain('surgiu uma vaga');
-    // fechar o grupo esconde de novo
-    await group(w, 'antecipar')
-      .find('[data-test="grupo-cabecalho"]')
-      .trigger('click');
+    // fechar a subgaveta esconde; reabrir o grupo lembra o que estava aberto
+    await openDrawer(w, 'antecipar');
     expect(names(w)).toEqual([]);
+    await openDrawer(w, 'antecipar');
+    await openGroup(w, 'abordagem');
+    expect(names(w)).toEqual([]);
+    await openGroup(w, 'abordagem');
+    expect(names(w)).toHaveLength(2);
+    w.unmount();
+  });
+
+  it('grupo com um subgrupo só mostra os modelos direto, sem subgaveta', async () => {
+    const w = factory();
+    await openGroup(w, 'outros');
+    expect(drawers(w)).toEqual([]);
+    expect(names(w)).toEqual(['hello_world']);
     w.unmount();
   });
 
   it('clicar no nome abre ali o texto, os botões e a categoria, com o botão de usar', async () => {
     const w = factory();
-    await group(w, 'antecipar')
-      .find('[data-test="grupo-cabecalho"]')
-      .trigger('click');
+    await openGroup(w, 'abordagem');
+    await openDrawer(w, 'antecipar');
     await w.findAll('[data-test="modelo-nome"]')[0].trigger('click');
     const detail = w.find('[data-test="modelo-detalhe"]');
     expect(detail.find('[data-test="modelo-cabecalho"]').text()).toBe(
@@ -120,12 +150,10 @@ describe('ModelosSanfona (item 432)', () => {
 
   it('só um modelo aberto por vez; clicar de novo fecha', async () => {
     const w = factory();
-    await group(w, 'antecipar')
-      .find('[data-test="grupo-cabecalho"]')
-      .trigger('click');
-    await group(w, 'lembretes')
-      .find('[data-test="grupo-cabecalho"]')
-      .trigger('click');
+    await openGroup(w, 'abordagem');
+    await openDrawer(w, 'antecipar');
+    await openGroup(w, 'agendamento');
+    await openDrawer(w, 'lembretes');
     const rows = () => w.findAll('[data-test="modelo-nome"]');
     await rows()[0].trigger('click');
     expect(w.findAll('[data-test="modelo-detalhe"]')).toHaveLength(1);
@@ -141,9 +169,8 @@ describe('ModelosSanfona (item 432)', () => {
 
   it('"Usar este modelo" devolve o modelo inteiro', async () => {
     const w = factory();
-    await group(w, 'confirmacao')
-      .find('[data-test="grupo-cabecalho"]')
-      .trigger('click');
+    await openGroup(w, 'agendamento');
+    await openDrawer(w, 'confirmacao_consulta');
     await w.find('[data-test="modelo-nome"]').trigger('click');
     await w.find('[data-test="modelo-usar"]').trigger('click');
     expect(w.emitted('select')).toHaveLength(1);
@@ -151,7 +178,7 @@ describe('ModelosSanfona (item 432)', () => {
     w.unmount();
   });
 
-  it('com texto na busca, os grupos com resultado já vêm abertos', async () => {
+  it('com texto na busca, os grupos e subgavetas com resultado já vêm abertos', async () => {
     const found = TEMPLATES.filter(t => t.name.includes('consulta_'));
     const w = factory({ templates: found, query: 'consulta_' });
     w.findAll('[data-test="grupo-cabecalho"]').forEach(h =>
@@ -165,16 +192,14 @@ describe('ModelosSanfona (item 432)', () => {
     ]);
     expect(group(w, 'outros').exists()).toBe(false);
     // dá para recolher um grupo no meio da busca; busca nova abre de novo
-    await group(w, 'antecipar')
-      .find('[data-test="grupo-cabecalho"]')
-      .trigger('click');
+    await openGroup(w, 'abordagem');
     expect(names(w)).toHaveLength(2);
     await w.setProps({ query: 'consulta' });
     expect(names(w)).toHaveLength(4);
     // limpou a busca: volta a lista inteira, recolhida
     await w.setProps({ templates: TEMPLATES, query: '' });
     expect(names(w)).toHaveLength(0);
-    expect(w.findAll('[data-test="grupo-cabecalho"]')).toHaveLength(4);
+    expect(w.findAll('[data-test="grupo-cabecalho"]')).toHaveLength(3);
     w.unmount();
   });
 

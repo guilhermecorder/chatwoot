@@ -8,6 +8,15 @@
 // o botão de usar. Um modelo aberto por vez. Buscando, os grupos com resultado já
 // vêm abertos. Mesma sanfona da Agenda → Configurações → Abrir e fechar (item 431).
 // A regra dos grupos mora em helper/cevicoTemplateGroups.js.
+//
+// 🗂️ item 436 (30/11, Guilherme: "categorias mais importantes do processo… precisa
+// ser fácil, rápido, poucos cliques… um pouco mais de contraste na sanfona e nas
+// subgavetas que vão abrindo"): GRUPO (na ordem do processo do paciente, cada um com
+// a sua cor e uma linha explicando) → SUBGAVETA (ex.: Abordagem → Antecipar consulta)
+// → modelo. Grupo com uma subgaveta só mostra os modelos direto (um clique a menos).
+// Ordem = jornada do paciente (Abordagem → … → Pós-operatório); Avisos e Outros
+// ficam embaixo, depois de "Fora da jornada".
+// Cores escolhidas sem depender de vermelho × verde (Dr. Henrique é daltônico).
 import { computed, nextTick, ref, watch } from 'vue';
 import {
   groupTemplates,
@@ -40,11 +49,34 @@ const MEDIA_LABELS = {
 };
 
 const groups = computed(() => groupTemplates(props.templates));
+
+// cor de cada grupo ("r g b"), na ordem do processo
+const GROUP_COLORS = {
+  abordagem: '37 99 235', // azul
+  agendamento: '124 58 237', // roxo
+  orcamento: '217 119 6', // âmbar
+  cirurgia: '8 145 178', // ciano
+  pos: '219 39 119', // rosa
+  campanhas: '79 70 229', // anil
+  avisos: '100 116 139', // cinza
+  outros: '100 116 139',
+};
+// a cor do grupo também pinta o botão "Usar este modelo" (kit: --cv-grad)
+const colorOf = group => {
+  const rgb = GROUP_COLORS[group.key] || GROUP_COLORS.outros;
+  return {
+    '--grp': rgb,
+    '--cv-rgb': rgb,
+    '--cv-deep-rgb': rgb,
+    '--cv-grad': `linear-gradient(135deg, rgb(${rgb}), rgb(${rgb} / 0.78))`,
+  };
+};
 const searching = computed(() => !!props.query.trim());
 
 // grupos abertos à mão · grupos recolhidos à mão durante a busca · o modelo aberto
 const openGroups = ref({});
 const closedInSearch = ref({});
+const openSubgroups = ref({});
 const openTemplate = ref('');
 const root = ref(null);
 
@@ -72,6 +104,25 @@ const toggleGroup = group => {
   if (
     closing &&
     group.templates.some(t => templateKey(t) === openTemplate.value)
+  ) {
+    openTemplate.value = '';
+  }
+};
+
+// subgaveta: "grupo/sub" — começa fechada; buscando, já vem aberta
+const subKey = (group, sub) => `${group.key}/${sub.key}`;
+const showsDrawers = group => group.subgroups.length > 1;
+const isSubgroupOpen = (group, sub) => {
+  if (!showsDrawers(group) || searching.value) return true;
+  return !!openSubgroups.value[subKey(group, sub)];
+};
+const toggleSubgroup = (group, sub) => {
+  const key = subKey(group, sub);
+  const closing = !!openSubgroups.value[key];
+  openSubgroups.value = { ...openSubgroups.value, [key]: !closing };
+  if (
+    closing &&
+    sub.templates.some(t => templateKey(t) === openTemplate.value)
   ) {
     openTemplate.value = '';
   }
@@ -118,142 +169,332 @@ const categoryOf = template =>
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
   <div
     ref="root"
-    class="cv-page cv-overlay w-full min-w-0 space-y-2"
+    class="cv-page cv-overlay w-full min-w-0 space-y-2.5"
     data-test="modelos-sanfona"
   >
-    <section
-      v-for="group in groups"
-      :key="group.key"
-      class="cv-blue cv-sub cv-ag-acc"
-      :data-test="`grupo-${group.key}`"
-    >
-      <button
-        type="button"
-        class="cv-ag-acc-head"
-        :aria-expanded="isGroupOpen(group.key)"
-        data-test="grupo-cabecalho"
-        @click="toggleGroup(group)"
+    <template v-for="(group, index) in groups" :key="group.key">
+      <p
+        v-if="group.outside && index > 0 && !groups[index - 1].outside"
+        class="ms-divider"
+        data-test="fora-da-jornada"
       >
-        <span
-          :class="group.icon"
-          class="text-sm text-n-slate-10 flex-shrink-0"
-        />
-        <span
-          class="text-sm font-bold text-n-slate-12 min-w-0 break-words"
-          data-test="grupo-nome"
-        >
-          {{ group.label }}
-        </span>
-        <span
-          class="cv-chip cv-slate tabular-nums flex-shrink-0"
-          data-test="grupo-total"
-        >
-          {{ group.templates.length }}
-        </span>
-        <span
-          :class="
-            isGroupOpen(group.key)
-              ? 'i-lucide-chevron-up'
-              : 'i-lucide-chevron-down'
-          "
-          class="text-sm text-n-slate-10 ml-auto flex-shrink-0"
-        />
-      </button>
-
-      <div
-        v-if="isGroupOpen(group.key)"
-        class="cv-ag-acc-body space-y-1.5"
-        data-test="grupo-lista"
+        Fora da jornada
+      </p>
+      <section
+        class="ms-group bg-n-solid-1"
+        :class="{ 'ms-open': isGroupOpen(group.key) }"
+        :style="colorOf(group)"
+        :data-test="`grupo-${group.key}`"
       >
-        <div
-          v-for="template in group.templates"
-          :key="templateKey(template)"
-          class="cv-row min-w-0"
-          :data-open="isTemplateOpen(template)"
-          data-test="modelo"
+        <button
+          type="button"
+          class="ms-head"
+          :aria-expanded="isGroupOpen(group.key)"
+          data-test="grupo-cabecalho"
+          @click="toggleGroup(group)"
         >
-          <button
-            type="button"
-            class="w-full min-h-[40px] flex items-center gap-2 px-3 py-2 text-left rounded-[12px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1d4ed8]"
-            :aria-expanded="isTemplateOpen(template)"
-            data-test="modelo-nome"
-            @click="toggleTemplate(template)"
-          >
+          <span class="ms-medal">
+            <span :class="group.icon" class="text-base" />
+          </span>
+          <span class="min-w-0 flex-1">
             <span
-              class="i-lucide-message-square-text text-sm text-n-slate-10 flex-shrink-0"
-            />
-            <span
-              class="min-w-0 flex-1 text-sm text-n-slate-12 break-words [overflow-wrap:anywhere]"
-              :class="isTemplateOpen(template) ? 'font-bold' : 'font-medium'"
+              class="block text-sm font-bold text-n-slate-12 break-words"
+              data-test="grupo-nome"
             >
-              {{ breakable(nameOf(template)) }}
+              {{ group.label }}
             </span>
             <span
-              :class="
-                isTemplateOpen(template)
-                  ? 'i-lucide-chevron-up'
-                  : 'i-lucide-chevron-down'
-              "
-              class="text-sm text-n-slate-10 flex-shrink-0"
-            />
-          </button>
+              v-if="group.hint"
+              class="block text-xs text-n-slate-11 break-words"
+              data-test="grupo-dica"
+            >
+              {{ group.hint }}
+            </span>
+          </span>
+          <span class="ms-count tabular-nums" data-test="grupo-total">
+            {{ group.templates.length }}
+          </span>
+          <span
+            :class="
+              isGroupOpen(group.key)
+                ? 'i-lucide-chevron-up'
+                : 'i-lucide-chevron-down'
+            "
+            class="ms-chev text-base flex-shrink-0"
+          />
+        </button>
 
+        <div
+          v-if="isGroupOpen(group.key)"
+          class="ms-body space-y-2"
+          data-test="grupo-lista"
+        >
           <div
-            v-if="isTemplateOpen(template)"
-            class="px-3 pb-3 space-y-2.5"
-            data-test="modelo-detalhe"
+            v-for="sub in group.subgroups"
+            :key="sub.key"
+            :class="{ 'ms-drawer bg-n-solid-1': showsDrawers(group) }"
+            :data-test="`subgrupo-${sub.key}`"
           >
-            <p
-              v-if="headerOf(template)"
-              class="text-sm font-semibold text-n-slate-12 break-words"
-              data-test="modelo-cabecalho"
+            <button
+              v-if="showsDrawers(group)"
+              type="button"
+              class="ms-sub-head"
+              :aria-expanded="isSubgroupOpen(group, sub)"
+              data-test="subgrupo-cabecalho"
+              @click="toggleSubgroup(group, sub)"
             >
-              {{ headerOf(template) }}
-            </p>
-            <p
-              class="rounded-xl bg-n-alpha-2 px-3 py-2.5 text-sm leading-relaxed text-n-slate-12 whitespace-pre-wrap break-words"
-              data-test="modelo-texto"
-            >
-              {{ bodyOf(template) }}
-            </p>
-            <p
-              v-if="footerOf(template)"
-              class="text-xs text-n-slate-10 break-words"
-            >
-              {{ footerOf(template) }}
-            </p>
-            <div v-if="buttonsOf(template).length" data-test="modelo-botoes">
-              <p class="cv-label mb-1">Botões</p>
-              <div class="flex flex-wrap gap-1.5">
-                <span
-                  v-for="(button, i) in buttonsOf(template)"
-                  :key="i"
-                  class="cv-chip cv-chip-wrap"
-                >
-                  {{ button.text }}
-                </span>
-              </div>
-            </div>
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span v-if="categoryOf(template)" class="cv-chip cv-slate">
-                Categoria: {{ categoryOf(template) }}
-              </span>
-              <span v-if="template.language" class="cv-chip cv-slate">
-                Idioma: {{ template.language }}
-              </span>
-              <button
-                type="button"
-                class="cv-btn ml-auto w-full sm:w-auto"
-                data-test="modelo-usar"
-                @click="emit('select', template)"
+              <span
+                :class="sub.icon"
+                class="ms-sub-icon text-sm flex-shrink-0"
+              />
+              <span
+                class="min-w-0 flex-1 text-sm font-semibold text-n-slate-12 break-words"
+                data-test="subgrupo-nome"
               >
-                <span class="i-lucide-check text-sm" />
-                {{ useLabel }}
-              </button>
+                {{ sub.label }}
+              </span>
+              <span
+                class="ms-sub-count tabular-nums"
+                data-test="subgrupo-total"
+              >
+                {{ sub.templates.length }}
+              </span>
+              <span
+                :class="
+                  isSubgroupOpen(group, sub)
+                    ? 'i-lucide-chevron-up'
+                    : 'i-lucide-chevron-down'
+                "
+                class="ms-chev text-sm flex-shrink-0"
+              />
+            </button>
+            <div
+              v-if="isSubgroupOpen(group, sub)"
+              class="space-y-1.5"
+              :class="{ 'ms-sub-body': showsDrawers(group) }"
+              data-test="subgrupo-lista"
+            >
+              <div
+                v-for="template in sub.templates"
+                :key="templateKey(template)"
+                class="ms-item bg-n-solid-1 min-w-0"
+                :data-open="isTemplateOpen(template)"
+                data-test="modelo"
+              >
+                <button
+                  type="button"
+                  class="w-full min-h-[40px] flex items-center gap-2 px-3 py-2 text-left rounded-[12px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1d4ed8]"
+                  :aria-expanded="isTemplateOpen(template)"
+                  data-test="modelo-nome"
+                  @click="toggleTemplate(template)"
+                >
+                  <span
+                    class="i-lucide-message-square-text ms-sub-icon text-sm flex-shrink-0"
+                  />
+                  <span
+                    class="min-w-0 flex-1 text-sm text-n-slate-12 break-words [overflow-wrap:anywhere]"
+                    :class="
+                      isTemplateOpen(template) ? 'font-bold' : 'font-medium'
+                    "
+                  >
+                    {{ breakable(nameOf(template)) }}
+                  </span>
+                  <span
+                    :class="
+                      isTemplateOpen(template)
+                        ? 'i-lucide-chevron-up'
+                        : 'i-lucide-chevron-down'
+                    "
+                    class="text-sm text-n-slate-10 flex-shrink-0"
+                  />
+                </button>
+
+                <div
+                  v-if="isTemplateOpen(template)"
+                  class="px-3 pb-3 space-y-2.5"
+                  data-test="modelo-detalhe"
+                >
+                  <p
+                    v-if="headerOf(template)"
+                    class="text-sm font-semibold text-n-slate-12 break-words"
+                    data-test="modelo-cabecalho"
+                  >
+                    {{ headerOf(template) }}
+                  </p>
+                  <p
+                    class="rounded-xl bg-n-alpha-2 px-3 py-2.5 text-sm leading-relaxed text-n-slate-12 whitespace-pre-wrap break-words"
+                    data-test="modelo-texto"
+                  >
+                    {{ bodyOf(template) }}
+                  </p>
+                  <p
+                    v-if="footerOf(template)"
+                    class="text-xs text-n-slate-10 break-words"
+                  >
+                    {{ footerOf(template) }}
+                  </p>
+                  <div
+                    v-if="buttonsOf(template).length"
+                    data-test="modelo-botoes"
+                  >
+                    <p class="cv-label mb-1">Botões</p>
+                    <div class="flex flex-wrap gap-1.5">
+                      <span
+                        v-for="(button, i) in buttonsOf(template)"
+                        :key="i"
+                        class="cv-chip cv-chip-wrap"
+                      >
+                        {{ button.text }}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span v-if="categoryOf(template)" class="cv-chip cv-slate">
+                      Categoria: {{ categoryOf(template) }}
+                    </span>
+                    <span v-if="template.language" class="cv-chip cv-slate">
+                      Idioma: {{ template.language }}
+                    </span>
+                    <button
+                      type="button"
+                      class="cv-btn ml-auto w-full sm:w-auto"
+                      data-test="modelo-usar"
+                      @click="emit('select', template)"
+                    >
+                      <span class="i-lucide-check text-sm" />
+                      {{ useLabel }}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </template>
   </div>
 </template>
+
+<style scoped>
+/* 🗂️ item 436: mais contraste — cada grupo com a sua cor (fio à esquerda,
+   medalhão e contagem), subgaveta com fundo próprio, modelo num cartão branco */
+.ms-group {
+  --grp: 100 116 139;
+  border-radius: 16px;
+  border: 1px solid rgb(var(--grp) / 0.28);
+  border-left: 4px solid rgb(var(--grp));
+  overflow: hidden;
+  transition: box-shadow 0.15s ease;
+}
+.ms-group.ms-open {
+  box-shadow: 0 6px 18px -10px rgb(var(--grp) / 0.55);
+}
+.ms-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px 10px 12px;
+  text-align: left;
+}
+.ms-head:hover,
+.ms-open > .ms-head {
+  background: rgb(var(--grp) / 0.08);
+}
+.ms-head:focus-visible,
+.ms-sub-head:focus-visible {
+  outline: 2px solid rgb(var(--grp));
+  outline-offset: -2px;
+}
+.ms-medal {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: rgb(var(--grp));
+  background: rgb(var(--grp) / 0.14);
+}
+.ms-count {
+  flex-shrink: 0;
+  min-width: 28px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: #fff;
+  background: rgb(var(--grp));
+}
+.ms-chev {
+  color: rgb(var(--grp));
+}
+.ms-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgb(var(--grp) / 0.2);
+  background: rgb(var(--grp) / 0.05);
+}
+.ms-drawer {
+  border-radius: 12px;
+  border: 1px solid rgb(var(--grp) / 0.22);
+  overflow: hidden;
+}
+.ms-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  text-align: left;
+}
+.ms-sub-head:hover,
+.ms-sub-head[aria-expanded='true'] {
+  background: rgb(var(--grp) / 0.1);
+}
+.ms-sub-icon {
+  color: rgb(var(--grp));
+}
+.ms-sub-count {
+  flex-shrink: 0;
+  min-width: 24px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  color: rgb(var(--grp));
+  background: rgb(var(--grp) / 0.14);
+}
+.ms-sub-body {
+  padding: 6px 8px 8px;
+  border-top: 1px dashed rgb(var(--grp) / 0.25);
+}
+.ms-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgb(100 116 139);
+}
+.ms-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgb(100 116 139 / 0.3);
+}
+.ms-item {
+  border-radius: 12px;
+  border: 1px solid rgb(100 116 139 / 0.28);
+}
+.ms-item[data-open='true'] {
+  border-color: rgb(var(--grp) / 0.6);
+  box-shadow: 0 0 0 1px rgb(var(--grp) / 0.35);
+}
+</style>

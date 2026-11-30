@@ -107,8 +107,10 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
   # pendente para esta mensagem o piso é 0 e nada muda.
   def self.already_replied?(conversation, trigger_message_id)
     floor = [trigger_message_id.to_i, Crm::SchedulingWatch.resume_floor(conversation, trigger_message_id)].max
+    # item 435: o agradecimento automático ao "SIM" do lembrete também conta
     conversation.messages.where(message_type: :outgoing).where('id > ?', floor)
-                .exists?(["additional_attributes ->> 'cevico_ia_agent' IN (?)", TEXT_AGENT_KEYS])
+                .exists?(["additional_attributes ->> 'cevico_ia_agent' IN (?) OR additional_attributes ->> 'cevico_auto' = ?",
+                          TEXT_AGENT_KEYS, Crm::ConfirmationThanks::MARK])
   end
 
   # (#100) conversa ocupada: conta a tentativa desta mensagem (chave por

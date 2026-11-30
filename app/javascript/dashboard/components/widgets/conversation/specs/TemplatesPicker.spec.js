@@ -50,8 +50,8 @@ describe('TemplatesPicker em sanfona (item 432)', () => {
   it('abre mostrando os grupos recolhidos, sem o texto de nenhum modelo', () => {
     const w = factory();
     expect(w.findAll('[data-test="grupo-nome"]').map(h => h.text())).toEqual([
-      'Antecipar consulta',
-      'Confirmação de consulta',
+      'Abordagem',
+      'Agendamento da consulta',
       'Avisos',
     ]);
     expect(w.findAll('[data-test="grupo-total"]').map(h => h.text())).toEqual([
@@ -67,7 +67,7 @@ describe('TemplatesPicker em sanfona (item 432)', () => {
   it('abrir o grupo, abrir o modelo e usar: devolve o modelo escolhido', async () => {
     const w = factory();
     await w
-      .find('[data-test="grupo-antecipar"] [data-test="grupo-cabecalho"]')
+      .find('[data-test="grupo-abordagem"] [data-test="grupo-cabecalho"]')
       .trigger('click');
     expect(names(w)).toEqual([
       'antecipar_consulta_1_dia',

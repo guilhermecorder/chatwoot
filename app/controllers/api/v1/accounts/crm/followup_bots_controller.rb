@@ -101,7 +101,27 @@ class Api::V1::Accounts::Crm::FollowupBotsController < Api::V1::Accounts::BaseCo
     react['ativa'] = BOOL.cast(re[:ativa]) == true if re.key?(:ativa)
     react['dias'] = re[:dias].to_i.clamp(1, 60) if re.key?(:dias)
     react['modelos'] = sanitize_models(re[:modelos]) if re.key?(:modelos)
+    sanitize_by_type!(react, re)
     out.merge('reativacao' => react)
+  end
+
+  # 🔁 item 437: mensagem e dias por TIPO de adiamento (data, pensar, agora_nao, longe, convenio)
+  def sanitize_by_type!(react, raw) # rubocop:disable Metrics/CyclomaticComplexity,Metrics/PerceivedComplexity
+    tipos = Crm::FollowupConversationReader::TIPOS
+    if raw.key?(:modelos_por_tipo)
+      by_type = raw[:modelos_por_tipo].presence
+      react['modelos_por_tipo'] = tipos.each_with_object({}) do |tipo, acc|
+        models = sanitize_models(by_type && by_type[tipo])
+        acc[tipo] = models if models.present?
+      end
+    end
+    return unless raw.key?(:dias_por_tipo)
+
+    days = raw[:dias_por_tipo].presence
+    react['dias_por_tipo'] = (tipos - ['data']).each_with_object({}) do |tipo, acc|
+      value = days && days[tipo]
+      acc[tipo] = value.to_i.clamp(1, 365) if value.present?
+    end
   end
 
   # { "<inbox_id>" => { message, template_params } } só das caixas de WhatsApp da conta

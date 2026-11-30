@@ -358,6 +358,8 @@ class CrmListener < BaseListener # rubocop:disable Metrics/ClassLength
                "#{" (também a das #{outras.join(', ')} do mesmo dia.)" if outras.any?}" \
                "#{" Card → #{moved_to}." if moved_to.present?}"
     )
+    # 💙 item 435: resposta fixa ao paciente ("Maravilha, Fulana!…") — sem deixar no ar
+    Crm::ConfirmationThanks.deliver(message: message, contact: contact, task: task, other_times: outras)
   end
 
   def record_decline(message, contact, task)

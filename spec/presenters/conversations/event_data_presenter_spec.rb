@@ -45,6 +45,24 @@ RSpec.describe Conversations::EventDataPresenter do
     end
   end
 
+  # CEVICO item 435: a coluna da jornada vai junto no aviso em tempo real
+  describe '#push_data com card no CRM' do
+    it 'leva a coluna e o funil do paciente', :aggregate_failures do
+      pipeline = Crm::Pipeline.create!(account: conversation.account, name: 'Funil CEVICO')
+      stage = Crm::Stage.create!(pipeline: pipeline, name: 'Consulta Pós Op')
+      Crm::Contact.create!(contact: conversation.contact, pipeline: pipeline, stage: stage)
+
+      data = described_class.new(conversation.reload).push_data
+      expect(data[:crm_stage_id]).to eq(stage.id)
+      expect(data[:crm_stage_ids]).to eq([stage.id])
+      expect(data[:crm_pipeline_ids]).to eq([pipeline.id])
+    end
+
+    it 'sem card manda listas vazias' do
+      expect(presenter.push_data).to include(crm_stage_id: nil, crm_stage_ids: [], crm_pipeline_ids: [])
+    end
+  end
+
   describe '#webhook_data' do
     it 'includes account details for webhook consumers' do
       expect(presenter.webhook_data[:account]).to eq(conversation.account.webhook_data)

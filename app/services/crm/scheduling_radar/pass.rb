@@ -544,7 +544,7 @@ class Crm::SchedulingRadar::Pass # rubocop:disable Metrics/ClassLength
   end
 
   # anota a chamada de volta (quem envia, no dia, é a reativação do follow-up)
-  def postpone!(conversation, view, stamp, outcome)
+  def postpone!(conversation, view, stamp, outcome) # rubocop:disable Metrics/AbcSize,Metrics/CyclomaticComplexity
     return nil unless claim!(conversation, view, outcome)
 
     stored = Crm::FollowupClosure.stored(conversation)
@@ -555,8 +555,12 @@ class Crm::SchedulingRadar::Pass # rubocop:disable Metrics/ClassLength
       return Outcome.new(acao: 'adiou', nota: kept, exec: :postpone, final: true)
     end
 
-    at = callback_at(view, stamp['detalhe'] || {})
-    Crm::FollowupClosure.record!(conversation, reading(conversation, 'adiada', stamp['leitura']).merge('reativar_em' => at.iso8601))
+    detail = stamp['detalhe'] || {}
+    at = callback_at(view, detail)
+    # 🔁 item 437: com data dita, a chamada de volta usa a mensagem "você me pediu para te chamar em <mês>"
+    asked = detail['voltar_em'].presence
+    extra = asked ? { 'tipo' => 'data', 'voltar_em' => asked } : { 'tipo' => 'pensar' }
+    Crm::FollowupClosure.record!(conversation, reading(conversation, 'adiada', stamp['leitura']).merge('reativar_em' => at.iso8601).merge(extra))
     note!(conversation, "📡 #{R::NAME}: o paciente pediu um tempo. Chamada de volta anotada para #{at.in_time_zone(R::TZ).strftime('%d/%m')} " \
                         '(mensagem modelo da reativação). Até lá nenhum robô cutuca.')
     R.log_event!(@settings, conversation, 'radar_adiou', outcome.nota)

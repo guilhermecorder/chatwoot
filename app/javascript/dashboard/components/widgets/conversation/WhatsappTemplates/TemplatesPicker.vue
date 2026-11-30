@@ -84,7 +84,7 @@ const refreshTemplates = async () => {
     <!-- a lista rola dentro da janela, até o fim (computador e celular) -->
     <div
       class="bg-n-background outline-n-container outline outline-1 rounded-lg p-2.5"
-      :class="props.semRolagem ? '' : 'max-h-[min(28rem,60vh)] overflow-y-auto'"
+      :class="props.semRolagem ? '' : 'max-h-[min(36rem,66vh)] overflow-y-auto'"
       data-test="modelos-lista"
     >
       <ModelosSanfona

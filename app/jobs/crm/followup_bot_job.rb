@@ -86,6 +86,12 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     'etapas_longas_teto' => LONG_CAP_DEFAULT,
     'reativacao' => { 'ativa' => true, 'dias' => 7, 'modelos' => {} }
   }.freeze
+  # 🔁 item 437 (30/11): dias até a chamada de volta por TIPO de adiamento
+  # (o "data" sai no dia que o paciente pediu; o "pensar" usa reativacao.dias).
+  # A conta muda em reativacao.dias_por_tipo; a mensagem de cada tipo fica em
+  # reativacao.modelos_por_tipo[tipo][caixa] (sem ela, vale reativacao.modelos).
+  REACTIVATION_DAYS_BY_TYPE = { 'agora_nao' => 30, 'longe' => 3, 'convenio' => 20 }.freeze
+  MONTHS_PT = %w[janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro].freeze
   # ── ETIQUETAS DE ENCERRAMENTO (rodada 158) ──
   # Convenção da base (a mesma da Colheitadeira): quem tem nao_perturbe ou
   # perda_* nunca recebe cutucada, de robô nenhum. O admin acrescenta as
@@ -757,7 +763,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
 
   # LÊ a conversa (IA barata, ou a regra de frases) e guarda a leitura.
   # Devolve nil quando está ABERTA (a cutucada segue) ou { reason:, note: }.
-  def read_conversation(conversation, plan) # rubocop:disable Metrics/AbcSize
+  def read_conversation(conversation, plan) # rubocop:disable Metrics/AbcSize,Metrics/CyclomaticComplexity,Metrics/MethodLength
     @reads = @reads.to_i + 1
     result = Crm::FollowupConversationReader.new(conversation: conversation).call
     situacao = result[:situacao]
@@ -771,8 +777,9 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     data = { 'key' => plan[:clinic_id], 'situacao' => situacao, 'motivo' => result[:motivo], 'fonte' => fonte,
              'at' => Time.current.iso8601 }
     if situacao == 'adiada'
-      days = smart(conversation.account).dig('reativacao', 'dias').to_i.clamp(1, 60)
-      data['reativar_em'] = days.days.from_now.iso8601
+      data['tipo'] = result[:tipo].presence || 'pensar'
+      data['voltar_em'] = result[:voltar_em] if result[:voltar_em].present?
+      data['reativar_em'] = reactivation_at(conversation.account, data['tipo'], result[:voltar_em]).iso8601
     end
     # 📌 item 434: leitura nova SUBSTITUI a antiga (o carimbo `reativacao` de um
     # adiamento passado não pode impedir a chamada de volta de quem adiou de novo)
@@ -782,6 +789,39 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     Crm::FollowupClosure.apply_refusal!(conversation, result[:motivo]) if situacao == 'recusou'
     reason = "conversa_#{situacao}"
     { reason: reason, note: "#{REASON_TEXT[reason]} (#{result[:motivo].to_s.truncate(80)})" }
+  end
+
+  # 🔁 item 437: quando chamar de volta. Data pedida = 9h daquele dia (pelo
+  # menos amanhã); senão, os dias do tipo; senão, reativacao.dias.
+  def reactivation_at(account, tipo, voltar_em) # rubocop:disable Metrics/AbcSize
+    if voltar_em.present?
+      date = Date.iso8601(voltar_em.to_s)
+      return [TZ.local(date.year, date.month, date.day, 9), 1.day.from_now].max
+    end
+
+    by_type = REACTIVATION_DAYS_BY_TYPE.merge(smart(account).dig('reativacao', 'dias_por_tipo') || {})
+    days = (by_type[tipo.to_s] || smart(account).dig('reativacao', 'dias')).to_i.clamp(1, 365)
+    days.days.from_now
+  rescue ArgumentError, TypeError
+    smart(account).dig('reativacao', 'dias').to_i.clamp(1, 60).days.from_now
+  end
+
+  # 🔁 item 437: a mensagem do tipo de adiamento naquela caixa; sem ela, a geral da caixa
+  def reactivation_model(conversation, data)
+    react = smart(conversation.account)['reativacao'] || {}
+    inbox = conversation.inbox_id.to_s
+    by_type = react.dig('modelos_por_tipo', data['tipo'].to_s, inbox)
+    return by_type if by_type.is_a?(Hash) && by_type['template_params'].present?
+
+    react.dig('modelos', inbox)
+  end
+
+  # [mes] no modelo = o mês que o paciente pediu ("Você me pediu para te chamar em janeiro")
+  def month_asked(data)
+    date = Date.iso8601(data['voltar_em'].to_s)
+    MONTHS_PT[date.month - 1]
+  rescue ArgumentError, TypeError
+    Time.current.in_time_zone(TZ).then { |now| MONTHS_PT[now.month - 1] }
   end
 
   # ── 🔁 REATIVAÇÃO de quem ADIOU (decisão B dele, 13/10) ──
@@ -825,11 +865,12 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     Crm::FollowupClosure.save!(conversation, 'reativacao' => blocker || 'enviada', 'reativacao_at' => Time.current.iso8601)
     return false if blocker
 
-    model = smart(conversation.account).dig('reativacao', 'modelos', conversation.inbox_id.to_s)
-    params = render_template_params(model['template_params'], conversation)
+    model = reactivation_model(conversation, data)
+    month = month_asked(data)
+    params = render_template_params(JSON.parse(model['template_params'].to_json.gsub(/\[m[eê]s\]/i, month)), conversation)
     conversation.messages.create!(
       account_id: conversation.account_id, inbox_id: conversation.inbox_id, message_type: :outgoing,
-      content: fill_template_text(render_message(model['message'], conversation), params),
+      content: fill_template_text(render_message(model['message'].to_s.gsub(/\[m[eê]s\]/i, month), conversation), params),
       additional_attributes: { cevico_followup_reativacao: true, template_params: params }
     )
     true
@@ -854,7 +895,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     return 'pausado' if paused_for_patient?(conversation)
     return 'ia_desligada_de_vez' if Crm::AiBlock.conversation_blocked?(conversation)
 
-    model = smart(conversation.account).dig('reativacao', 'modelos', conversation.inbox_id.to_s)
+    model = reactivation_model(conversation, data)
     return 'sem_modelo' if model.blank? || model['template_params'].blank?
     return 'tem_consulta' if conversation.contact &&
                              Crm::AppointmentRecorder.future_appointment(conversation.account, conversation.contact.phone_number, nil,

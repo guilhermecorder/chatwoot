@@ -10250,3 +10250,56 @@ Conferência do sistema em cima da IA: `agendar_agora` só vale com dia futuro, 
 
 Worktree `~/cevico-wt/radar-agendamento` (ramo `feat/radar-agendamento-434`, a partir de `6b77184`). Reversão: desligar o radar na tela (volta a ser inerte) ou imagem `:6b77184`.
 
+
+## 435. 🗂️ "SEM COLUNA" NO CARTÃO DA CONVERSA + 💙 RESPOSTA AUTOMÁTICA AO "SIM" DO LEMBRETE (30/11; print da conversa do Josafa de Almeida Mota, Google: card na coluna "Consulta Pós Op", mas o cartão da lista mostrava "sem coluna". "O que que será que faz a pessoa aparecer sem coluna?… a pessoa vai e recebe a mensagem de confirmação. Eu acho que seria legal que ela recebesse e já tivesse uma microautomaçãozinha falando, ah, beleza, maravilha, tal. Será uma honra para nós te ajudar com isso… só para não deixar a pessoa no ar")
+
+**Causa do "sem coluna".** A lista de conversas recebe as mudanças pelo AVISO EM TEMPO REAL (websocket), e esse aviso não levava a coluna do CRM (`crm_stage_id`), só a lista carregada pela página levava. Conversa que ENTRA na lista pelo aviso (paciente que responde e REABRE uma conversa resolvida, como o Josafa às 10h56; conversa nova) aparecia "sem coluna" até recarregar a página. Segundo ponto: o cartão olhava só a PRIMEIRA coluna do paciente; quem está em dois funis e tinha a primeira num funil fora da tela também caía em "sem coluna".
+
+**Conserto.** `Conversations::EventDataPresenter#push_data` passa a mandar `crm_stage_id`, `crm_stage_ids` e `crm_pipeline_ids` (os mesmos do `_conversation.json.jbuilder`; uma consulta leve). `ConversationCard.vue` usa a primeira coluna do paciente que exista nos funis carregados; o balão de mover e a pílula seguem essa coluna, e mover troca a coluna antiga pela nova na hora.
+
+**Resposta ao "SIM".** `Crm::ConfirmationThanks`, chamado no `CrmListener#record_confirmation` logo depois da nota "✅ Paciente CONFIRMOU…". Texto fixo, sem IA:
+
+> Maravilha, Josafa! 🙌
+>
+> Sua consulta está confirmada para quarta-feira, 02/12, às 14h.
+>
+> Será uma honra para nós cuidar de você. Se surgir qualquer dúvida até lá, é só chamar aqui.
+>
+> Até breve! 💙
+
+Duas consultas no mesmo dia: "Suas consultas estão confirmadas para …, às 09h30 e às 14h." Sem nome usável (número, vazio): "Maravilha! 🙌". Marcas: `cevico_auto = confirmacao_lembrete` (não pausa o Atendente IA, não é "humano assumiu") e `cevico_encerrou` (o follow-up entende como despedida e não cutuca). `Crm::ResponderAgentJob.already_replied?` conta essa mensagem: o Atendente IA não responde o mesmo "SIM" de novo.
+
+**Não sai quando:** o "sim" vem junto com pergunta ou passa de 40 letras ("sim, posso levar acompanhante?": confirma, mas quem responde é a IA ou a equipe, como antes); conversa de parceiro/Oftalmofácil; paciente com a IA desligada de vez (item 428); janela de 24 h fechada; segundo "SIM" (texto + botão) da mesma consulta; recusa. Chave para desligar sem deploy: `ai_config['confirmacao_resposta'] = { 'enabled' => false }`.
+
+**Decisões minhas (ele ainda não viu):** Oftalmofácil fica de fora (regra de ouro: só a caixa deles fala); a conversa NÃO é resolvida sozinha depois do agradecimento (a equipe segue resolvendo à mão); o "NÃO" ao lembrete continua sem resposta automática.
+
+**Testes:** `spec/services/crm/confirmation_thanks_spec.rb` (8) + `spec/presenters/conversations/event_data_presenter_spec.rb` (coluna no aviso). Sem migration.
+## 436. Mensagens modelo em GRUPOS DO PROCESSO com SUBGAVETAS + mais contraste (30/11)
+Pedido do Guilherme: "categorizar um pouco melhor… subcategorias dentro… um grupo que seja só abordagem…
+precisa ser fácil, rápido, poucos cliques… um pouco mais de contraste na sanfona e nas subgavetas".
+- Grupos na ordem do paciente: Abordagem (Antecipar consulta · Retorno do médico · Retomar conversa ·
+  Primeiro contato · Outras abordagens) → Agendamento da consulta (Confirmação · Lembretes · Faltas e
+  remarcação) → Orçamento e follow-up → Exames e cirurgia (Conclusão da técnica · Confirmação de cirurgia
+  e exames) → Pós-cirurgia → Campanhas (Refrativa · Reativação · Outras) → Avisos (paciente · equipe) → Outros.
+- Regra só em `helper/cevicoTemplateGroups.js` (começo do nome; `fallback` = regra de reserva). Todos os
+  53 nomes de produção de 30/11 estão no teste.
+- Sanfona: cor por grupo (sem vermelho × verde), linha explicando o grupo, subgaveta com contagem; grupo de
+  um subgrupo só mostra os modelos direto; busca abre tudo. Lista da janela mais alta (36rem/66vh).
+- Sem migration, só tela. 23 vitest + eslint verdes; prévia 3020 conferida (claro, escuro, largura de celular).
+- Modelos novos (conclusão da técnica PRK/LASIK, confirmação de agendamento Paulista/Tatuapé): textos em
+  docs/modelos_novos_436.md da pasta CEVICO, AGUARDANDO o OK dele antes de pedir à Meta.
+- 30/11 13h40: ordem pela jornada (Abordagem → Campanhas → Agendamento → Orçamento → Exames e cirurgia →
+  Pós-operatório; Avisos/Outros depois de "Fora da jornada"). Os 4 modelos novos PEDIDOS À META nas caixas
+  1, 2, 5, 6, 7 (em análise).
+
+## 437. 🔁 REABORDAGEM NO FORMATO DELE: modelos novos + chamada de volta pelo TIPO do adiamento (30/11; "a gente sempre chama a pessoa pelo nome, sempre se identifica, explica o motivo e faz uma pergunta de interesse… Você consegue organizar para a gente automatizar isso dessa forma? … Tem que estar em todas as caixas")
+**Por quê:** na leva de reativação de 30/11 ao meio-dia (retorno_combinado), Suely e Wilma responderam "do que se trata?" — o modelo não dizia o assunto. E muita gente disse uma DATA ("me chama em janeiro", "meio do ano", "a partir do dia 12"), mas o follow-up inteligente chamava de volta sempre 7 dias depois, com a mesma mensagem.
+**Modelos (Meta, caixas 1, 2, 5, 6, 7; textos em docs/reabordagem_modelos.json do projeto):** nome · quem fala · de onde · motivo · pergunta, uma frase por parágrafo; cirurgia = Elizângela, consulta = Guilherme. reab_sem_resposta, reab_valor_7d, reab_um_mes, reab_data_pedida ({{2}} = mês), reab_agora_nao, reab_desmarcou, reab_faltou, reab_cirurgia_indicada, reab_unidade_tatuape, reab_convenio, reab_retorno_combinado, recado_guilherme e recado_elizangela ({{2}} = motivo livre escrito pela equipe).
+**Código (sem migration):**
+- `Crm::FollowupConversationReader`: em "adiada" devolve também `tipo` (data · pensar · agora_nao · longe · convenio) e `voltar_em` (AAAA-MM-DD, futura e até 1 ano). A IA recebe a data de HOJE; sem IA (ou data inválida) a regra de frases acha o mês dito ("janeiro" = dia 5, "mês que vem", "meio do ano" = 05/07), convênio, distância e "agora não".
+- `Crm::FollowupBotJob`: guarda tipo/voltar_em na leitura; `reativar_em` = 9h do dia pedido, ou os dias do tipo (agora_nao 30, longe 3, convenio 20; conta muda em `reativacao.dias_por_tipo`), ou `reativacao.dias`. Na reativação, a mensagem vem de `reativacao.modelos_por_tipo[tipo][caixa]` e, sem ela, de `reativacao.modelos[caixa]`; `[mes]` no modelo vira o mês pedido.
+- Radar do agendamento (434): adiamento com data grava tipo "data" + voltar_em (a chamada de volta usa a mensagem da data).
+- `PUT crm/followup_bots/smart` aceita `reativacao.modelos_por_tipo` e `reativacao.dias_por_tipo`.
+- Testes: spec/jobs/crm/followup_bot_job_reabordagem_437_spec.rb.
+**Configuração (sem deploy, depois da aprovação da Meta):** robôs de coluna trocam para os modelos novos (7 dias orç → reab_valor_7d; 30 dias orç → reab_um_mes; 10d reagendamento → reab_desmarcou); robôs novos: 2 dias sem resposta (coluna 1), 7 dias faltou (coluna 17), 15 e 45 dias cirurgia indicada (coluna 19, Não Fechou Ainda); follow-up inteligente: modelos = reab_retorno_combinado e modelos_por_tipo (data, agora_nao, longe, convenio).
+**Reversão:** imagem anterior; config: `modelos_por_tipo: {}` e robôs de volta aos modelos antigos.

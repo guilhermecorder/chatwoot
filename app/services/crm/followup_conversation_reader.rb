@@ -13,19 +13,26 @@
 #
 # Sem chave da API ou com a IA fora do ar, cai na REGRA (frases típicas) — o
 # robô nunca fica sem leitura. O agente é INTERNO (só lê): trava operacional.
-class Crm::FollowupConversationReader
+class Crm::FollowupConversationReader # rubocop:disable Metrics/ClassLength
   include Crm::AiAgentConfig
 
   AGENT_KEY = 'followup_leitor'.freeze
   SITUACOES = %w[aberta encerrada adiada recusou].freeze
+  # 🔁 item 437 (30/11): o TIPO do adiamento escolhe a mensagem modelo e o dia
+  # da chamada de volta ("me chama em janeiro" sai em janeiro, "agora não" em
+  # 30 dias, "é longe" oferece o Tatuapé, "vou tentar pelo convênio" em 20 dias).
+  TIPOS = %w[data pensar agora_nao longe convenio].freeze
+  VOLTAR_MAX_DAYS = 365
   MAX_MESSAGES = 16
   OUTPUT_SCHEMA = {
     type: 'object',
     properties: {
       situacao: { type: 'string', enum: SITUACOES },
-      motivo: { type: 'string', description: 'Para a EQUIPE: 1 frase curta (até 12 palavras) com o porquê' }
+      motivo: { type: 'string', description: 'Para a EQUIPE: 1 frase curta (até 12 palavras) com o porquê' },
+      tipo: { type: 'string', enum: TIPOS + ['nenhum'], description: 'Só em adiada: o tipo do adiamento; nos outros casos, nenhum' },
+      voltar_em: { type: 'string', description: 'Só em adiada com data ou prazo dito pelo paciente: AAAA-MM-DD. Senão, vazio.' }
     },
-    required: %w[situacao motivo],
+    required: %w[situacao motivo tipo voltar_em],
     additionalProperties: false
   }.freeze
 
@@ -51,8 +58,65 @@ class Crm::FollowupConversationReader
       4. Senão → "encerrada".
     Exemplo: PACIENTE "Ainda não" → CLÍNICA "Sem problemas, é só me chamar" = "adiada".
     Exemplo: PACIENTE "Já fiz em outra clínica, obrigado" → CLÍNICA "Ótima recuperação!" = "recusou".
-    Responda em JSON: {"situacao": "...", "motivo": "..."}.
+
+    SÓ QUANDO FOR "adiada", diga também o TIPO do adiamento (nos outros casos, tipo = "nenhum" e voltar_em vazio):
+    - "data": o paciente deu uma data ou prazo — "me chama em janeiro", "depois do dia 15", "mês que vem", "meio do ano",
+      "depois das férias de julho". Calcule e preencha voltar_em (AAAA-MM-DD, a partir da data de HOJE informada):
+      mês dito = dia 5 daquele mês (o próximo que vier); "mês que vem" = dia 5 do mês seguinte; "meio do ano" = 05/07;
+      "semana que vem" = a segunda-feira seguinte; "depois do dia 15" = o dia 16. Se o próprio mês já é o atual, use o ano que vem
+      só quando o dia já passou.
+    - "convenio": vai tentar a cirurgia ou a consulta pelo convênio / plano de saúde.
+    - "longe": achou a clínica longe, mora longe, só pode no sábado por causa da distância.
+    - "agora_nao": "agora não", "ainda não é o momento", "não estou podendo agora" — sem prazo e sem outro motivo.
+    - "pensar": "vou pensar", "vou ver com meu marido", "vou me organizar", "me chama mais pra frente" — sem data.
+    Responda em JSON: {"situacao": "...", "motivo": "...", "tipo": "...", "voltar_em": ""}.
   TXT
+
+  # ── TIPO do adiamento pela REGRA (reserva sem IA e conferência da IA) ──
+  CONVENIO = /conv[eê]nio|plano\s+de\s+sa[uú]de/i
+  LONGE = /\blonge\b|dist[aâ]ncia|distante/i
+  AGORA_NAO = /agora\s+n[aã]o|ainda\s+n[aã]o|no\s+momento\s+n[aã]o|n[aã]o\s+[eé]\s+o\s+momento|n[aã]o\s+(estou|t[oô])\s+podendo/i
+  MESES = %w[janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro].freeze
+  MES_RE = /\b(#{(MESES + ['marco']).join('|')})\b/i
+  MES_QUE_VEM = /m[eê]s\s+que\s+vem|pr[oó]ximo\s+m[eê]s/i
+  MEIO_DO_ANO = /meio\s+do\s+ano/i
+
+  # { tipo:, voltar_em: } pela frase do paciente (tipo nil quando nada casa)
+  def self.rule_postponement(text, now = Time.current)
+    text = text.to_s
+    date = rule_date(text, now)
+    return { tipo: 'data', voltar_em: date } if date
+    return { tipo: 'convenio', voltar_em: nil } if CONVENIO.match?(text)
+    return { tipo: 'longe', voltar_em: nil } if LONGE.match?(text)
+    return { tipo: 'agora_nao', voltar_em: nil } if AGORA_NAO.match?(text)
+
+    { tipo: nil, voltar_em: nil }
+  end
+
+  def self.rule_date(text, now)
+    today = now.in_time_zone('America/Sao_Paulo').to_date
+    month = if (found = text[MES_RE])
+              MESES.index(found.downcase.sub('marco', 'março')).to_i + 1
+            elsif MES_QUE_VEM.match?(text)
+              today.next_month.month
+            elsif MEIO_DO_ANO.match?(text)
+              7
+            end
+    return nil unless month
+
+    date = Date.new(today.year, month, 5)
+    date = date.next_year if date <= today
+    valid_date(date.iso8601, now)
+  end
+
+  # data futura e dentro de um ano, senão nil
+  def self.valid_date(value, now = Time.current)
+    date = Date.iso8601(value.to_s.strip)
+    today = now.in_time_zone('America/Sao_Paulo').to_date
+    date > today && date <= today + VOLTAR_MAX_DAYS ? date.iso8601 : nil
+  rescue ArgumentError, TypeError
+    nil
+  end
 
   # ── REGRA (sem IA): frases típicas. Também é a reserva quando a IA falha ──
   RECUSOU = /n[aã]o\s+tenho\s+(mais\s+)?interesse|n[aã]o\s+(quero|vou)\s+(mais\s+)?(fazer|operar)|
@@ -83,7 +147,7 @@ class Crm::FollowupConversationReader
   end
 
   # { situacao:, motivo:, fonte: 'ia' | 'regra' }
-  def call
+  def call # rubocop:disable Metrics/AbcSize
     return rule_result('sem chave da API') if api_key.blank?
 
     transcript = build_transcript
@@ -93,7 +157,9 @@ class Crm::FollowupConversationReader
     situacao = parsed.is_a?(Hash) ? parsed['situacao'].to_s : ''
     return rule_result(parsed[:error] || 'resposta inválida') unless SITUACOES.include?(situacao)
 
-    { situacao: refine(situacao), motivo: parsed['motivo'].to_s.squish.truncate(140), fonte: 'ia' }
+    situacao = refine(situacao)
+    { situacao: situacao, motivo: parsed['motivo'].to_s.squish.truncate(140), fonte: 'ia' }
+      .merge(postponement(situacao, parsed))
   rescue StandardError => e
     Rails.logger.warn "[Crm::FollowupConversationReader] #{e.class}: #{e.message}"
     rule_result(e.message)
@@ -118,7 +184,8 @@ class Crm::FollowupConversationReader
     message = client.messages.create(
       model: model, max_tokens: 300, system_: cached_system(system_prompt),
       output_config: output_config_for({ type: 'json_schema', schema: OUTPUT_SCHEMA }),
-      messages: [{ role: 'user', content: "CONVERSA (da mais antiga para a mais recente):\n#{transcript}\n\nQual é a situação?" }]
+      messages: [{ role: 'user', content: "HOJE: #{Time.current.in_time_zone('America/Sao_Paulo').strftime('%d/%m/%Y')}\n\n" \
+                                          "CONVERSA (da mais antiga para a mais recente):\n#{transcript}\n\nQual é a situação?" }]
     )
     record_usage(message)
     parse_structured_response(message)
@@ -137,7 +204,26 @@ class Crm::FollowupConversationReader
   def rule_result(why)
     patient = last_text(:incoming)
     clinic = last_text(:outgoing)
-    { situacao: self.class.rule_verdict(patient, clinic), motivo: "regra de frases (#{why.to_s.truncate(60)})", fonte: 'regra' }
+    situacao = self.class.rule_verdict(patient, clinic)
+    { situacao: situacao, motivo: "regra de frases (#{why.to_s.truncate(60)})", fonte: 'regra' }.merge(postponement(situacao, {}))
+  end
+
+  # 🔁 item 437: tipo e data do adiamento. A data da IA só vale se for futura e
+  # dentro de um ano; sem ela, a regra de frases tenta achar o mês dito. Fora
+  # de "adiada" não há tipo.
+  def postponement(situacao, parsed)
+    return { tipo: nil, voltar_em: nil } unless situacao == 'adiada'
+
+    date = self.class.valid_date(parsed['voltar_em'])
+    return { tipo: 'data', voltar_em: date } if date
+
+    tipo = parsed['tipo'].to_s
+    # a IA deu um tipo sem data (vale o dela); senão (sem IA, "data" sem data
+    # válida, tipo estranho) a regra de frases decide, com o mês dito se houver
+    return { tipo: tipo, voltar_em: nil } if TIPOS.include?(tipo) && tipo != 'data'
+
+    rule = self.class.rule_postponement(last_text(:incoming))
+    { tipo: rule[:tipo] || 'pensar', voltar_em: rule[:voltar_em] }
   end
 
   def public_messages

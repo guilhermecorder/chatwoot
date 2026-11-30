@@ -17,7 +17,8 @@ class Conversations::EventDataPresenter < SimpleDelegator
       first_reply_created_at: first_reply_created_at,
       priority: priority,
       waiting_since: waiting_since.to_i,
-      **push_timestamps
+      **push_timestamps,
+      **crm_journey_data
     }
   end
 
@@ -30,6 +31,20 @@ class Conversations::EventDataPresenter < SimpleDelegator
   end
 
   private
+
+  # 🗂️ CEVICO item 435: a coluna da jornada (CRM) também vai no aviso em tempo
+  # real. Sem isso, conversa que entrava na lista pelo aviso (paciente que
+  # respondeu e REABRIU uma conversa resolvida, conversa nova) aparecia com
+  # "sem coluna" até recarregar a página. Mesmos campos do
+  # api/v1/conversations/partials/_conversation.json.jbuilder.
+  def crm_journey_data
+    journeys = contact&.crm_contacts&.to_a || []
+    {
+      crm_stage_id: journeys.first&.stage_id,
+      crm_stage_ids: journeys.map(&:stage_id),
+      crm_pipeline_ids: journeys.map(&:pipeline_id)
+    }
+  end
 
   def push_messages
     [messages.where(account_id: account_id).chat.last&.push_event_data].compact
