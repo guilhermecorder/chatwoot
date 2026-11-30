@@ -519,6 +519,7 @@ namespace :crm do
   resource :scheduling_watch, only: [:show, :update], controller: 'scheduling_watches' do
     post :mark
     post :scan
+    post :radar_pass # 📡 item 434: "Passar agora" do radar do agendamento
   end
   # 🎯 item 402: fila das Indicações cirúrgicas (quem compareceu e espera a resposta do médico)
   # ✉️ item 410: mensagem modelo pré-preenchida depois da decisão (boa notícia / sem indicação)

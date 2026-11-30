@@ -6,11 +6,24 @@
 // aqui a equipe vê, abre a conversa e marca "Visto" ou "Descartar" (quem vê
 // a tela de Agendamentos pode marcar; fica gravado quem marcou).
 // Entra na tela de Agendamentos (que já rola até o fim e cabe em 375 px).
+//
+// 📡 ITEM 434 — RADAR DO AGENDAMENTO: com o radar ligado, quem abre os casos
+// é a leitura da IA (veredito), não as regras de texto. A lista mostra o
+// veredito, o que o radar fez (ou faria, na sombra) e ganha a aba "Leituras da
+// IA": tudo o que foi lido em cada passada, com o placar e o custo, para
+// conferir o acerto antes de ligar o modo ativo.
+// Com a prop `painel` a mesma lista entra no Meu Painel da responsável (só os
+// casos em aberto e vistos; some quando não há nenhum).
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAlert } from 'dashboard/composables';
 import { frontendURL } from 'dashboard/helper/URLHelper';
 import CrmAPI from 'dashboard/api/crm';
+
+const props = defineProps({
+  // versão enxuta para o Meu Painel (sem configuração, sem auditoria)
+  painel: { type: Boolean, default: false },
+});
 
 const route = useRoute();
 const router = useRouter();
@@ -36,23 +49,124 @@ const load = async () => {
 };
 onMounted(load);
 
-const enabled = computed(() => data.value?.config?.enabled === true);
-const active = computed(() => data.value?.config?.mode === 'ativo');
+// 📡 radar: ligado (sombra ou ativo) ele assume a lista no lugar das regras
+const radar = computed(() => data.value?.radar || {});
+const radarOn = computed(() => radar.value.config?.enabled === true);
+const radarActive = computed(
+  () => radarOn.value && radar.value.config?.mode === 'ativo'
+);
+const watchOn = computed(() => data.value?.config?.enabled === true);
+const enabled = computed(() => watchOn.value || radarOn.value);
+const active = computed(() =>
+  radarOn.value ? radarActive.value : data.value?.config?.mode === 'ativo'
+);
 const counts = computed(() => data.value?.counts || {});
-const rows = computed(() => data.value?.rows || []);
+// quem precisa de gente vem primeiro
+const rows = computed(() =>
+  [...(data.value?.rows || [])].sort(
+    (a, b) => Number(!!b.precisa_gente) - Number(!!a.precisa_gente)
+  )
+);
 
 // em aberto = ninguém viu ainda; vistos = alguém marcou; fechados = agendou, resolveu ou expirou
-const TABS = [
-  { key: 'aberto', label: 'Em aberto' },
-  { key: 'visto', label: 'Vistos' },
-  { key: 'fechado', label: 'Fechados' },
-];
+const TABS = computed(() => {
+  const list = [
+    { key: 'aberto', label: 'Em aberto' },
+    { key: 'visto', label: 'Vistos' },
+  ];
+  if (props.painel) return list;
+  list.push({ key: 'fechado', label: 'Fechados' });
+  if (radarOn.value) list.push({ key: 'leituras', label: 'Leituras da IA' });
+  return list;
+});
 const tabOf = row => {
   if (row.status === 'aberto' || row.status === 'visto') return row.status;
   return 'fechado';
 };
 const tabCount = key => rows.value.filter(r => tabOf(r) === key).length;
 const visible = computed(() => rows.value.filter(r => tabOf(r) === tab.value));
+// no Meu Painel o bloco só aparece quando há alguém esperando
+const show = computed(() => {
+  if (!data.value) return false;
+  if (props.painel)
+    return enabled.value && tabCount('aberto') + tabCount('visto') > 0;
+  return enabled.value || data.value.can_configure;
+});
+const statusChip = computed(() => {
+  if (radarOn.value) {
+    return radarActive.value
+      ? { text: 'radar ativo', tone: 'cv-green' }
+      : { text: 'radar em sombra', tone: 'cv-amber' };
+  }
+  return active.value
+    ? { text: 'vigia ativo', tone: 'cv-green' }
+    : { text: 'vigia em modo lista', tone: 'cv-slate' };
+});
+
+// ── 📡 aba "Leituras da IA" (auditoria do radar; carrega só quando abre) ──
+const audit = ref(null);
+const auditLoading = ref(false);
+const auditFilter = ref('todos');
+const loadAudit = async () => {
+  auditLoading.value = true;
+  try {
+    const { data: body } = await CrmAPI.getSchedulingWatch({ audit: 1 });
+    audit.value = body.radar?.rows || [];
+    data.value = { ...data.value, radar: body.radar };
+  } catch {
+    audit.value = [];
+    useAlert('Não consegui carregar as leituras da IA.');
+  } finally {
+    auditLoading.value = false;
+  }
+};
+const openTab = key => {
+  tab.value = key;
+  if (key === 'leituras' && audit.value === null) loadAudit();
+};
+const vereditos = computed(() => radar.value.vereditos || {});
+const auditCount = key =>
+  (audit.value || []).filter(r => key === 'todos' || r.veredito === key).length;
+const auditRows = computed(() =>
+  (audit.value || []).filter(
+    r => auditFilter.value === 'todos' || r.veredito === auditFilter.value
+  )
+);
+const VERDICT_TONE = {
+  agendar_agora: 'cv-green',
+  retomar: 'cv-blue',
+  equipe: 'cv-amber',
+  encerrar: 'cv-red',
+  adiou: 'cv-slate',
+  nada: 'cv-slate',
+};
+// "Devolveu ao Atendente para retomar" × "Na sombra, faria: …"
+const auditAction = row => {
+  const label = row.acao_rotulo || 'Lido, sem decisão ainda';
+  if (row.feito) return label;
+  // espera (teto, horário, sem modelo) e "nada" não são ação: sem o "faria"
+  const waits = ['nada', 'limite', 'aguardando', 'precisa_modelo'];
+  if (row.modo === 'sombra' && row.acao && !waits.includes(row.acao))
+    return `Na sombra, faria: ${label}`;
+  return label;
+};
+const lastPass = computed(() => (radar.value.passes || [])[0] || null);
+const SCORE = [
+  ['lidas', 'lidas'],
+  ['agendar', 'para agendar'],
+  ['retomadas', 'retomadas'],
+  ['modelos', 'modelos'],
+  ['encerradas', 'encerradas'],
+  ['adiadas', 'adiadas'],
+  ['equipe', 'para a equipe'],
+  ['sem_acao', 'sem ação'],
+];
+const passLabel = pass => {
+  const [date, time] = String(pass.slot || '').split(' ');
+  const [, month, day] = (date || '').split('-');
+  return `${day}/${month} às ${time}`;
+};
+const money = value => `US$ ${Number(value || 0).toFixed(3)}`;
 
 // cor do motivo: quem precisa de gente em âmbar, o que a IA retoma em azul
 const toneOf = row => (row.tipo === 'equipe' ? 'cv-amber' : 'cv-blue');
@@ -82,6 +196,13 @@ const actionText = row => {
       : CLOSED[row.status].label;
   }
   if (row.acao === 'aguardando') {
+    // 📡 caso do radar: o que ele faria (sombra) ou por que está esperando (ativo)
+    if (row.fonte === 'radar' && row.faria) {
+      return radarActive.value || row.espera
+        ? row.faria
+        : `Na sombra, faria: ${row.faria}`;
+    }
+    if (radarOn.value) return 'Aguardando a próxima passada do radar';
     return active.value
       ? 'Aguardando a vez'
       : 'Só na lista (vigia em modo lista)';
@@ -150,31 +271,35 @@ const EMPTY = {
   visto: 'Nenhum caso marcado como visto.',
   fechado: 'Nenhum caso fechado nos últimos 7 dias.',
 };
+const subtitle = computed(() => {
+  if (props.painel)
+    return 'Paciente que quis marcar a avaliação e ficou sem consulta. Quem precisa de você vem primeiro.';
+  if (radarOn.value)
+    return 'Paciente que quis marcar a avaliação e terminou sem consulta. Quem lê as conversas é a IA do radar, nas passadas de horário fixo; os casos fecham sozinhos quando a consulta entra, a equipe assume ou o paciente volta.';
+  return 'Paciente que quis marcar a avaliação e terminou sem consulta. A varredura roda a cada 15 minutos nas caixas do Atendente de Agendamento.';
+});
 </script>
 
 <template>
   <!-- desligado: quem não configura não vê nada; o administrador vê o atalho -->
   <div>
-    <section
-      v-if="data && (enabled || data.can_configure)"
-      class="cv-ag-block cv-quase p-4 sm:p-7 mb-8"
-    >
+    <section v-if="show" class="cv-ag-block cv-quase p-4 sm:p-7 mb-8">
       <div class="flex flex-wrap items-center gap-2.5 mb-1">
         <span class="i-lucide-radar text-lg text-amber-600" />
         <h2 class="cv-ag-block-title !mb-0">Quase agendou</h2>
         <span
           v-if="enabled"
-          class="cv-chip"
-          :class="active ? 'cv-green' : 'cv-slate'"
+          class="cv-chip quase-estado"
+          :class="statusChip.tone"
         >
-          {{ active ? 'vigia ativo' : 'vigia em modo lista' }}
+          {{ statusChip.text }}
         </span>
         <span
           v-if="loading"
           class="i-lucide-loader-2 text-sm animate-spin text-n-slate-10"
         />
         <button
-          v-if="enabled && data.can_configure"
+          v-if="enabled && data.can_configure && !painel"
           class="cv-btn cv-btn-sm sm:ml-auto"
           :disabled="scanning"
           @click="scan"
@@ -183,17 +308,15 @@ const EMPTY = {
           Varrer agora
         </button>
       </div>
-      <p class="cv-ag-block-sub block">
-        Paciente que quis marcar a avaliação e terminou sem consulta. A
-        varredura roda a cada 15 minutos nas caixas do Atendente de Agendamento.
-      </p>
+      <p class="cv-ag-block-sub block quase-sub">{{ subtitle }}</p>
 
       <div
         v-if="!enabled"
         class="cv-sub cv-slate p-4 mt-4 text-xs text-n-slate-11"
       >
-        O vigia do agendamento está <b>desligado</b>. Para ligar: Automações →
-        Agentes de IA → Vigia do agendamento.
+        O vigia e o radar do agendamento estão <b>desligados</b>. Para ligar:
+        Automações → Agentes de IA → Radar do agendamento (ou Vigia do
+        agendamento).
       </div>
 
       <template v-else>
@@ -232,12 +355,12 @@ const EMPTY = {
             </p>
           </div>
           <div class="cv-stat cv-slate text-center">
-            <p class="text-xl font-bold text-n-slate-12 m-0">
-              {{ counts.tarefas || 0 }}
+            <p class="text-xl font-bold text-n-slate-12 m-0 quase-n-gente">
+              {{ counts.precisa_gente || 0 }}
             </p>
             <p class="text-[11px] text-n-slate-10 m-0">
-              tarefas abertas · {{ counts.precisa_modelo || 0 }} precisam de
-              modelo
+              precisam de gente · {{ counts.tarefas || 0 }} tarefas ·
+              {{ counts.precisa_modelo || 0 }} sem modelo
             </p>
           </div>
         </div>
@@ -252,15 +375,137 @@ const EMPTY = {
             :key="t.key"
             class="cv-seg-item"
             :class="tab === t.key ? 'cv-seg-on' : ''"
-            @click="tab = t.key"
+            @click="openTab(t.key)"
           >
             {{ t.label }}
-            <span class="opacity-70">{{ tabCount(t.key) }}</span>
+            <span v-if="t.key !== 'leituras'" class="opacity-70">
+              {{ tabCount(t.key) }}
+            </span>
           </button>
         </div>
 
+        <!-- 📡 item 434: LEITURAS DA IA (auditoria do radar) -->
+        <div v-if="tab === 'leituras'" class="mt-3 quase-leituras">
+          <div v-if="lastPass" class="cv-sub cv-slate p-3 quase-placar">
+            <p class="text-xs font-semibold text-n-slate-12 m-0">
+              Última passada: {{ passLabel(lastPass) }}
+              <span class="font-normal text-n-slate-10">
+                · {{ lastPass.mode === 'ativo' ? 'ativo' : 'sombra' }} ·
+                {{ money(lastPass.custo) }}
+              </span>
+            </p>
+            <p
+              class="text-[11px] text-n-slate-11 mt-1 mb-0 flex flex-wrap gap-x-3 gap-y-0.5"
+            >
+              <span v-for="[key, label] in SCORE" :key="key">
+                <b>{{ lastPass[key] || 0 }}</b> {{ label }}
+              </span>
+            </p>
+          </div>
+          <p class="text-[11px] text-n-slate-10 mt-2 mb-0">
+            O que a IA leu em cada conversa, o que decidiu e o que foi feito. Na
+            sombra nada é enviado: aparece o que ela <b>faria</b>. Abra a
+            conversa e confira se concorda.
+          </p>
+          <div class="cv-seg cv-seg-sm flex-wrap mt-2">
+            <button
+              class="cv-seg-item"
+              :class="auditFilter === 'todos' ? 'cv-seg-on' : ''"
+              @click="auditFilter = 'todos'"
+            >
+              Todas
+              <span class="opacity-70">{{ auditCount('todos') }}</span>
+            </button>
+            <button
+              v-for="(meta, key) in vereditos"
+              :key="key"
+              class="cv-seg-item"
+              :class="auditFilter === key ? 'cv-seg-on' : ''"
+              @click="auditFilter = key"
+            >
+              {{ meta.rotulo }}
+              <span class="opacity-70">{{ auditCount(key) }}</span>
+            </button>
+          </div>
+          <div v-if="auditLoading" class="p-6 text-center text-n-slate-10">
+            <span class="i-lucide-loader-2 text-lg animate-spin" />
+          </div>
+          <div
+            v-else-if="!auditRows.length"
+            class="cv-sub p-6 mt-3 text-center text-n-slate-10"
+          >
+            <p class="text-sm m-0">
+              Nenhuma leitura ainda. Elas aparecem depois da primeira passada.
+            </p>
+          </div>
+          <ul v-else class="list-none p-0 m-0 mt-3 space-y-2">
+            <li
+              v-for="row in auditRows"
+              :key="`l-${row.conversation_id}`"
+              class="cv-row quase-leitura p-3 flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3"
+              :class="VERDICT_TONE[row.veredito] || 'cv-slate'"
+            >
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <p
+                    class="text-sm font-semibold text-n-slate-12 m-0 break-words min-w-0 max-w-full"
+                  >
+                    {{ row.name }}
+                  </p>
+                  <span class="cv-chip">{{ row.rotulo }}</span>
+                  <span class="text-[11px] text-n-slate-10">
+                    {{ row.inbox }} · lida {{ ago(row.lido_at) }}
+                  </span>
+                </div>
+                <p
+                  class="text-xs text-n-slate-11 leading-relaxed mt-1 mb-0 break-words"
+                >
+                  {{ row.leitura }}
+                </p>
+                <p
+                  v-if="row.detalhe?.dia"
+                  class="text-[11px] text-n-slate-11 mt-1 mb-0 break-words"
+                >
+                  Escolheu
+                  {{ row.detalhe.dia.split('-').reverse().join('/') }} às
+                  {{ row.detalhe.hora }} ({{ row.detalhe.unidade }}): "{{
+                    row.detalhe.evidencia
+                  }}"
+                </p>
+                <p
+                  v-else-if="row.detalhe?.retomar_de || row.detalhe?.motivo"
+                  class="text-[11px] text-n-slate-11 mt-1 mb-0 break-words"
+                >
+                  {{ row.detalhe.retomar_de || row.detalhe.motivo }}
+                </p>
+                <p
+                  class="text-[11px] text-n-slate-10 mt-1 mb-0 flex items-start gap-1"
+                >
+                  <span
+                    :class="row.feito ? 'i-lucide-check' : 'i-lucide-eye'"
+                    class="text-xs flex-shrink-0 mt-0.5"
+                  />
+                  <span class="min-w-0 break-words">
+                    <b class="quase-leitura-acao">{{ auditAction(row) }}</b>
+                    <span v-if="row.nota"> · {{ row.nota }}</span>
+                    <span> · confiança {{ row.confianca }}</span>
+                    <span> · {{ money(row.custo) }}</span>
+                  </span>
+                </p>
+              </div>
+              <button
+                class="cv-btn cv-btn-sm flex-shrink-0 self-start"
+                @click="openConversation(row)"
+              >
+                <span class="i-lucide-message-circle text-xs" />
+                Conversa
+              </button>
+            </li>
+          </ul>
+        </div>
+
         <div
-          v-if="!visible.length"
+          v-else-if="!visible.length"
           class="cv-sub p-6 mt-3 text-center text-n-slate-10"
         >
           <span class="i-lucide-badge-check text-2xl block mx-auto mb-1" />
@@ -292,19 +537,24 @@ const EMPTY = {
                 {{ row.resumo }}
               </p>
               <p
-                class="text-[11px] text-n-slate-10 mt-1 mb-0 flex items-center gap-1 flex-wrap"
+                class="text-[11px] text-n-slate-10 mt-1 mb-0 flex items-start gap-1"
               >
-                <span :class="actionIcon(row)" class="text-xs" />
-                <b class="quase-acao">{{ actionText(row) }}</b>
-                <span v-if="row.acao_at && !CLOSED[row.status]">
-                  · {{ ago(row.acao_at) }}
-                </span>
-                <span v-if="row.acao_nota">· {{ row.acao_nota }}</span>
-                <span v-if="row.fechado_motivo">
-                  · {{ row.fechado_motivo }}
-                </span>
-                <span v-if="row.visto_por">
-                  · visto por {{ row.visto_por }}
+                <span
+                  :class="actionIcon(row)"
+                  class="text-xs flex-shrink-0 mt-0.5"
+                />
+                <span class="min-w-0 break-words">
+                  <b class="quase-acao">{{ actionText(row) }}</b>
+                  <span v-if="row.acao_at && !CLOSED[row.status]">
+                    · {{ ago(row.acao_at) }}
+                  </span>
+                  <span v-if="row.acao_nota"> · {{ row.acao_nota }}</span>
+                  <span v-if="row.fechado_motivo">
+                    · {{ row.fechado_motivo }}
+                  </span>
+                  <span v-if="row.visto_por">
+                    · visto por {{ row.visto_por }}
+                  </span>
                 </span>
               </p>
             </div>
@@ -343,7 +593,7 @@ const EMPTY = {
           v-if="data.last_run?.at"
           class="text-[11px] text-n-slate-9 mt-3 mb-0"
         >
-          Última varredura {{ ago(data.last_run.at) }} · lista dos últimos 7
+          Última conferência {{ ago(data.last_run.at) }} · lista dos últimos 7
           dias.
         </p>
       </template>

@@ -66,6 +66,8 @@ import {
   KPI_FAMILIES,
 } from 'dashboard/helper/cevicoKpiPalette';
 import MagnetBoard from 'dashboard/routes/dashboard/business/MagnetBoard.vue';
+// 📡 item 434: quem quis marcar e ficou sem consulta (a mesma lista de Agendamentos)
+import QuaseAgendou from 'dashboard/routes/dashboard/crm/QuaseAgendou.vue';
 import {
   mergeLayout,
   place as placeBlock,
@@ -5434,6 +5436,15 @@ onUnmounted(() => {
       <div v-if="!organizeMode && !estiloClassico" class="cvg-arejado-vitrine">
         <CvVitrine :paineis="vitrinePaineis" lembrar="cevico:vitrine:inicio" />
       </div>
+
+      <!-- 📡 item 434: "Quase agendou" no painel de Agendamento, nos dois estilos
+           (é o que o aviso por WhatsApp chama de "no Meu Painel"). Some quando
+           não há ninguém esperando ou quando a pessoa não vê Agendamentos -->
+      <QuaseAgendou
+        v-if="!organizeMode && panelBase === 'agendamento'"
+        painel
+        class="cv-quase-painel"
+      />
 
       <!-- 🧭 item 337: VISÃO GERAL — as 14 perguntas (dinheiro e médicos só p/ admin).
            19/10 (Guilherme): o Meu Painel novo conta SÓ a CEVICO — o Oftalmofácil

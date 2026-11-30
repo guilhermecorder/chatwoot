@@ -37,6 +37,9 @@ module Crm::AiAgentConfig
     'creative'     => { 'model' => 'claude-sonnet-5', 'effort' => 'high' },   # copy que vai pro anúncio — qualidade importa
     'followup_ia'  => { 'model' => 'claude-sonnet-5', 'effort' => 'low' },    # item 315: cutucada do follow-up escrita pela IA
     'followup_leitor' => { 'model' => 'claude-haiku-4-5', 'effort' => nil },  # 13/10: conversa aberta × encerrada (classificação curta)
+    # 📡 item 434: leitor do radar do agendamento (conversa inteira → veredito). O motor de verdade vem da
+    # configuração do radar (padrão gpt-6-luna); este é o plano B quando a chave da OpenAI não está salva.
+    'radar_agendamento' => { 'model' => 'claude-haiku-5-5', 'effort' => 'medium' },
     'campaigns'    => { 'model' => 'claude-haiku-4-5', 'effort' => nil },   # item 352: resumo diário do Agente de Campanhas (a matemática é do Ruby)
     'motor'        => { 'model' => 'claude-sonnet-5', 'effort' => 'high' }  # item 389: motor de educação, 1x/dia, compara quem agendou × não
   }.merge(

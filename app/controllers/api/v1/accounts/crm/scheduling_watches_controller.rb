@@ -5,22 +5,25 @@
 #   POST scheduling_watch/mark   "Visto" / "Descartar" de um caso
 #   POST scheduling_watch/scan   "Varrer agora" (só administrador)
 # A varredura e as regras moram em Crm::SchedulingWatch.
+#
+# 📡 item 434: o RADAR DO AGENDAMENTO usa a mesma tela e o mesmo endereço.
+#   GET  scheduling_watch?audit=1     + as leituras da IA (o que leu, decidiu e fez)
+#   PUT  scheduling_watch             aceita também `scheduling_radar` (só administrador)
+#   POST scheduling_watch/radar_pass  "Passar agora" (só administrador)
 class Api::V1::Accounts::Crm::SchedulingWatchesController < Api::V1::Accounts::BaseController
-  before_action :require_administrator!, only: [:update, :scan]
+  before_action :require_administrator!, only: [:update, :scan, :radar_pass]
 
   W = Crm::SchedulingWatch
+  R = Crm::SchedulingRadar
+  RADAR_FIELDS = (%w[enabled mode times weekend stage_ids no_card model template] + R::LIMITS.keys).freeze
 
   def show
     render json: payload
   end
 
   def update
-    raw = params.require(:scheduling_watch).permit!.to_h
-    Cevico::SettingMerge.merge_key!(settings, :ai_config, W::CONFIG_KEY) do |current|
-      merged = current.merge(raw.slice('enabled', 'mode', 'hours', 'daily_cap'))
-      merged['notify'] = merge_notify(current['notify'], raw['notify']) if raw['notify'].is_a?(Hash)
-      W.config(W::CONFIG_KEY => merged) # passa pelo mesmo filtro da leitura: só valores válidos ficam gravados
-    end
+    update_watch(params[:scheduling_watch].permit!.to_h) if params[:scheduling_watch].present?
+    update_radar(params[:scheduling_radar].permit!.to_h) if params[:scheduling_radar].present?
     render json: payload
   end
 
@@ -34,13 +37,40 @@ class Api::V1::Accounts::Crm::SchedulingWatchesController < Api::V1::Accounts::B
   end
 
   def scan
-    return render json: { error: 'Ligue o vigia antes de varrer.' }, status: :unprocessable_entity unless W.config(settings.ai_config)['enabled']
+    unless W.config(settings.ai_config)['enabled'] || R.enabled?(settings.ai_config)
+      return render json: { error: 'Ligue o vigia antes de varrer.' }, status: :unprocessable_entity
+    end
 
     Crm::SchedulingWatchJob.perform_later(Current.account.id)
     render json: { queued: true }
   end
 
+  # 📡 "Passar agora": uma passada do radar fora dos horários marcados (vale o
+  # modo em que ele está: na sombra só registra o que faria)
+  def radar_pass
+    return render json: { error: 'Ligue o radar antes de passar.' }, status: :unprocessable_entity unless R.enabled?(settings.ai_config)
+
+    slot = "#{Time.current.in_time_zone(R::TZ).strftime('%Y-%m-%d %H:%M')} manual"
+    Crm::SchedulingRadarJob.perform_later(Current.account.id, slot)
+    render json: { queued: true, slot: slot }
+  end
+
   private
+
+  def update_watch(raw)
+    Cevico::SettingMerge.merge_key!(settings, :ai_config, W::CONFIG_KEY) do |current|
+      merged = current.merge(raw.slice('enabled', 'mode', 'hours', 'daily_cap'))
+      merged['notify'] = merge_notify(current['notify'], raw['notify']) if raw['notify'].is_a?(Hash)
+      W.config(W::CONFIG_KEY => merged) # passa pelo mesmo filtro da leitura: só valores válidos ficam gravados
+    end
+  end
+
+  # só os campos conhecidos, e sempre pelo filtro da leitura (valor fora da faixa cai no padrão)
+  def update_radar(raw)
+    Cevico::SettingMerge.merge_key!(settings, :ai_config, R::CONFIG_KEY) do |current|
+      R.config(R::CONFIG_KEY => current.merge(raw.slice(*RADAR_FIELDS)))
+    end
+  end
 
   def settings
     @settings ||= CrmSetting.find_or_create_by!(account: Current.account)
@@ -71,8 +101,47 @@ class Api::V1::Accounts::Crm::SchedulingWatchesController < Api::V1::Accounts::B
       phase_owners: phase_owners,
       suggested_template: W::SUGGESTED_TEMPLATE,
       last_run: state['last_run'],
-      notices: notices_json(state)
+      notices: notices_json(state),
+      radar: radar_json(ai_config)
     }
+  end
+
+  # 📡 item 434: configuração, placar das passadas e (com ?audit=1) as leituras da IA
+  def radar_json(ai_config) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity
+    cfg = R.config(ai_config)
+    agent = R.agent_config(ai_config)
+    {
+      config: cfg, hours: [R::HOURS.first, R::HOURS.last], limits: R::LIMITS,
+      vereditos: R::VEREDITOS.transform_values { |v| v.slice(:rotulo, :caso) }, acoes: R::ACOES,
+      passes: R.passes(ai_config),
+      next_slot: R.due_slot(cfg),
+      today: R.state(ai_config).dig('days', Time.current.in_time_zone(R::TZ).to_date.to_s) || {},
+      agent_live: agent['enabled'] == true && Crm::ResponderAgentJob.live_mode?(agent),
+      stages: Crm::StageEngine.rows(Current.account, agent).map { |row| radar_stage(cfg, agent, row) },
+      inboxes: radar_inboxes(ai_config, cfg),
+      models: admin? ? radar_models(ai_config) : [],
+      rows: params[:audit].present? ? R.read_conversations(Current.account).map { |conversation| R.row(conversation) } : nil
+    }
+  end
+
+  def radar_stage(cfg, agent, row)
+    stage_id = row[:slot] == Crm::StageEngine::NO_CARD ? nil : row[:slot].to_i
+    { slot: row[:slot], name: row[:name], on: R.stage_covered?(cfg, agent, stage_id) }
+  end
+
+  # cada caixa do radar e se a mensagem modelo da retomada está aprovada nela
+  def radar_inboxes(ai_config, cfg)
+    Current.account.inboxes.where(id: R.inbox_ids(Current.account, ai_config)).order(:id).map do |inbox|
+      template, why = R.template_for(inbox, cfg['template'])
+      { id: inbox.id, name: inbox.name, template_ok: template.present?, template_note: why, template_body: template&.dig('body') }
+    end
+  end
+
+  # motores que a conta pode usar no leitor (só os fornecedores com chave salva)
+  def radar_models(ai_config)
+    Crm::LlmCatalog.catalog(Current.account, ai_config: ai_config).select { |provider| provider[:key_set] }.flat_map do |provider|
+      provider[:models].map { |model| { value: model[:value], label: model[:label], hint: model[:hint] } }
+    end
   end
 
   def admin?

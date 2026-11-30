@@ -34,6 +34,7 @@ import AgentStageEngines from './AgentStageEngines.vue';
 import AgentInboxEngines from './AgentInboxEngines.vue';
 import AgentConsultant from './AgentConsultant.vue';
 import SchedulingWatchCard from './SchedulingWatchCard.vue';
+import SchedulingRadarCard from './SchedulingRadarCard.vue';
 import PeriodRuler from 'dashboard/components-next/cevico/PeriodRuler.vue';
 import {
   PERIOD_PRESETS,
@@ -4580,6 +4581,9 @@ onUnmounted(() => {
             @test="openTestAgent"
             @applied="onGuidanceApplied"
           />
+
+          <!-- 📡 item 434: RADAR DO AGENDAMENTO (passadas em horário fixo; a IA lê e conduz) -->
+          <SchedulingRadarCard />
 
           <!-- 🔎 item 433: VIGIA DO AGENDAMENTO (quem quis marcar e ficou sem consulta) -->
           <SchedulingWatchCard />

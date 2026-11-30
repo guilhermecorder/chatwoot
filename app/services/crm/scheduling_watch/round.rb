@@ -15,6 +15,16 @@
 #
 # Idempotente: cada ação primeiro CARIMBA o caso sob trava (quem carimbou é
 # quem age); rodar duas vezes não manda duas mensagens nem abre duas tarefas.
+#
+# 📡 COM O RADAR DO AGENDAMENTO LIGADO (item 434) as regras de texto ficam em
+# REPOUSO: quem abre os casos e decide a ação é a leitura por IA do radar
+# (Crm::SchedulingRadar::Pass, nas passadas de horário fixo). Esta rodada
+# continua a cada 15 min só para (a) FECHAR os casos que se resolveram (consulta
+# gravada, equipe assumiu, paciente voltou, saiu do alcance), (b) contar quem
+# agendou depois da retomada e (c) conferir, 30 min depois, se a retomada pedida
+# pelo radar saiu (se não saiu, vira tarefa). Caso aberto pelas regras antes de
+# o radar ser ligado continua sendo fechado pelas regras; nenhum caso novo
+# nasce delas e o vigia não inicia ação nenhuma.
 class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
   W = Crm::SchedulingWatch
   SCAN_LIMIT = 600
@@ -31,13 +41,14 @@ class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
     @now = now
     @ai_config = settings.ai_config || {}
     @cfg = W.config(@ai_config)
+    @radar = Crm::SchedulingRadar.config(@ai_config)
     @result = { 'olhadas' => 0, 'novos' => 0, 'fechados' => 0, 'retomadas' => 0, 'tarefas' => 0, 'modelo' => 0 }
   end
 
   def call
-    return @result unless @cfg['enabled']
+    return @result unless @cfg['enabled'] || radar_on?
 
-    seen = scan_recent
+    seen = rules? ? scan_recent : []
     close_leftovers(seen)
     save_last_run
     @result
@@ -49,6 +60,24 @@ class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
     @cfg['mode'] == 'ativo'
   end
 
+  # 📡 item 434: com o radar ligado, as regras de texto não abrem caso nem agem
+  def radar_on?
+    @radar['enabled']
+  end
+
+  def rules?
+    @cfg['enabled'] && !radar_on?
+  end
+
+  def radar_case?(stamp)
+    stamp['fonte'] == 'radar'
+  end
+
+  # alcance da rodada em horas (com o radar ligado vale o maior dos dois)
+  def reach_hours
+    radar_on? ? [@cfg['hours'], @radar['days'] * 24].max : @cfg['hours']
+  end
+
   def inbox_ids
     @inbox_ids ||= W.inbox_ids(@account, @ai_config)
   end
@@ -57,7 +86,7 @@ class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
   def scan_recent
     return [] if inbox_ids.empty?
 
-    since = @now - @cfg['hours'].hours
+    since = @now - reach_hours.hours
     scope = @account.conversations.where(inbox_id: inbox_ids).where('last_activity_at >= ?', since)
                     .includes(:contact).order(last_activity_at: :desc).limit(SCAN_LIMIT)
     scope.map do |conversation|
@@ -68,27 +97,34 @@ class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
 
   # casos abertos que saíram do alcance da varredura (conversa parada há mais
   # tempo que o alcance, ou caixa tirada do atendente): confere e fecha
+  # Com as regras em repouso (radar ligado) não há varredura: a rodada só
+  # passa pelos casos já registrados (abertos, e os fechados dos últimos dias
+  # para contar quem agendou depois da retomada).
   def close_leftovers(seen)
     W.case_conversations(@account, since: 30.days.ago).each do |conversation|
-      next if seen.include?(conversation.id) || !W.open?(W.stamp(conversation))
+      next if seen.include?(conversation.id)
+      next if rules? && !W.open?(W.stamp(conversation))
 
       check(conversation)
     end
   end
 
-  def check(conversation) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+  def check(conversation) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     @result['olhadas'] += 1
     st = W.stamp(conversation)
-    found = W.detect(conversation, now: @now, hours: @cfg['hours'])
+    # regras de texto: sempre com o radar desligado; com ele ligado, só para
+    # fechar o caso que as próprias regras abriram antes
+    by_rules = rules? || (@cfg['enabled'] && W.open?(st) && !radar_case?(st))
+    found = by_rules ? W.detect(conversation, now: @now, hours: @cfg['hours']) : nil
     if W.open?(st)
       return if settle(conversation, st, found)
-    elsif found && !same_case?(st, found)
+    elsif rules? && found && !same_case?(st, found)
       open_case!(conversation, found)
     else
       booked_later!(conversation, st)
     end
     st = W.stamp(conversation) # o carimbo pode ter sido trocado acima
-    act(conversation, st) if active? && st['status'] == 'aberto'
+    act(conversation, st) if st['status'] == 'aberto' && acting?(st)
   rescue StandardError => e
     Rails.logger.error "[#{W::NAME}] conversa #{conversation.id}: #{e.message}"
     Crm::CronHealth.failed!('vigia_agendamento', e, account: @account, item: "conversa #{conversation.id}")
@@ -121,8 +157,9 @@ class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
       return false
     end
     return close_expired!(conversation, stamp) if expired?(conversation)
-    # ainda só registrado (ninguém agiu) e o detector não vê mais problema: fecha
-    return close!(conversation, 'resolvido', 'a conversa andou') if found.nil? && stamp['acao'] == 'aguardando'
+    # ainda só registrado (ninguém agiu) e o detector não vê mais problema: fecha.
+    # Caso do radar não passa pelas regras: quem o fecha é a próxima leitura da IA.
+    return close!(conversation, 'resolvido', 'a conversa andou') if found.nil? && stamp['acao'] == 'aguardando' && !radar_case?(stamp)
 
     refresh_case!(conversation, stamp, found)
     false
@@ -163,6 +200,7 @@ class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
     return close!(conversation, 'resolvido', 'visto pela equipe; saiu do alcance da varredura') if stamp['status'] == 'visto'
     return close!(conversation, 'resolvido', 'a IA retomou e o paciente não respondeu') if stamp['acao'] == 'retomou'
     return close!(conversation, 'resolvido', 'tarefa aberta para a equipe; saiu do alcance da varredura') if stamp['acao'] == 'tarefa'
+    return close!(conversation, 'resolvido', 'mensagem modelo enviada e o paciente não respondeu') if stamp['acao'] == 'modelo_enviado'
 
     close!(conversation, 'expirado', 'saiu do alcance da varredura sem consulta e sem ninguém ver')
   end
@@ -170,7 +208,7 @@ class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
   # a última fala do paciente ficou mais velha que o alcance da varredura
   def expired?(conversation)
     last_in = conversation.messages.where(message_type: :incoming, private: false).maximum(:created_at)
-    last_in.nil? || last_in < @now - @cfg['hours'].hours
+    last_in.nil? || last_in < @now - reach_hours.hours
   end
 
   # o mesmo caso de antes (mesma última mensagem do paciente)? Caso descartado
@@ -208,9 +246,15 @@ class Crm::SchedulingWatch::Round # rubocop:disable Metrics/ClassLength
   end
 
   # ── modo ativo ──────────────────────────────────────────────────────────
+  # quem age neste caso? Caso do radar: só a conferência da retomada, e só com
+  # o radar ATIVO. Caso das regras: o vigia ativo, e só com o radar desligado.
+  def acting?(stamp)
+    radar_case?(stamp) ? Crm::SchedulingRadar.active?(@ai_config) : (active? && !radar_on?)
+  end
+
   def act(conversation, stamp)
     case stamp['acao']
-    when 'aguardando' then first_action(conversation, stamp)
+    when 'aguardando' then first_action(conversation, stamp) unless radar_case?(stamp)
     when 'retomou' then check_resume(conversation, stamp)
     end
   end

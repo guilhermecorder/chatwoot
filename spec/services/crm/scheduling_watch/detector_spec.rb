@@ -168,4 +168,49 @@ RSpec.describe Crm::SchedulingWatch::Detector do
                     [:sistema, 'Oi! Ainda quer agendar?', 100]])
     expect(found[:motivo]).to eq('horario_recusado')
   end
+
+  # 📌 item 434: os falsos positivos provados em 30/11 (58 casos, cerca de um quarto errado)
+  describe 'refino das regras (item 434)' do
+    it '"se quiser, já deixo reservado" e "…, pode ser?" são oferta, não reserva feita', :aggregate_failures do
+      conditional = detect([[:paciente, 'Qual o valor da avaliação?', 300],
+                            [:ia, 'É R$ 150. Tenho segunda 30/11 às 08:30 na Paulista. Se quiser, já deixo reservado pra você.', 299]])
+      expect(conditional&.dig(:motivo)).not_to eq('reservou_sem_gravar')
+
+      question = detect([[:paciente, 'Tem horário segunda de manhã?', 300], [:ia, offer, 299], [:paciente, 'sim', 290],
+                         [:ia, 'Então fico com segunda 30/11 às 08:00. Pode ser?', 289]])
+      expect(question[:motivo]).to eq('a_um_passo')
+
+      prefers = detect([[:paciente, 'quero agendar', 300], [:ia, 'Posso deixar reservado segunda às 08:00. Prefere assim?', 299]])
+      expect(prefers&.dig(:motivo)).not_to eq('reservou_sem_gravar')
+    end
+
+    it 'negativa e adiamento não são "a um passo"', :aggregate_failures do
+      ['Não será possível segunda às 08:00', 'Ela não quer marcar segunda às 08:00', 'Segunda 8h ainda não dá',
+       'Sobre segunda às 08:00, amanhã eu respondo'].each do |text|
+        found = detect([[:paciente, 'Quero agendar', 300], [:ia, offer, 299], [:paciente, text, 290],
+                        [:ia, 'Sem problemas! Qualquer coisa é só me chamar.', 289]])
+        expect(found).to be_nil, "virou caso: #{text}"
+      end
+    end
+
+    it '"ok", "obrigado" e "eu que agradeço" não são paciente sem resposta', :aggregate_failures do
+      ['Ok', 'Obrigada', 'Eu que agradeço', 'Obrigado pela atenção'].each do |text|
+        found = detect([[:paciente, 'Quero agendar', 300], [:ia, 'Fico à disposição, tudo bem?', 299], [:paciente, text, 290]])
+        expect(found).to be_nil, "virou caso: #{text}"
+      end
+      # agradecer depois de uma oferta de horário é despedida; "ok" depois da oferta ainda é resposta
+      expect(detect([[:paciente, 'Quero agendar', 300], [:ia, offer, 299], [:paciente, 'Obrigada', 290]])).to be_nil
+      expect(detect([[:paciente, 'Quero agendar', 300], [:ia, offer, 299], [:paciente, 'Ok', 290]])).to include(motivo: 'sem_resposta')
+    end
+
+    it '"quero atendimento humano" é caso da equipe', :aggregate_failures do
+      waiting = detect([[:paciente, 'Quero agendar', 300], [:ia, offer, 299], [:paciente, 'Quero atendimento humano', 290]])
+      expect(waiting).to include(motivo: 'pediu_humano', tipo: 'equipe')
+      expect(waiting[:rotulo]).to eq('Pediu para falar com uma pessoa')
+      answered = detect([[:paciente, 'Quero falar com uma atendente segunda às 08:00', 290], [:ia, 'Claro, já aviso a equipe.', 289]])
+      expect(answered).to include(motivo: 'pediu_humano', tipo: 'equipe')
+      seen = detect([[:paciente, 'Quero atendimento humano', 290], [:equipe, 'Oi, sou a Vaneide!', 280]])
+      expect(seen).to be_nil
+    end
+  end
 end

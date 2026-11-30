@@ -136,7 +136,8 @@ RSpec.describe Crm::CronHealth do
 
     it 'follow-up: 1 conversa com erro entre várias não marca o robô "com erro"; metade ou mais marca', :aggregate_failures do
       convs = create_list(:conversation, 4, account: account)
-      bot = instance_double(Crm::FollowupBot, account: account, within_window?: true, ordered_steps: [:etapa])
+      # (item 434: o dublê ganhou `id`: desde o ritmo por número, item 345, a rodada agrupa as conversas por robô)
+      bot = instance_double(Crm::FollowupBot, id: 1, account: account, within_window?: true, ordered_steps: [:etapa])
       run_with_failures = lambda do |bad|
         job = Crm::FollowupBotJob.new
         allow(job).to receive_messages(send_hours: 0..23, conversations: Conversation.where(id: convs.map(&:id)),

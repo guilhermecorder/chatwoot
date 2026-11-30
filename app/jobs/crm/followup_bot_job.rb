@@ -107,16 +107,21 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
   PACE_SLICE = 100         # conversas carregadas por vez ao andar na fila da rodada
   WINDOW_HOURS = 24        # janela de atendimento do WhatsApp (prioridade da fila)
   # mensagens que contam no ritmo: cutucadas de qualquer robô + reativações
+  # 📡 item 434: a mensagem modelo do radar do agendamento também conta no ritmo do número
   PACE_MESSAGES_SQL = "(messages.additional_attributes ->> 'cevico_followup_bot_id' IS NOT NULL " \
-                      "OR messages.additional_attributes ->> 'cevico_followup_reativacao' = 'true')".freeze
+                      "OR messages.additional_attributes ->> 'cevico_followup_reativacao' = 'true' " \
+                      "OR messages.additional_attributes ->> 'cevico_radar_agendamento' = 'true')".freeze
   # 📦 mensagens de saída que NÃO são disparo em massa (campanha e plano de
   # Reativação = cevico_auto 'Campaign'; Segmentação = cevico_segment; tela de
   # Indicações = cevico_auto 'indicacao' / cevico_indicacao). Ver #silence_anchor.
+  # 📡 item 434: a mensagem modelo do radar do agendamento (cevico_radar_agendamento)
+  # também não é "o atendimento falando": não reinicia a cadência.
   BULK_ATTRS = "COALESCE(messages.additional_attributes, '{}'::jsonb)".freeze
   NOT_BULK_SQL = "(COALESCE(messages.additional_attributes ->> 'cevico_auto', '') NOT IN ('Campaign', 'indicacao') " \
                  "AND NOT jsonb_exists(#{BULK_ATTRS}, 'cevico_reactivation') " \
                  "AND NOT jsonb_exists(#{BULK_ATTRS}, 'cevico_segment') " \
-                 "AND NOT jsonb_exists(#{BULK_ATTRS}, 'cevico_indicacao'))".freeze
+                 "AND NOT jsonb_exists(#{BULK_ATTRS}, 'cevico_indicacao') " \
+                 "AND NOT jsonb_exists(#{BULK_ATTRS}, 'cevico_radar_agendamento'))".freeze
   STOP_LABELS_FIXED = %w[nao_perturbe].freeze
   STOP_LABEL_PREFIXES = %w[perda_].freeze
   NEXT_STATUSES = %w[proxima aguardando].freeze # etapas que ainda vão sair (previsão)
@@ -149,8 +154,17 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     'entrega_falhou' => 'a última cutucada não foi entregue (possível bloqueio) — o robô parou',
     'fim_de_semana' => 'fim de semana: só cutuca quem escreveu no mesmo dia',
     # 🚦 item 345
-    'ritmo' => 'na fila do ritmo de envio (limite de mensagens por número) — sai nas próximas rodadas'
+    'ritmo' => 'na fila do ritmo de envio (limite de mensagens por número) — sai nas próximas rodadas',
+    # 📡 item 434
+    'radar_agendamento' => 'o radar do agendamento conduz esta conversa: as cutucadas do meio não saem'
   }.freeze
+  RADAR_NOTE = 'não enviada: o radar do agendamento conduz esta conversa'.freeze
+
+  # 📌 item 434: etiqueta de encerramento vista de fora (radar do agendamento).
+  # later_ok: "me chama mais pra frente" (perda_momento_futuro) não barra.
+  def self.stop_label?(account, conversation, later_ok: false)
+    new.send(:stop_label?, account, conversation, later_ok: later_ok)
+  end
 
   # 🚦 item 345: ritmo de envio normalizado — o controlador grava por aqui
   # também. Campo ausente, inválido ou fora da faixa → padrão (5 a cada 5 min);
@@ -560,6 +574,15 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     state = followup_state(conversation, bot, anchor, stage_entered)
     pending = pending_steps(bot, conversation, steps, state, anchor, stage_entered, now)
     pending = cold_lead_steps(pending, steps) if plan[:cold]
+    # 📡 item 434: com o RADAR DO AGENDAMENTO ativo nesta coluna, as cutucadas de
+    # texto do meio (depois do primeiro toque e antes das etapas longas) não
+    # saem: quem retoma é o radar, lendo a conversa. As vencidas são marcadas
+    # como tratadas; as que ainda não venceram só saem da fila desta rodada.
+    if radar_conducts?(bot, conversation, now)
+      replaced, pending = pending.partition { |d| Crm::SchedulingRadar.replaces_step?(d[:step]) }
+      replaced.select { |d| d[:overdue] >= 0 }.each { |d| plan[:handled] << d.merge(note: "#{step_label(d[:step])} #{RADAR_NOTE}") }
+      plan[:radar] = replaced.any?
+    end
     plan.merge!(anchor: anchor, state: state, pending: pending)
 
     due, waiting = pending.partition { |d| d[:overdue] >= 0 }
@@ -606,6 +629,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     return 'momento_perdido' if stale.any?
     return 'janela_whatsapp' if unreachable.any?
     return 'protegida_por_etiqueta' if blocked.any?
+    return 'radar_agendamento' if plan[:pending].empty? && plan[:radar]
     return (plan[:cold] ? 'lead_frio' : 'cadencia_completa') if plan[:pending].empty?
     return 'fim_de_semana' if plan[:wait][:weekend]
 
@@ -645,6 +669,20 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     held = chosen.merge(due_at: retry_at)
     plan[:pending] = plan[:pending].map { |d| d[:index] == chosen[:index] ? held : d }
     plan.merge(reason: reason, wait: held)
+  end
+
+  # 📡 item 434: o radar do agendamento está ATIVO e conduz esta conversa?
+  # (uma conferência por conversa por rodada; a config da conta é lida uma vez)
+  def radar_conducts?(bot, conversation, now = Time.current) # rubocop:disable Metrics/CyclomaticComplexity
+    @radar_conducts ||= {}
+    return @radar_conducts[conversation.id] if @radar_conducts.key?(conversation.id)
+
+    @radar_ai_config ||= {}
+    ai_config = (@radar_ai_config[bot.account.id] ||= CrmSetting.find_by(account_id: bot.account.id)&.ai_config || {})
+    @radar_conducts[conversation.id] = Crm::SchedulingRadar.conducts?(bot.account, conversation, ai_config: ai_config, now: now)
+  rescue StandardError => e
+    Rails.logger.warn("[CEVICO followup] radar do agendamento (conversa #{conversation.id}): #{e.message}")
+    false
   end
 
   # ── 🧠 FOLLOW-UP INTELIGENTE (13/10) ──────────────────────────────────────
@@ -736,7 +774,9 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
       days = smart(conversation.account).dig('reativacao', 'dias').to_i.clamp(1, 60)
       data['reativar_em'] = days.days.from_now.iso8601
     end
-    Crm::FollowupClosure.save!(conversation, data)
+    # 📌 item 434: leitura nova SUBSTITUI a antiga (o carimbo `reativacao` de um
+    # adiamento passado não pode impedir a chamada de volta de quem adiou de novo)
+    Crm::FollowupClosure.record!(conversation, data)
     return nil if situacao == 'aberta'
 
     Crm::FollowupClosure.apply_refusal!(conversation, result[:motivo]) if situacao == 'recusou'
@@ -809,7 +849,8 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     return 'paciente_voltou' if conversation.messages.where(message_type: :incoming).exists?(['created_at > ?', Time.zone.parse(data['at'].to_s)])
     return 'parceiro' if Crm::PartnerGuard.partner_conversation?(conversation) ||
                          Crm::PartnerGuard.partner_inbox_ids(conversation.account).include?(conversation.inbox_id)
-    return 'etiqueta' if stop_label?(conversation.account, conversation)
+    # 📌 item 434: "me chama mais pra frente" (perda_momento_futuro) não barra a chamada de volta
+    return 'etiqueta' if stop_label?(conversation.account, conversation, later_ok: true)
     return 'pausado' if paused_for_patient?(conversation)
     return 'ia_desligada_de_vez' if Crm::AiBlock.conversation_blocked?(conversation)
 
@@ -1050,8 +1091,9 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
   end
 
   # contato OU conversa com etiqueta de encerramento → nenhum robô cutuca
-  def stop_label?(account, conversation)
+  def stop_label?(account, conversation, later_ok: false)
     labels = all_labels_for(conversation).map(&:downcase)
+    labels -= [Crm::FollowupClosure::LATER_LABEL] if later_ok
     return false if labels.empty?
     return true if labels.intersect?(STOP_LABELS_FIXED)
     return true if labels.any? { |l| STOP_LABEL_PREFIXES.any? { |p| l.start_with?(p) } }

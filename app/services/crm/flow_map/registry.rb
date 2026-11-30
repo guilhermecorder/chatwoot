@@ -25,6 +25,7 @@ module Crm::FlowMap::Registry
     Crm::FlowMap::Flows::FollowupBots,
     Crm::FlowMap::Flows::FollowupReader, # 🧠 13/10
     Crm::FlowMap::Flows::FollowupAi,     # item 315
+    Crm::FlowMap::Flows::RadarAgendamento, # 📡 item 434
     # Vendas e fechamento
     Crm::FlowMap::Flows::Sales,
     Crm::FlowMap::Flows::Closing,

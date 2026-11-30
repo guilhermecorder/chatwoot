@@ -41,8 +41,11 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
     /\bnao (quero|queremos|tenho interesse|temos interesse|vou querer|vou mais|preciso mais|vou poder ir)\b/,
     /\bsem interesse\b|\bperdi o interesse\b/,
     /\bja (marquei|agendei|consultei|fiz|resolvi|passei|operei) (em|com|n[oa]|numa|num) outr/,
+    # 📌 item 434 (falsos "a um passo" de 30/11): "não será possível", "ela não quer marcar"
+    /\bnao (sera|vai ser|vai dar|e|esta sendo) (mais )?possivel\b|\bnao (quer|querem) (mais )?(marcar|agendar|ir|fazer|operar)\b/,
     /\b(nao|para de|pare de|parem de) (me )?(mand[ae]r?|envi[ae]r?|cham[ae]r?) mais\b|\bme (tira|remove|exclui) d/
   )
+  LATER_DAYS = 'segunda|terca|quarta|quinta|sexta|semana que vem'.freeze
   # adiou ou desistiu por ora (o follow-up de "quem adiou" cuida)
   SOFT_NO_RE = Regexp.union(
     /\b(vou|vamos|deixa eu|preciso) (pensar|ver|conversar|confirmar|verificar|olhar|analisar)\b/,
@@ -51,7 +54,15 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
     /\beu (vejo|olho|verifico|penso|confirmo) (e|com|aqui|direitinho|certinho|depois|melhor|isso)\b/,
     /\b(mais pra frente|mais para frente|agora nao|no momento nao|por enquanto nao|fica pra depois|fica para depois|fica pra proxima)\b/,
     /\b(deixa|deixar) (pra la|para la|quieto|assim|pra depois|para depois)\b|\bentao (deixa|nao|esquece)\b|\bdesist/,
-    /\b(muito|achei|ficou|esta|ta) caro\b|\bnao (tenho|consigo|vou conseguir) (condic|como pagar|dinheiro)/
+    /\b(muito|achei|ficou|esta|ta) caro\b|\bnao (tenho|consigo|vou conseguir) (condic|como pagar|dinheiro)/,
+    # 📌 item 434: "ainda não dá", "amanhã eu respondo", "segunda eu confirmo"
+    /\bainda nao (da|deu|posso|consigo|tenho|sei|decidi)\b/,
+    /\b(amanha|hoje a noite|a noite|mais tarde|depois|#{LATER_DAYS}) (eu |a gente )?(te |lhe )?(respondo|confirmo|aviso|falo|vejo|retorno|digo)\b/
+  )
+  # 📌 item 434: pediu uma PESSOA ("quero atendimento humano") = caso da equipe
+  HUMAN_RE = Regexp.union(
+    /\b(atendimento|atendente|suporte) human[oa]\b|\bquero (um |uma )?(human[oa]|pessoa|atendente)\b/,
+    /\bfalar com (um |uma |uma pessoa|alguem|algum|a |o )?(atendente|human[oa]|pessoa|recepcao|secretaria|responsavel|gerente)\b/
   )
   # a IA escreveu que está reservado / marcado
   PROMISE_RE = Regexp.union(
@@ -61,8 +72,11 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
     /\bconsulta (ja )?(esta |ficou |fica )?(agendada|marcada|confirmada|reservada)\b/,
     /\bhorario (ja )?(esta |fica |ficou )(reservado|garantido|seu|separado)\b|\bdeu certo\b/
   )
-  # "assim já deixo reservado", "posso deixar reservado?": condição, não promessa
-  CONDITION_RE = /\b(assim|para eu|pra eu|para que|pra que|posso|podemos|quer que|gostaria que|se voce|se vc|caso|quando voce|antes de|para|pra)\b/
+  # "assim já deixo reservado", "posso deixar reservado?", "se quiser, já deixo reservado": condição, não promessa
+  CONDITION_WORDS = ['assim', 'para eu', 'pra eu', 'para que', 'pra que', 'posso', 'podemos', 'quer que', 'gostaria que', 'se voce',
+                     'se vc', 'se quiser', 'se preferir', 'se desejar', 'se der', 'se for', 'caso', 'quando voce', 'antes de', 'para',
+                     'pra'].freeze
+  CONDITION_RE = /\b(#{CONDITION_WORDS.join('|')})\b/
   # a IA negou dia, horário ou unidade
   NO_WHAT = '(vaga|vagas|horario|horarios|atendimento|disponibilidade|encaixe|agenda)'.freeze
   NO_WHEN = '(aos?|nos?|nas?|de|em|neste|nesse|nesta|nessa|durante|apos|depois|ate)'.freeze
@@ -90,7 +104,16 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
   # despedida/agradecimento: não é pedido sem resposta
   CLOSING_WORDS = %w[ok okay obrigado obrigada obg brigado brigada valeu vlw blz beleza ta bom boa tudo bem certo entendi perfeito
                      combinado ate mais tchau noite tarde dia de nada muito por enquanto e so isso deus abencoe amem igualmente
-                     agradeco otimo show legal].to_set.freeze
+                     agradeco otimo show legal eu que voce voces vc tb tambem agradecido agradecida gratidao imagina joia
+                     pela pelo atencao a o].to_set.freeze
+  # 📌 item 434: agradecer não é aceitar. "Obrigada" depois de uma oferta de
+  # horário é despedida; só "ok / pode ser / combinado" responde à oferta.
+  THANKS_WORDS = %w[obrigado obrigada obg brigado brigada valeu vlw agradeco agradecido agradecida gratidao tchau amem igualmente].to_set.freeze
+  # a pergunta da IA era sobre marcar? (só então um "ok" curto é resposta e não despedida)
+  BOOKING_ASK_WORDS = ['agendar', 'agendo', 'agendamos', 'marcar', 'marco', 'marcamos', 'reservar', 'reservo', 'reservado', 'horario',
+                       'horarios', 'avaliacao', 'consulta', 'prefere', 'qual dia', 'qual unidade', 'qual periodo', 'pode ser',
+                       'fico com'].freeze
+  BOOKING_ASK_RE = /\b(#{BOOKING_ASK_WORDS.join('|')})\b/
 
   MOTIVOS = Crm::SchedulingWatch::MOTIVOS
 
@@ -147,6 +170,7 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
   def ai_last_case # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     return nil if @now - @tail.last.at < QUIET_AI
     return nil if @pat_text.match?(HARD_NO_RE)
+    return human_case if @pat_text.match?(HUMAN_RE)
 
     if (m = @ai_after.find { |a| fixed?(a) })
       return build('horario_recusado', m.at, "O sistema recusou o horário e pediu outra escolha. #{quote('IA', m)} O paciente não respondeu.")
@@ -171,6 +195,7 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
   def patient_last_case # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Metrics/MethodLength
     return nil if @now - @tail.last.at < WAIT_PATIENT
     return nil if @pat_text.match?(HARD_NO_RE)
+    return human_case if @pat_text.match?(HUMAN_RE)
 
     soft_no = @pat_text.match?(SOFT_NO_RE)
     if soft_no
@@ -220,6 +245,11 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
           "O paciente escolheu e a conversa parou a um passo. #{quote('Paciente', @pat_block.last)} #{quote('IA', asked)}")
   end
 
+  # 📌 item 434: o paciente pediu uma pessoa e ninguém da equipe falou depois
+  def human_case
+    build('pediu_humano', @pat_block.last.at, "O paciente pediu para falar com uma pessoa. #{quote('Paciente', @pat_block.last)}")
+  end
+
   # a IA chamou a equipe, ninguém assumiu e o paciente queria marcar
   def handoff_case
     note = @messages.reverse.find { |m| m.from == :nota_humano && (@team_at.nil? || m.at > @team_at) }
@@ -249,6 +279,9 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
   # agendamento logo antes (com a nota, a promessa foi cumprida)
   def promise?(message)
     return false if fixed?(message) || backed?(message)
+    # 📌 item 434: "Então fico com amanhã às 08:30. Pode ser?" ainda é pergunta:
+    # mensagem que termina perguntando não é reserva feita
+    return false if message.text.to_s.strip.end_with?('?')
 
     sentences(message).any? do |text, question|
       match = text.match(PROMISE_RE)
@@ -297,6 +330,11 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
     @turns.any? { |m| m.from != :paciente && m.id < @pat_block.first.id && offer?(m) }
   end
 
+  # a IA perguntou algo sobre marcar ("posso agendar?", "qual horário prefere?")
+  def booking_question?(message)
+    message.text.to_s.strip.end_with?('?') && norm(message.text).match?(BOOKING_ASK_RE)
+  end
+
   # deu sinal de querer marcar em algum momento da janela?
   def intent?
     return true if choice?
@@ -307,12 +345,13 @@ class Crm::SchedulingWatch::Detector # rubocop:disable Metrics/ClassLength
 
   # só agradecimento/despedida — a não ser que seja a resposta a uma pergunta
   # ou oferta da IA ("pode ser segunda às 8h?" → "ok")
-  def closing?
+  def closing? # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     words = @pat_text.scan(/[a-z]+/)
     return false if words.empty? && @pat_text.match?(/\d/)
     return false unless words.all? { |w| CLOSING_WORDS.include?(w) }
+    return true if words.any? { |w| THANKS_WORDS.include?(w) } # agradeceu: é despedida, mesmo depois de uma oferta
 
     last_ai = @ai_before.last
-    !(last_ai && (last_ai.text.to_s.strip.end_with?('?') || offer?(last_ai)))
+    !(last_ai && (offer?(last_ai) || booking_question?(last_ai)))
   end
 end

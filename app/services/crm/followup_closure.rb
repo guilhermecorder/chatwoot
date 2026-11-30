@@ -20,12 +20,39 @@ module Crm::FollowupClosure
   # ativa reativa: campanhas, régua, NPS, Colheitadeira, ligação, follow-up)
   REFUSAL_LABEL = 'perda_sem_interesse'.freeze
 
-  # [id, carimbo_encerrou] da última fala real da clínica (nil se não houver)
+  # 📌 item 434 (30/11): MENSAGEM DE ROTINA = texto padrão da equipe que não é
+  # atendimento (não pergunta, não oferece, não responde nada do caso). Em
+  # produção a recepção manda a quase todo contato "Vou te pedir a gentileza de
+  # salvar meu número, pra me encontrar com mais facilidade…". Antes ela contava
+  # como "a clínica falou de novo": a leitura guardada perdia a validade e a
+  # chamada de volta de quem adiou virava `conversa_mudou` (86 casos provados em
+  # 30/11). Agora não conta como fala da clínica: nem para a leitura, nem para a
+  # reativação, nem como "a equipe assumiu" no vigia e no radar do agendamento.
+  # Para acrescentar outra frase de rotina: uma linha aqui (sem acento, minúsculo).
+  ROUTINE_PATTERNS = [
+    'salvar (o )?(meu|nosso|esse|este) (numero|contato)'
+  ].freeze
+  ROUTINE_RE = Regexp.union(ROUTINE_PATTERNS.map { |pattern| Regexp.new(pattern) })
+  # a mesma lista para o banco (texto sem acento e minúsculo, sem depender de extensão)
+  ROUTINE_SQL = ROUTINE_PATTERNS.map do |pattern|
+    "translate(lower(COALESCE(messages.content, '')), 'áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ', 'aaaaeeioooucaaaaeeiooouc') ~ '#{pattern}'"
+  end.join(' OR ').freeze
+
+  def routine?(text)
+    plain = text.to_s.unicode_normalize(:nfd).gsub(/\p{Mn}/, '').downcase
+    plain.match?(ROUTINE_RE)
+  end
+
+  # [id, carimbo_encerrou] da última fala real da clínica (nil se não houver).
+  # Não contam: cutucada de robô, reativação de quem adiou, mensagem modelo do
+  # radar do agendamento (item 434) e mensagem de rotina da equipe.
   def last_clinic(conversation)
     conversation.messages
                 .where(message_type: :outgoing, private: false)
                 .where("messages.additional_attributes ->> 'cevico_followup_bot_id' IS NULL")
                 .where("messages.additional_attributes ->> 'cevico_followup_reativacao' IS NULL")
+                .where("messages.additional_attributes ->> 'cevico_radar_agendamento' IS NULL")
+                .where.not(ROUTINE_SQL)
                 .reorder(id: :desc)
                 .pick(:id, Arel.sql("messages.additional_attributes ->> 'cevico_encerrou'"))
   end
@@ -45,6 +72,21 @@ module Crm::FollowupClosure
       attrs.merge(ATTR => (attrs[ATTR] || {}).merge(data.stringify_keys))
     end
   end
+
+  # 📌 item 434: LEITURA NOVA substitui a antiga INTEIRA. Antes a leitura nova
+  # era somada à antiga e o carimbo `reativacao` de um adiamento passado ficava
+  # lá: quem adiava de novo nunca mais era chamado de volta (a busca da
+  # reativação só pega quem não tem carimbo).
+  def record!(conversation, data)
+    Cevico::AttributeMerge.merge!(conversation) { |attrs| attrs.merge(ATTR => data.stringify_keys.compact) }
+  end
+
+  # ── etiquetas ───────────────────────────────────────────────────────────
+  # "me chama mais pra frente": é adiamento, não perda. Nenhuma cutucada sai
+  # (continua valendo como etiqueta de parada dos robôs), mas a chamada de volta
+  # combinada (reativação de quem adiou) e o radar do agendamento não são
+  # barrados por ela. Item 434.
+  LATER_LABEL = 'perda_momento_futuro'.freeze
 
   # recusa: etiqueta no CONTATO (vale para todas as conversas) + nota visível à equipe
   def apply_refusal!(conversation, motivo)

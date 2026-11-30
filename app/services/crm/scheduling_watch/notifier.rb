@@ -21,9 +21,16 @@
 # telefone bate com um cadastro que tem consulta, card ou cirurgia, não envia.
 # O contato dela fica marcado como celular da equipe (a mesma marca do "Testar
 # no meu número" da jornada): não ganha card no funil e nenhuma IA responde.
+#
+# 📡 COM O RADAR DO AGENDAMENTO LIGADO (item 434): o aviso sai logo DEPOIS da
+# passada daquele horário (quem chama é o Crm::SchedulingRadarJob, com
+# after_pass: true) e conta só o que sobrou para GENTE: caso do tipo equipe,
+# tarefa aberta ou paciente fora das 24 h sem mensagem modelo. Se a passada não
+# terminar em 40 min, o aviso sai mesmo assim pela rodada de 15 min.
 class Crm::SchedulingWatch::Notifier
   W = Crm::SchedulingWatch
   GRACE = 60.minutes # a rodada atrasou? o aviso das 11h ainda sai até 12h
+  RADAR_WAIT = 40.minutes # quanto o aviso espera a passada do radar do mesmo horário
   LOG_CAP = 40
   LOG_KEY = 'notify_log'.freeze
   SOURCE_NAME = 'Aviso do vigia do agendamento'.freeze
@@ -35,14 +42,16 @@ class Crm::SchedulingWatch::Notifier
     @now = now.in_time_zone(W::TZ)
     @cfg = W.config(settings.ai_config)
     @notify = @cfg['notify']
+    @radar = Crm::SchedulingRadar.config(settings.ai_config)
   end
 
   # devolve a lista do que aconteceu nesta rodada: [{ fase, status, reason }]
-  def call
-    return [] unless @cfg['enabled'] && @notify['enabled']
+  def call(after_pass: false) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    return [] unless (@cfg['enabled'] || @radar['enabled']) && @notify['enabled']
 
     slot = current_slot
     return [] if slot.nil?
+    return [] if !after_pass && waiting_radar?(slot)
 
     @notify['phases'].filter_map { |fase, person| deliver(fase, person, slot) if person['enabled'] }
   end
@@ -61,8 +70,18 @@ class Crm::SchedulingWatch::Notifier
 
   private
 
+  # o radar tem passada marcada para ESTE horário, ela ainda não terminou e
+  # ainda está no prazo? então o aviso espera por ela
+  def waiting_radar?(slot)
+    return false unless @radar['enabled'] && @radar['times'].include?(slot.last(5)) && Crm::SchedulingRadar.radar_day?(@radar, @now)
+    return false if @now >= Crm::SchedulingRadar.slot_time(@now, slot.last(5)) + RADAR_WAIT
+
+    entry = Crm::SchedulingRadar.pass_entry(Crm::SchedulingRadar.state(@settings.ai_config), slot)
+    entry.blank? || entry['status'] == 'rodando'
+  end
+
   def deliver(fase, person, slot) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength
-    cases = W.open_cases(@account, fase: fase)
+    cases = W.open_cases(@account, fase: fase, team_only: @radar['enabled'])
     return nil if cases.empty? || sent?(slot, fase)
 
     reason = missing_setup(person)

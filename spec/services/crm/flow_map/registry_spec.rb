@@ -25,6 +25,7 @@ RSpec.describe Crm::FlowMap::Registry do
       'Crm::WhatsappPricingSyncJob' => 'whatsapp_spend', # 💸 item 303
       'Crm::ResponderRescueJob' => 'atendente_agendamento', # 🛟 item 291 (faltava no mapa)
       'Crm::SchedulingWatchJob' => 'atendente_agendamento', # 🔎 item 433: vigia do agendamento
+      'Crm::SchedulingRadarJob' => 'radar_agendamento', # 📡 item 434: passada do radar (chamada pela rodada do vigia, sem cron próprio)
       'Crm::AppointmentReminderSendJob' => 'reminders',
       'Crm::NpsSurveySendJob' => 'nps_survey',
       'Crm::JourneyRunJob' => 'journey',

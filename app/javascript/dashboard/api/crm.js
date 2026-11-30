@@ -162,8 +162,21 @@ class CrmAPI extends ApiClient {
   }
 
   // 🔎 item 433: vigia do agendamento — lista "Quase agendou" + configuração
-  getSchedulingWatch() {
-    return axios.get(`${this.url}/scheduling_watch`);
+  // 📡 item 434: com { audit: 1 } vêm também as leituras da IA do radar
+  getSchedulingWatch(params = {}) {
+    return axios.get(`${this.url}/scheduling_watch`, { params });
+  }
+
+  // 📡 item 434: configuração do radar do agendamento (mesmo endereço do vigia)
+  updateSchedulingRadar(data) {
+    return axios.put(`${this.url}/scheduling_watch`, {
+      scheduling_radar: data,
+    });
+  }
+
+  // 📡 item 434: "Passar agora" (uma passada fora dos horários marcados)
+  runSchedulingRadarPass() {
+    return axios.post(`${this.url}/scheduling_watch/radar_pass`);
   }
 
   updateSchedulingWatch(data) {
@@ -411,7 +424,13 @@ class CrmAPI extends ApiClient {
 
   // 🩺 Agendamento Eficiente 1.0: avaliações por hora, a cada 15 min e o que a tela faz
   // 🗂️ agendas independentes (28/11): + minutos da grade de avaliação e da de retorno/pós-op
-  updateAgendaEvaluations({ hourly, quarter, screenMode, evalStep, followStep }) {
+  updateAgendaEvaluations({
+    hourly,
+    quarter,
+    screenMode,
+    evalStep,
+    followStep,
+  }) {
     return axios.post(`${this.url}/settings/update_agenda`, {
       hourly_evaluations: hourly,
       quarter_evaluations: quarter,

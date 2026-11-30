@@ -43,15 +43,23 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
     'a_um_passo' => { rotulo: 'Escolheu e ficou a um passo', tipo: 'sistema', curto: 'a um passo de marcar' },
     'sem_resposta' => { rotulo: 'Sem resposta', tipo: 'sistema', curto: 'sem resposta' },
     'negado' => { rotulo: 'Dia, horário ou unidade negados', tipo: 'equipe', curto: 'com dia ou horário negado' },
-    'nao_atende' => { rotulo: 'Pedido que a clínica não atende', tipo: 'equipe', curto: 'com pedido fora do atendimento' }
+    'nao_atende' => { rotulo: 'Pedido que a clínica não atende', tipo: 'equipe', curto: 'com pedido fora do atendimento' },
+    'pediu_humano' => { rotulo: 'Pediu para falar com uma pessoa', tipo: 'equipe', curto: 'pedindo uma pessoa' }, # 📌 item 434
+    # 📡 item 434: casos abertos pelo RADAR do agendamento (veredito da IA, não regra de texto)
+    'agendar_agora' => { rotulo: 'Escolheu o horário e não foi gravado', tipo: 'sistema', curto: 'com horário escolhido sem gravar' },
+    'retomar' => { rotulo: 'Parou no meio do agendamento', tipo: 'sistema', curto: 'parados no meio do agendamento' },
+    'equipe' => { rotulo: 'Precisa de uma pessoa da equipe', tipo: 'equipe', curto: 'esperando uma pessoa da equipe' }
   }.freeze
   # o que o vigia fez com o caso
   ACOES = {
     'aguardando' => 'Aguardando',
     'retomou' => 'IA retomou',
     'tarefa' => 'Abriu tarefa',
-    'modelo' => 'Precisa de mensagem modelo'
+    'modelo' => 'Precisa de mensagem modelo',
+    'modelo_enviado' => 'Mensagem modelo enviada' # 📡 item 434
   }.freeze
+  # ações em que o caso está com GENTE (o aviso às responsáveis conta só estes quando o radar está ligado)
+  TEAM_ACTIONS = %w[tarefa modelo].freeze
   OPEN_STATUSES = %w[aberto visto].freeze
   # as fases da jornada (as mesmas dos painéis: agenda_config.panel_owners)
   FASES = {
@@ -203,7 +211,7 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
   end
 
   # quem falou: paciente, IA, equipe ou nota do sistema que interessa
-  def author(message) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+  def author(message) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     if message.activity?
       return :nota_agendou if message.content.to_s.include?(' agendou: ')
       return :nota_humano if message.content.to_s.include?('pediu ATENDIMENTO HUMANO')
@@ -218,6 +226,9 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
     return :ia if Crm::ResponderAgentJob::TEXT_AGENT_KEYS.include?(attrs['cevico_ia_agent'].to_s)
     # lembrete, follow-up, campanha, jornada, mensagem modelo: não é conversa
     return nil if attrs['template_params'].present? || CrmListener::AUTOMATED_MARKS.any? { |k| attrs[k].present? }
+    # 📌 item 434: texto de rotina da equipe ("salvar meu número") não é atendimento:
+    # não encerra o assunto nem conta como "a equipe assumiu"
+    return :rotina if Crm::FollowupClosure.routine?(message.content)
 
     :equipe
   end
@@ -287,8 +298,11 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
   def resume_line(conversation)
     return nil unless resume_pending?(conversation)
 
-    detail = RESUME_LINES[stamp(conversation)['motivo']] || RESUME_LINES['sem_resposta']
-    '- ATENÇÃO (vigia do agendamento): este paciente quis marcar a avaliação e ficou SEM consulta gravada na Agenda. ' \
+    st = stamp(conversation)
+    # 📡 item 434: retomada pedida pelo RADAR traz o aviso pronto (de onde retomar, ou o horário que o paciente escolheu)
+    detail = st['aviso'].presence || RESUME_LINES[st['motivo']] || RESUME_LINES['sem_resposta']
+    who = st['fonte'] == 'radar' ? 'radar' : 'vigia'
+    "- ATENÇÃO (#{who} do agendamento): este paciente quis marcar a avaliação e ficou SEM consulta gravada na Agenda. " \
       "O que aconteceu: #{detail} A última fala da conversa pode ser sua: mesmo assim escreva AGORA uma retomada curta " \
       '(1 ou 2 balões), sem se apresentar de novo e sem repetir a mensagem anterior. Ofereça só horários da lista HORÁRIOS ' \
       'DISPONÍVEIS abaixo (no máximo 2). Nunca diga que está reservado, marcado ou confirmado sem agendar de verdade nesta resposta.'
@@ -305,12 +319,21 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
            .includes(:contact, :inbox).order(last_activity_at: :desc).limit(LIST_LIMIT)
   end
 
-  # casos ainda em aberto (ninguém marcou visto/descartou, sem consulta)
-  def open_cases(account, fase: nil)
+  # casos ainda em aberto (ninguém marcou visto/descartou, sem consulta).
+  # team_only (item 434, radar ligado): só o que sobrou para GENTE (caso do tipo
+  # equipe, tarefa aberta ou fora das 24 h sem modelo), não o que a IA conduz.
+  def open_cases(account, fase: nil, team_only: false) # rubocop:disable Metrics/CyclomaticComplexity
     case_conversations(account).filter_map do |conversation|
       st = stamp(conversation)
-      st if st['status'] == 'aberto' && (fase.nil? || (st['fase'] || FASE_DO_VIGIA) == fase)
+      next unless st['status'] == 'aberto' && (fase.nil? || (st['fase'] || FASE_DO_VIGIA) == fase)
+      next if team_only && !needs_team?(st)
+
+      st
     end
+  end
+
+  def needs_team?(stamp)
+    stamp['tipo'] == 'equipe' || TEAM_ACTIONS.include?(stamp['acao'])
   end
 
   # "3 com horário recusado, 2 sem resposta"
@@ -332,7 +355,8 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
       agendaram: rows.count { |r| r[:status] == 'agendou' },
       expirados: rows.count { |r| r[:status] == 'expirado' },
       tarefas: rows.count { |r| r[:acao] == 'tarefa' },
-      precisa_modelo: open_rows.count { |r| r[:acao] == 'modelo' }
+      precisa_modelo: open_rows.count { |r| r[:acao] == 'modelo' },
+      precisa_gente: open_rows.count { |r| r[:precisa_gente] }
     }
   end
 
@@ -347,7 +371,9 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
       tipo: st['tipo'], resumo: st['resumo'], desde: st['desde'], detectado_at: st['detectado_at'],
       acao: st['acao'], acao_rotulo: ACOES[st['acao']] || st['acao'], acao_at: st['acao_at'], acao_nota: st['acao_nota'],
       retomada_at: st['retomada_at'], task_id: st['task_id'],
-      status: st['status'], fechado_motivo: st['fechado_motivo'], visto_por: st['visto_por'], visto_at: st['visto_at']
+      status: st['status'], fechado_motivo: st['fechado_motivo'], visto_por: st['visto_por'], visto_at: st['visto_at'],
+      # 📡 item 434: caso aberto pelo radar (veredito da IA) e o que ele faria / por que espera
+      fonte: st['fonte'], passada: st['passada'], faria: st['faria'], espera: st['espera'] == true, precisa_gente: needs_team?(st)
     }
   end
 

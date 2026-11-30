@@ -113,4 +113,59 @@ RSpec.describe 'CRM scheduling watch', type: :request do
     put base, params: { scheduling_watch: { enabled: true } }, headers: headers, as: :json
     expect { post "#{base}/scan", headers: headers, as: :json }.to have_enqueued_job(Crm::SchedulingWatchJob).with(account.id)
   end
+
+  # 📡 item 434: o radar do agendamento na mesma tela
+  describe 'radar do agendamento' do
+    it 'devolve a configuração (desligado, em sombra), as colunas e o estado do modelo por caixa', :aggregate_failures do
+      get base, headers: headers, as: :json
+      radar = response.parsed_body['radar']
+      expect(radar['config']).to include('enabled' => false, 'mode' => 'sombra', 'times' => %w[08:00 11:00 14:00 18:00])
+      expect(radar['vereditos'].keys).to eq(%w[agendar_agora retomar equipe encerrar adiou nada])
+      expect(radar['rows']).to be_nil # as leituras só vêm com ?audit=1
+      expect(radar['passes']).to eq([])
+      expect(radar.keys).to include('stages', 'inboxes', 'agent_live')
+    end
+
+    it 'só administrador liga ou muda; valor fora da faixa cai no padrão; não mexe na configuração do vigia', :aggregate_failures do
+      put base, params: { scheduling_radar: { enabled: true } }, headers: agent_user.create_new_auth_token, as: :json
+      expect(response).to have_http_status(:unauthorized).or have_http_status(:forbidden)
+
+      put base, params: { scheduling_watch: { enabled: true, mode: 'lista' } }, headers: headers, as: :json
+      put base, params: { scheduling_radar: { enabled: true, mode: 'ativo', times: ['9:00', '25:00'], days: 500, segredo: 'x' } },
+                headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+      saved = settings.reload.ai_config
+      expect(saved['scheduling_radar']).to include('enabled' => true, 'mode' => 'ativo', 'times' => ['09:00'], 'days' => 30)
+      expect(saved['scheduling_radar']).not_to have_key('segredo')
+      expect(saved['scheduling_watch']).to include('enabled' => true, 'mode' => 'lista')
+    end
+
+    it 'com ?audit=1 devolve as leituras da IA (o que leu, decidiu e fez) e o placar das passadas', :aggregate_failures do
+      conversation = create(:conversation, account: account, inbox: inbox, contact: create(:contact, account: account, name: 'Ana Souza'))
+      Crm::SchedulingRadar.write_stamp!(conversation) do |_old|
+        { 'fp' => '1:2', 'veredito' => 'retomar', 'leitura' => 'Recebeu duas opções e não respondeu.', 'lido_at' => Time.current.utc.iso8601,
+          'passada' => '2026-11-30 11:00', 'modo' => 'sombra', 'acao' => 'retomou', 'feito' => false, 'custo' => 0.0004 }
+      end
+      Cevico::SettingMerge.merge_key!(settings, :ai_config, 'scheduling_radar_state') do |_state|
+        { 'passes' => { '2026-11-30 11:00' => { 'status' => 'ok', 'mode' => 'sombra', 'lidas' => 1, 'started_at' => Time.current.utc.iso8601 } } }
+      end
+
+      get "#{base}?audit=1", headers: headers, as: :json
+      radar = response.parsed_body['radar']
+      expect(radar['rows'].first).to include('name' => 'Ana Souza', 'veredito' => 'retomar', 'rotulo' => 'Parou no meio do agendamento',
+                                             'acao_rotulo' => 'Devolveu ao Atendente para retomar', 'feito' => false, 'modo' => 'sombra')
+      expect(radar['passes'].first).to include('slot' => '2026-11-30 11:00', 'lidas' => 1)
+    end
+
+    it '"Passar agora" só com o radar ligado e só para administrador', :aggregate_failures do
+      post "#{base}/radar_pass", headers: headers, as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+
+      put base, params: { scheduling_radar: { enabled: true } }, headers: headers, as: :json
+      expect { post "#{base}/radar_pass", headers: headers, as: :json }
+        .to have_enqueued_job(Crm::SchedulingRadarJob).with(account.id, a_string_ending_with('manual'))
+      post "#{base}/radar_pass", headers: agent_user.create_new_auth_token, as: :json
+      expect(response).to have_http_status(:unauthorized).or have_http_status(:forbidden)
+    end
+  end
 end
