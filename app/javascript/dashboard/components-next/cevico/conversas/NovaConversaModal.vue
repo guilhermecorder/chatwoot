@@ -43,6 +43,11 @@ import {
 } from 'dashboard/components-next/NewConversation/helpers/composeConversationHelper';
 import Avatar from 'dashboard/components-next/avatar/Avatar.vue';
 import WhatsAppTemplateParser from 'dashboard/components-next/whatsapp/WhatsAppTemplateParser.vue';
+import ModelosSanfona from 'dashboard/components-next/cevico/conversas/ModelosSanfona.vue';
+import {
+  filterTemplates,
+  prettyTemplateName,
+} from 'dashboard/helper/cevicoTemplateGroups';
 
 const store = useStore();
 const router = useRouter();
@@ -316,21 +321,10 @@ const targetCard = computed(
 const waTemplates = computed(() =>
   targetIsWhatsapp.value ? getWaTemplates.value(targetInbox.value.id) || [] : []
 );
-const templateBody = t =>
-  (t.components || []).find(c => c.type === 'BODY')?.text || '';
-const filteredTemplates = computed(() => {
-  const q = templateQuery.value.trim().toLowerCase();
-  if (!q) return waTemplates.value;
-  return waTemplates.value.filter(
-    t =>
-      t.name.toLowerCase().includes(q) ||
-      templateBody(t).toLowerCase().includes(q)
-  );
-});
-const prettyTemplateName = name =>
-  String(name || '')
-    .replace(/[_-]+/g, ' ')
-    .replace(/^\w/, c => c.toUpperCase());
+// 🪗 item 432: busca e nome bonito vêm do mesmo lugar da janela de modelos
+const filteredTemplates = computed(() =>
+  filterTemplates(waTemplates.value, templateQuery.value)
+);
 
 const canSendText = computed(() => {
   if (!targetInbox.value || sending.value) return false;
@@ -862,30 +856,14 @@ const goStep = n => {
                     placeholder="Buscar modelo pelo nome ou pelo texto…"
                   />
                 </div>
-                <div
+                <!-- 🪗 item 432: a mesma sanfona por grupo da janela de modelos -->
+                <ModelosSanfona
                   v-if="filteredTemplates.length"
-                  class="grid grid-cols-1 gap-3"
-                >
-                  <button
-                    v-for="t in filteredTemplates"
-                    :key="t.id || t.name"
-                    class="cv-choice p-4 text-left"
-                    @click="selectedTemplate = t"
-                  >
-                    <p class="font-bold leading-tight pr-8">
-                      {{ prettyTemplateName(t.name) }}
-                    </p>
-                    <p class="text-[11px] text-n-slate-10 mt-0.5">
-                      {{ t.language }} · {{ t.category }}
-                    </p>
-                    <p
-                      class="text-sm text-n-slate-11 mt-2 whitespace-pre-wrap leading-relaxed"
-                    >
-                      {{ templateBody(t) }}
-                    </p>
-                    <span class="cv-choice-mark"><span class="i-lucide-arrow-right"/></span>
-                  </button>
-                </div>
+                  :templates="filteredTemplates"
+                  :query="templateQuery"
+                  pretty-names
+                  @select="selectedTemplate = $event"
+                />
                 <div v-else class="cv-sub p-5 text-sm text-n-slate-11">
                   <template v-if="waTemplates.length">
                     Nenhum modelo com "{{ templateQuery }}".

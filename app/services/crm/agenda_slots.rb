@@ -523,15 +523,59 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
 
   # faixas em vigor NESTE dia: as da semana (nunca no fim de semana) + as
   # aberturas pontuais com esta data (item 375 — um sábado aberto de propósito vale)
+  # 🧹 item 432: quando o dia aberto cobre um trecho da faixa da semana do MESMO
+  # médico e unidade, naquele dia vale só o dia aberto nesse trecho (ver `uncovered`)
   def windows_on(ctx, day)
     weekly = day.saturday? || day.sunday? ? [] : ctx[:wins].select { |w| w['dow'] == day.wday && in_force?(w, day) }
-    weekly + Array(ctx[:open]).select { |w| w['date'] == day.to_s }
+    open = Array(ctx[:open]).select { |w| w['date'] == day.to_s }
+    weekly.flat_map { |w| uncovered(w, open) } + open
+  end
+
+  # 🧹 item 432 (30/11, visto em produção: "quinta 10/12 · Dr. Gustavo Bittar: 09:30,
+  # 10:00, 10:15, 10:00, 11:15, 12:15" — o mesmo horário duas vezes e duas grades
+  # misturadas, porque o dia aberto caía em cima da faixa da semana do mesmo médico):
+  # a faixa da semana SAI do trecho que o dia aberto do mesmo médico e unidade cobre;
+  # sobram só os pedaços de antes e de depois. O dia aberto é a ordem mais específica
+  # (tem data e ritmo próprio, item 431), então é ele que manda no trecho. O pedaço de
+  # depois recomeça no próximo horário da grade da própria faixa. Sem sobreposição a
+  # faixa volta intacta (o mesmo objeto): nada muda nos outros dias.
+  def uncovered(win, open)
+    covers = covering_spans(win, open)
+    return [win] if covers.empty?
+
+    cursor = hm_to_min(win['start'])
+    last = hm_to_min(win['end'])
+    pieces = []
+    covers.each do |from, to|
+      pieces << [cursor, from] if from > cursor
+      cursor = [cursor, grid_ceil(win, to)].max
+    end
+    pieces << [cursor, last] if cursor < last
+    pieces.map { |from, to| win.merge('start' => min_to_hm(from), 'end' => min_to_hm(to)) }
+  end
+
+  # trechos [início, fim), em minutos, em que um dia aberto do mesmo médico e unidade cai dentro da faixa
+  def covering_spans(win, open)
+    first = hm_to_min(win['start'])
+    last = hm_to_min(win['end'])
+    open.select { |o| o['doctor'] == win['doctor'] && o['unit'] == win['unit'] }
+        .map { |o| [hm_to_min(o['start']), hm_to_min(o['end'])] }
+        .select { |from, to| from < last && to > first }.sort
+  end
+
+  # o primeiro horário da grade da faixa que começa neste minuto ou depois dele
+  def grid_ceil(win, minute)
+    first = hm_to_min(win['start'])
+    block = win['block'].to_i
+    return minute if block <= 0 || minute <= first
+
+    first + (((minute - first).to_f / block).ceil * block)
   end
 
   def day_slots(ctx, day, per_window:) # rubocop:disable Metrics/CyclomaticComplexity
     return [] if ctx[:blocked_days].include?(day.to_s)
 
-    windows_on(ctx, day).reject { |w| window_blocked?(ctx, day, w) }.flat_map do |win|
+    slots = windows_on(ctx, day).reject { |w| window_blocked?(ctx, day, w) }.flat_map do |win|
       load = window_load(ctx, day, win)
       # item 422: período do médico no limite de encaixe → nenhum robô marca mais nele
       next [] if ctx[:balance] && load >= ctx[:balance]['insist']
@@ -540,6 +584,17 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
       each_slot(win) { |hm| free << hm if slot_free?(ctx, day, win, hm) }
       spread(ctx, day, win, free, per_window).map { |hm| { date: day, time: hm, unit: win['unit'], doctor: win['doctor'], load: load } }
     end
+    tidy_slots(slots)
+  end
+
+  # 🧹 item 432: rede de segurança da lista — o mesmo horário do mesmo médico e unidade
+  # nunca sai duas vezes (duas aberturas, ou duas faixas, uma em cima da outra) e os
+  # horários de cada médico saem juntos, na ordem do relógio. A ordem dos médicos é a de
+  # sempre (a das faixas); dia sem sobreposição sai igual a antes.
+  def tidy_slots(slots)
+    slots.uniq { |s| [s[:unit], s[:doctor], s[:time]] }
+         .group_by { |s| [s[:unit], s[:doctor]] }.values
+         .flat_map { |list| list.sort_by { |s| s[:time] } }
   end
 
   def slot_free?(ctx, day, win, hhmm) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
@@ -847,12 +902,31 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   # 📅 item 375: a abertura pontual já entra na lista HORÁRIOS DISPONÍVEIS por
   # conta própria; a regra escrita é para o robô SABER que aquele dia é uma
   # exceção combinada — e não "estranhar" (nem negar) um dia fora da rotina
+  # 🧹 item 432 (30/11, provado em produção em 28–29/11): a IA oferecia horário tirado
+  # DESTA linha ("Pode oferecer e marcar esses horários normalmente") em dia lotado para
+  # os robôs, e ofereceu 21/12 e 28/12 — FECHADOS pelo recesso — porque a abertura
+  # continuava listada. Na hora de gravar o sistema recusava. Agora: (1) abertura de dia
+  # fechado (dia inteiro, unidade ou médico: a mesma régua do `closed_on?`) ou que já
+  # acabou não entra; (2) a frase não garante vaga — quem diz o horário livre é a lista
+  # e a ferramenta.
+  OPEN_DAY_NOTE = 'É dia de atendimento normal: os horários livres deste período são SÓ os que aparecem na lista ' \
+                  'HORÁRIOS DISPONÍVEIS ou que a ferramenta horarios_do_dia devolver; nunca ofereça horário tirado desta linha.'.freeze
+
   def open_day_rules(account)
-    future_open_days(account).map do |w|
+    offerable_open_days(account).map do |w|
       date = Date.iso8601(w['date'])
       "- ABERTURA EXTRA em #{WEEKDAYS[date.wday]} #{date.strftime('%d/%m')} · #{UNIT_LABELS[w['unit']] || w['unit']} · #{w['doctor']}: " \
-        "atende das #{w['start']} às #{w['end']} SÓ neste dia (fora da rotina da semana). Pode oferecer e marcar " \
-        "esses horários normalmente, como em qualquer dia de atendimento.#{pace_text(account, w)}"
+        "atende das #{w['start']} às #{w['end']} SÓ neste dia (fora da rotina da semana). #{OPEN_DAY_NOTE}#{pace_text(account, w)}"
+    end
+  end
+
+  # aberturas que ainda podem receber paciente: de hoje em diante, não fechadas e,
+  # sendo de hoje, que ainda não terminaram
+  def offerable_open_days(account)
+    now = TZ.now
+    future_open_days(account).reject do |w|
+      closed_on?(account, w['date'], unit: w['unit'], doctor: w['doctor']) ||
+        (w['date'] == now.to_date.to_s && hm_to_min(w['end'].to_s) <= (now.hour * 60) + now.min)
     end
   end
 

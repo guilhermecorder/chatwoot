@@ -662,7 +662,9 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
   def attention_lines
     return '' unless @live && !voice?
 
-    [(HANDOFF_PENDING_LINE if Crm::ResponderPause.handoff_pending?(@conversation)), late_reply_line].compact.join("\n")
+    # 🔎 item 433: retomada pedida pelo vigia do agendamento (só na resposta da retomada)
+    [(HANDOFF_PENDING_LINE if Crm::ResponderPause.handoff_pending?(@conversation)), late_reply_line,
+     Crm::SchedulingWatch.resume_line(@conversation)].compact.join("\n")
   rescue StandardError => e
     Rails.logger.warn "[Crm::ResponderAgent##{@agent_key}] avisos de situação: #{e.message}"
     ''

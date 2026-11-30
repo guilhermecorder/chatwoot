@@ -101,8 +101,13 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
   # (#100) a mensagem do paciente JÁ ganhou balão do agente? (outro job da
   # mesma mensagem passou antes — resgate, fila repetida) → já foi respondida.
   # O Atendente Instagram usa a mesma conferência.
+  # 🔎 item 433 (vigia do agendamento): na RETOMADA a IA volta a falar numa
+  # conversa em que ela mesma falou por último. Aí só contam os balões que
+  # saíram DEPOIS do pedido de retomada (piso gravado no caso); sem retomada
+  # pendente para esta mensagem o piso é 0 e nada muda.
   def self.already_replied?(conversation, trigger_message_id)
-    conversation.messages.where(message_type: :outgoing).where('id > ?', trigger_message_id.to_i)
+    floor = [trigger_message_id.to_i, Crm::SchedulingWatch.resume_floor(conversation, trigger_message_id)].max
+    conversation.messages.where(message_type: :outgoing).where('id > ?', floor)
                 .exists?(["additional_attributes ->> 'cevico_ia_agent' IN (?)", TEXT_AGENT_KEYS])
   end
 

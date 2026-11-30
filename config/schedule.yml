@@ -201,6 +201,15 @@ crm_responder_rescue_job:
   class: 'Crm::ResponderRescueJob'
   queue: low
 
+# 🔎 Vigia do agendamento (item 433): a cada 15 min procura quem QUIS marcar a
+# avaliação e ficou sem consulta (horário recusado, "reservado" sem gravar, a um
+# passo, sem resposta, dia negado). Desligado por padrão (ai_config.scheduling_watch).
+# Às 11h e às 14h dos dias úteis a mesma rodada avisa a responsável por WhatsApp.
+crm_scheduling_watch_job:
+  cron: '*/15 * * * *'
+  class: 'Crm::SchedulingWatchJob'
+  queue: low
+
 # 🗺️ Mensagens da jornada (item 168): a cada 15 min planeja os envios do dia
 # (cirurgia amanhã, consulta hoje, entrou na coluna…) e despacha os que já
 # chegaram na hora — só nas contas com mensagem ativa

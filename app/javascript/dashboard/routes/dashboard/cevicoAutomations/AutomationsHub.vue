@@ -33,6 +33,7 @@ import AgentEngineExperiment from './AgentEngineExperiment.vue';
 import AgentStageEngines from './AgentStageEngines.vue';
 import AgentInboxEngines from './AgentInboxEngines.vue';
 import AgentConsultant from './AgentConsultant.vue';
+import SchedulingWatchCard from './SchedulingWatchCard.vue';
 import PeriodRuler from 'dashboard/components-next/cevico/PeriodRuler.vue';
 import {
   PERIOD_PRESETS,
@@ -4579,6 +4580,9 @@ onUnmounted(() => {
             @test="openTestAgent"
             @applied="onGuidanceApplied"
           />
+
+          <!-- 🔎 item 433: VIGIA DO AGENDAMENTO (quem quis marcar e ficou sem consulta) -->
+          <SchedulingWatchCard />
 
           <!-- 🎓 item 389: MOTOR DE EDUCAÇÃO (aprendizados da caixa piloto) -->
           <EducationEnginePanel :can-edit="canEditAgents" />

@@ -647,7 +647,7 @@ watch(conversationId, id => {
       </div>
 
       <!-- ── Painel de Templates (remarketing) ── -->
-      <div v-if="hasConversation && showTemplates" class="border-t border-n-weak p-3 flex-shrink-0 max-h-[55%] overflow-y-auto">
+      <div v-if="hasConversation && showTemplates" class="border-t border-n-weak p-3 flex-shrink-0 max-h-[70%] overflow-y-auto">
         <div class="flex items-center justify-between mb-2">
           <p class="text-sm font-semibold text-n-slate-12 flex items-center gap-1.5">
             <span class="i-lucide-message-square-text text-base text-n-brand" />
@@ -670,6 +670,7 @@ watch(conversationId, id => {
         />
         <TemplatesPicker
           v-else
+          sem-rolagem
           :inbox-id="inboxId"
           @on-select="onTemplateSelect"
         />

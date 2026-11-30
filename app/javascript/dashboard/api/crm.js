@@ -161,6 +161,28 @@ class CrmAPI extends ApiClient {
     });
   }
 
+  // 🔎 item 433: vigia do agendamento — lista "Quase agendou" + configuração
+  getSchedulingWatch() {
+    return axios.get(`${this.url}/scheduling_watch`);
+  }
+
+  updateSchedulingWatch(data) {
+    return axios.put(`${this.url}/scheduling_watch`, {
+      scheduling_watch: data,
+    });
+  }
+
+  markSchedulingWatch(conversationId, status) {
+    return axios.post(`${this.url}/scheduling_watch/mark`, {
+      conversation_id: conversationId,
+      status,
+    });
+  }
+
+  scanSchedulingWatch() {
+    return axios.post(`${this.url}/scheduling_watch/scan`);
+  }
+
   getFollowupResults(params = {}) {
     return axios.get(`${this.url}/followup_bots/results`, { params });
   }

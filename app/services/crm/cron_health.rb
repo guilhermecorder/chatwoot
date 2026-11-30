@@ -35,7 +35,8 @@ module Crm::CronHealth # rubocop:disable Metrics/ModuleLength
     'followup' => { label: 'Robôs de follow-up', schedule: 'crm_followup_bot_job' },
     'discador' => { label: 'Discador das campanhas de ligação', schedule: 'crm_voice_campaign_dialer_job' },
     'radar' => { label: 'Radar de Oportunidades', schedule: 'crm_opportunity_radar_job' },
-    'segmentos' => { label: 'Envio dos segmentos (testes de mensagem)', schedule: 'crm_segment_drip_job' }
+    'segmentos' => { label: 'Envio dos segmentos (testes de mensagem)', schedule: 'crm_segment_drip_job' },
+    'vigia_agendamento' => { label: 'Vigia do agendamento', schedule: 'crm_scheduling_watch_job' } # 🔎 item 433
   }.freeze
 
   KEY = 'cevico:cron_health:%<job>s'.freeze

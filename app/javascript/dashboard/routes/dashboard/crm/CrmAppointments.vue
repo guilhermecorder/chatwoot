@@ -32,6 +32,7 @@ import CevicoCallButton from 'dashboard/components-next/cevico/calls/CevicoCallB
 import { useCevicoPalette } from 'dashboard/composables/useCevicoPalette';
 import { inboxSolidFor } from 'dashboard/helper/cevicoInboxColors';
 import { formatPhoneBR } from 'dashboard/helper/cevicoCallsFormat';
+import QuaseAgendou from './QuaseAgendou.vue';
 import {
   KINDS as AGENDA_KINDS,
   kindFor,
@@ -1072,6 +1073,9 @@ onBeforeUnmount(() => {
       </CevicoHero>
 
       <SkeletonScreen v-if="isLoading && !feed" variant="dashboard" />
+
+      <!-- 🔎 item 433: quem quis marcar e ficou sem consulta (vigia do agendamento) -->
+      <QuaseAgendou v-if="track === 'consultas'" />
 
       <!-- item 321: período longo passou do teto de registros lidos -->
       <div

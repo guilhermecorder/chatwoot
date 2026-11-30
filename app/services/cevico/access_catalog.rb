@@ -151,6 +151,9 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
     'crm/journey_sends' => { node: 'crm.jornada', view: %w[index queue] },
     'crm/forms' => { node: 'crm.formularios', view: %w[index summary preview_link] },
     'crm/appointments' => { node: 'crm.agendamentos', view: %w[feed] },
+    # 🔎 item 433: quem vê Agendamentos vê a lista e marca "Visto"/"Descartar" (fica gravado quem marcou);
+    # configurar e varrer são só do administrador (trava no próprio controller)
+    'crm/scheduling_watches' => { node: 'crm.agendamentos', view: %w[show mark] },
     'crm/appointment_alerts' => { node: 'agenda.notificacoes', view: %w[index count] }, # 🔔 item 346
     'crm/surgery_indications' => { node: 'agenda.indicacoes', view: %w[index message message_models] }, # 🎯 itens 402/410
     'crm/sources' => { node: 'crm.fontes' },
