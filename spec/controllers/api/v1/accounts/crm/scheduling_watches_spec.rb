@@ -41,6 +41,26 @@ RSpec.describe 'CRM scheduling watch', type: :request do
     expect(body['counts']).to include('abertos' => 1, 'abertos_hoje' => 1, 'retomados' => 1, 'agendaram_retomada' => 1)
   end
 
+  # 🌡️ item 438: temperatura de cada caso (regra pelo motivo e tempo; a leitura recente do radar manda)
+  it 'cada linha traz a temperatura, o motivo e a fonte; os contadores somam só os abertos', :aggregate_failures do
+    by_rule = case! # horário recusado há 2 h = quente pela regra
+    cold = case!(motivo: 'retomar', extra: { 'desde' => 4.days.ago.utc.iso8601 })
+    by_ai = case!(motivo: 'retomar')
+    Crm::SchedulingRadar.write_stamp!(by_ai) do |_old|
+      { 'veredito' => 'retomar', 'lido_at' => 1.hour.ago.utc.iso8601, 'detalhe' => { 'temperatura' => 'quente', 'motivo' => '' } }
+    end
+    case!(status: 'visto', motivo: 'a_um_passo') # quente, mas não está aberto: fica fora dos contadores
+
+    get base, headers: headers, as: :json
+    expect(response).to have_http_status(:ok)
+    rows = response.parsed_body['rows'].index_by { |r| r['conversation_id'] }
+    expect(rows[by_rule.display_id]).to include('temperatura' => 'quente', 'temperatura_motivo' => 'Horário recusado há 2 h',
+                                                'temperatura_fonte' => 'regra')
+    expect(rows[cold.display_id]).to include('temperatura' => 'frio', 'temperatura_motivo' => 'Parado há 4 dias', 'temperatura_fonte' => 'regra')
+    expect(rows[by_ai.display_id]).to include('temperatura' => 'quente', 'temperatura_motivo' => 'Leitura da IA', 'temperatura_fonte' => 'ia')
+    expect(response.parsed_body['counts']).to include('abertos' => 3, 'quentes' => 2, 'mornos' => 0, 'frios' => 1)
+  end
+
   it 'atendente vê a lista, mas não o telefone das responsáveis; e não configura nem varre', :aggregate_failures do
     Cevico::SettingMerge.merge_key!(settings, :ai_config, 'scheduling_watch') do |cfg|
       cfg.merge('notify' => { 'phases' => { 'agendamento' => { 'name' => 'Vaneide', 'phone' => '+5511900001111', 'enabled' => true } } })

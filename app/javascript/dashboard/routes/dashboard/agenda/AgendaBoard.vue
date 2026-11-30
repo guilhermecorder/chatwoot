@@ -51,6 +51,9 @@ import {
   resolveWindows,
   resolveOpenWindows,
   windowOnDay,
+  dayWindows,
+  ownsSlot,
+  isReplaceOpening,
   isSoloWindow,
   evaluationLoad,
   paceCap,
@@ -100,6 +103,8 @@ import {
   FOLLOWUP_LANE,
 } from 'dashboard/helper/cevicoAgenda';
 import AgendaSettings from './AgendaSettings.vue';
+import AgendaDayAdjust from './AgendaDayAdjust.vue';
+import CvFloatPop from 'dashboard/components-next/cevico/CvFloatPop.vue';
 import PatientSuggest from 'dashboard/components-next/cevico/PatientSuggest.vue';
 
 const store = useStore();
@@ -661,6 +666,126 @@ const toggleBlockDay = async (day, part = null) => {
 
 const slotsFor = sharedSlotsFor;
 
+// 🎛️ item 441 (30/11, ele: "ajustar horários, abrir agenda… tanto para pôr mais
+// horário, quanto para fechar a agenda, quanto para fechar o dia… além disso,
+// dias específicos"): o cabeçalho do bloco do médico ganha o menu AJUSTAR AGENDA,
+// com tudo o que muda a agenda daquele médico num lugar só.
+const adjustMenu = ref(null); // { win, anchor }
+const dayAdjust = ref(null); // { doctor, unit, date, dateEditable }
+// o bloco unido nasce de novo a cada desenho: compara pela chave, não pelo objeto
+const adjustKey = win => `${win.doctor}|${win.unit}|${win.start}`;
+const isAdjustOpen = win =>
+  Boolean(adjustMenu.value) &&
+  adjustKey(adjustMenu.value.win) === adjustKey(win);
+const openAdjustMenu = (ev, win) => {
+  adjustMenu.value = isAdjustOpen(win)
+    ? null
+    : { win, anchor: ev.currentTarget };
+};
+const doctorDayPart = win => ({
+  date: dateKey(cursor.value),
+  doctor: win.doctor,
+});
+const adjustOptions = win => {
+  const name = doctorShort(win.doctor);
+  const doctorClosed = isPartBlocked(cursor.value, doctorDayPart(win));
+  const dayClosed = isDayBlocked(cursor.value);
+  return [
+    {
+      key: 'horarios',
+      icon: 'i-lucide-clock-4',
+      label: 'Ajustar horários deste dia',
+      hint: 'Incluir, tirar ou mudar os turnos só nesta data',
+      run: () => openDayAdjust(win, false),
+    },
+    {
+      key: 'cadeado',
+      icon: 'i-lucide-lock',
+      label: 'Fechar horários',
+      hint: 'Clique no cadeado de um horário livre para fechar só ele',
+      run: () => {
+        adjustMenu.value = null;
+        useAlert(
+          'Para fechar um horário só, clique no cadeado 🔒 no canto do horário livre.'
+        );
+      },
+    },
+    {
+      key: 'medico',
+      icon: doctorClosed ? 'i-lucide-lock-open' : 'i-lucide-stethoscope',
+      label: doctorClosed
+        ? `Reabrir ${name} neste dia`
+        : `Fechar ${name} neste dia`,
+      hint: doctorClosed
+        ? 'Volta para a grade e a IA volta a oferecer'
+        : 'Some da grade e a IA não oferece horário dele hoje',
+      danger: !doctorClosed,
+      run: () => {
+        adjustMenu.value = null;
+        toggleBlockDay(cursor.value, doctorDayPart(win));
+      },
+    },
+    {
+      key: 'dia',
+      icon: dayClosed ? 'i-lucide-lock-open' : 'i-lucide-calendar-off',
+      label: dayClosed ? 'Reabrir o dia' : 'Fechar o dia inteiro',
+      hint: dayClosed
+        ? 'A clínica toda volta a atender nesta data'
+        : 'Feriado, congresso, folga: fecha a clínica toda nesta data',
+      danger: !dayClosed,
+      run: () => {
+        adjustMenu.value = null;
+        toggleBlockDay(cursor.value);
+      },
+    },
+    {
+      key: 'outro',
+      icon: 'i-lucide-calendar-plus',
+      label: 'Abrir em outro dia',
+      hint: `Turnos de ${name} numa data específica`,
+      run: () => openDayAdjust(win, true),
+    },
+    {
+      key: 'todas',
+      icon: 'i-lucide-list',
+      label: 'Todas as aberturas e fechamentos',
+      hint: 'A lista completa, de hoje em diante',
+      run: () => {
+        adjustMenu.value = null;
+        openSettings('abrir');
+      },
+    },
+  ];
+};
+// o horário do bloco explica de onde ele veio (rotina + abertura unidas, ou dia ajustado)
+const piecesTitle = win => {
+  if (Array.isArray(win?.pieces) && win.pieces.length > 1)
+    return `Um bloco só neste dia: ${win.pieces
+      .map(
+        p =>
+          `${p.start}–${p.end} ${p.date ? '(aberto a mais)' : '(rotina da semana)'}`
+      )
+      .join(' + ')}`;
+  return isReplaceOpening(win)
+    ? 'Horário ajustado só para este dia, no lugar da rotina da semana'
+    : '';
+};
+// o editor pede "fechar o médico neste dia" (para zerar o dia, em vez de 0 turnos)
+const closeDoctorFromAdjust = part => {
+  dayAdjust.value = null;
+  if (!isPartBlocked(parseDayKey(part.date), part))
+    toggleBlockDay(parseDayKey(part.date), part);
+};
+const openDayAdjust = (win, dateEditable) => {
+  adjustMenu.value = null;
+  dayAdjust.value = {
+    doctor: win.doctor,
+    unit: win.unit,
+    date: dateKey(cursor.value),
+    dateEditable,
+  };
+};
+
 // janelas de um dia no trilho ativo: consultas/exames = médicos (com o
 // filtro de unidade/médico); cirurgias = sala cirúrgica; teleconsultas = nenhuma
 // item 234: com várias camadas ligadas, as janelas dos recursos ligados se
@@ -670,8 +795,8 @@ const rawWindowsForDay = day => {
   const out = [];
   if (resources.value.has('doctor')) {
     out.push(
-      ...windows.value
-        .filter(w => windowOnDay(w, day))
+      // 🧩 item 441: abertura que encosta na rotina do médico = UM bloco só
+      ...dayWindows(windows.value, day)
         .filter(w => !activeUnit.value || w.unit === activeUnit.value)
         .filter(w => !activeDoctor.value || w.doctor === activeDoctor.value)
     );
@@ -685,6 +810,40 @@ const windowsForDay = day =>
   rawWindowsForDay(day).filter(
     w => !isWindowBlocked(blockedDayList.value, dateKey(day), w)
   );
+// 🩺 item 441 (30/11, "são agendas independentes"): as faixas de médico do dia
+// SEM os filtros da tela (unidade/médico) e sem as fechadas — é com elas que se
+// decide de quem é cada horário quando dois médicos atendem juntos na unidade.
+// Guardadas por dia; a memória zera quando as faixas ou os fechamentos mudam.
+const parseDayKey = key => new Date(`${key}T12:00:00`);
+const ownerMemo = { wins: null, blocked: null, map: new Map() };
+const ownerWins = key => {
+  if (
+    ownerMemo.wins !== windows.value ||
+    ownerMemo.blocked !== blockedDayList.value
+  ) {
+    ownerMemo.wins = windows.value;
+    ownerMemo.blocked = blockedDayList.value;
+    ownerMemo.map = new Map();
+  }
+  if (!ownerMemo.map.has(key))
+    ownerMemo.map.set(
+      key,
+      dayWindows(windows.value, parseDayKey(key)).filter(
+        w => w.doctor && !isWindowBlocked(blockedDayList.value, key, w)
+      )
+    );
+  return ownerMemo.map.get(key);
+};
+const ownsTask = (t, win) =>
+  !win?.doctor || ownsSlot(t, win, ownerWins(dateKey(new Date(t.due_at))));
+// as faixas efetivas de uma data (AAAA-MM-DD) para achar a faixa de um horário
+const effWins = key =>
+  key ? dayWindows(windows.value, parseDayKey(key)) : windows.value;
+// consulta que aparece no bloco de OUTRO médico (gravada com outro nome): avisa no balão
+const recordedWith = (t, win) =>
+  win?.doctor && t?.doctor && t.doctor !== win.doctor
+    ? ` · gravado com ${t.doctor}`
+    : '';
 const toMin = hm => {
   const [h, m] = hm.split(':').map(Number);
   return h * 60 + m;
@@ -761,10 +920,20 @@ const countsLoad = t =>
   t.unit &&
   t.unit !== ONLINE_UNIT;
 // 🗂️ agendas independentes: com `lane`, só os pacientes daquela agenda
-const patientsAt = (dayKey, unit, start, block, skipId, lane = null) =>
+// 🩺 item 441: com `win` do médico, só as consultas de quem é o dono do horário
+const patientsAt = (
+  dayKey,
+  unit,
+  start,
+  block,
+  skipId,
+  lane = null,
+  win = null
+) =>
   (liveTasksByDay.value[dayKey] || []).filter(t => {
     if (t.id === skipId || t.unit !== unit || !countsLoad(t)) return false;
     if (lane && laneOfTask(t) !== lane) return false;
+    if (!ownsTask(t, win)) return false;
     const m = taskStartMin(t);
     return m >= start && m < start + block;
   }).length;
@@ -772,8 +941,8 @@ const hmOfMin = m =>
   `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 // 🩺 Agendamento Eficiente 1.0: o espaçamento olha só as AVALIAÇÕES (retorno,
 // pós-op e exame podem dividir o horário); a carga do período segue contando todos
-const evaluationsAt = (dayKey, unit, start, block, skipId) =>
-  evaluationMinutes(dayKey, unit, skipId).filter(
+const evaluationsAt = (dayKey, unit, start, block, skipId, win = null) =>
+  evaluationMinutes(dayKey, unit, skipId, win).filter(
     m => m >= start && m < start + block
   ).length;
 // 🗂️ AGENDAS INDEPENDENTES (28/11): a faixa do médico vira duas grades — avaliação
@@ -799,9 +968,9 @@ const crowdingWarning = ({ date, time, unit, doctor, skipId, evaluation }) => {
     minutes: toMin(time),
     date,
   };
-  const win =
-    windowAt(windows.value, { ...spot, doctor }) ||
-    windowAt(windows.value, spot);
+  // 🧩 item 441: a faixa EFETIVA do dia (bloco unido / turnos ajustados)
+  const dayWins = effWins(date);
+  const win = windowAt(dayWins, { ...spot, doctor }) || windowAt(dayWins, spot);
   if (!win || !win.doctor) return '';
   // 🗂️ a carga é da grade da agenda do agendamento (avaliação ou retorno/pós-op)
   const wantLane = evaluation ? EVALUATION_LANE : FOLLOWUP_LANE;
@@ -809,8 +978,8 @@ const crowdingWarning = ({ date, time, unit, doctor, skipId, evaluation }) => {
   const block = Number(grid.block) || 15;
   const first = toMin(grid.start);
   const at = first + Math.floor((toMin(time) - first) / block) * block;
-  const count = m => patientsAt(date, unit, m, block, skipId, grid.lane);
-  const evals = m => evaluationsAt(date, unit, m, block, skipId);
+  const count = m => patientsAt(date, unit, m, block, skipId, grid.lane, win);
+  const evals = m => evaluationsAt(date, unit, m, block, skipId, win);
   const here = evals(at) + 1;
   const around = [at - block, at + block].map(evals);
   const msgs = [];
@@ -850,16 +1019,18 @@ const crowdingWarning = ({ date, time, unit, doctor, skipId, evaluation }) => {
     : '';
   return `${msgs.join(' ')}${tip}\n\nMarcar mesmo assim?`;
 };
-const evaluationsInHour = (dayKey, hh, unit, skipId) =>
+const evaluationsInHour = (dayKey, hh, unit, skipId, win = null) =>
   (liveTasksByDay.value[dayKey] || []).filter(
     t =>
       t.id !== skipId &&
       t.unit === unit &&
       isEvaluationTask(t) &&
-      hourOf(t) === hh
+      hourOf(t) === hh &&
+      ownsTask(t, win)
   ).length;
+// 🩺 item 441: o chip "13h · 4/6" conta só as consultas do dono do bloco
 const hourLoad = (day, win, hh) =>
-  evaluationsInHour(format(day, 'yyyy-MM-dd'), hh, win.unit);
+  evaluationsInHour(format(day, 'yyyy-MM-dd'), hh, win.unit, null, win);
 const hoursOfWin = win => [...new Set(slotsFor(win).map(s => s.slice(0, 2)))];
 const countsHourly = win =>
   Boolean(win.doctor) && !win.exam && (!win.lane || win.lane === EVALUATION_LANE);
@@ -880,13 +1051,24 @@ const quarterCap = computed(
 const evalScreenMode = computed(
   () => crmSettings.value?.agenda_evaluation_screen_mode || 'free'
 );
-const evaluationMinutes = (dayKey, unit, skipId) =>
+const evaluationMinutes = (dayKey, unit, skipId, win = null) =>
   (liveTasksByDay.value[dayKey] || [])
-    .filter(t => t.id !== skipId && t.unit === unit && isEvaluationTask(t))
+    .filter(
+      t =>
+        t.id !== skipId &&
+        t.unit === unit &&
+        isEvaluationTask(t) &&
+        ownsTask(t, win)
+    )
     .map(taskStartMin);
 const quarterFull = (day, win, slot) => {
   if (!countsHourly(win) || win.paced) return false;
-  const others = evaluationMinutes(format(day, 'yyyy-MM-dd'), win.unit);
+  const others = evaluationMinutes(
+    format(day, 'yyyy-MM-dd'),
+    win.unit,
+    null,
+    win
+  );
   return evaluationLoad({
     others,
     at: toMin(slot),
@@ -909,6 +1091,8 @@ const occupiesWindow = (t, win) => {
   const fromHub = t.source === 'oftalmofacil';
   const unitOk = t.unit ? t.unit === win.unit : !fromHub;
   if (!unitOk) return false;
+  // 🩺 item 441: dois médicos no mesmo horário e unidade = cada um com a sua agenda
+  if (!ownsTask(t, win)) return false;
   // 🗂️ agendas independentes: na grade de uma agenda, só os agendamentos dela
   if (win.lane) return laneOfTask(t) === win.lane;
   if (isSurgeryWin(win)) return isSurgeryTask(t);
@@ -1969,6 +2153,8 @@ const openEdit = task => {
   showModal.value = true;
 };
 
+// 🧩 item 441: as faixas EFETIVAS do dia do formulário (bloco unido / turnos ajustados)
+const formDayWins = computed(() => effWins(form.value.date));
 // a faixa do médico que cobre o horário do formulário (null fora de faixa)
 const formWindow = computed(() => {
   if (!form.value.date || !form.value.time || !form.value.unit) return null;
@@ -1979,8 +2165,8 @@ const formWindow = computed(() => {
     date: form.value.date,
   };
   return (
-    windowAt(windows.value, { ...spot, doctor: form.value.doctor }) ||
-    windowAt(windows.value, spot) ||
+    windowAt(formDayWins.value, { ...spot, doctor: form.value.doctor }) ||
+    windowAt(formDayWins.value, spot) ||
     null
   );
 });
@@ -2037,8 +2223,8 @@ const reservedMismatch = computed(() => {
   };
   spot.date = form.value.date; // item 375: enxerga a abertura pontual do dia
   const win =
-    windowAt(windows.value, { ...spot, doctor: form.value.doctor }) ||
-    windowAt(windows.value, spot);
+    windowAt(formDayWins.value, { ...spot, doctor: form.value.doctor }) ||
+    windowAt(formDayWins.value, spot);
   return win && !windowAccepts(win, form.value.modality || 'avaliacao')
     ? win
     : null;
@@ -2060,8 +2246,8 @@ const soloClash = computed(() => {
     date: form.value.date,
   };
   const win =
-    windowAt(windows.value, { ...spot, doctor: form.value.doctor }) ||
-    windowAt(windows.value, spot);
+    windowAt(formDayWins.value, { ...spot, doctor: form.value.doctor }) ||
+    windowAt(formDayWins.value, spot);
   if (!win || !isSoloWindow(win)) return null;
   const at = toMin(form.value.time);
   const taken = formConflicts.value.filter(
@@ -2083,11 +2269,6 @@ const evaluationProblem = computed(() => {
   )
     return null;
   const at = toMin(form.value.time);
-  const others = evaluationMinutes(
-    form.value.date,
-    form.value.unit,
-    editingTask.value?.id
-  );
   const spot = {
     dow: new Date(`${form.value.date}T12:00:00`).getDay(),
     unit: form.value.unit,
@@ -2095,8 +2276,15 @@ const evaluationProblem = computed(() => {
     date: form.value.date,
   };
   const win =
-    windowAt(windows.value, { ...spot, doctor: form.value.doctor }) ||
-    windowAt(windows.value, spot);
+    windowAt(formDayWins.value, { ...spot, doctor: form.value.doctor }) ||
+    windowAt(formDayWins.value, spot);
+  // 🩺 item 441: com dois médicos no horário, contam só as avaliações do dono da faixa
+  const others = evaluationMinutes(
+    form.value.date,
+    form.value.unit,
+    editingTask.value?.id,
+    win
+  );
   // sugestões: horários da grade de avaliação ainda por vir e sem cadeado
   const grid = win
     ? gridsOf(win).find(g => g.lane === EVALUATION_LANE) || win
@@ -4003,8 +4191,9 @@ const pendingCount = computed(
         </div>
 
         <!-- resumo do trilho: 4 vidros pequenos -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mb-3">
-          <div class="cv-stat px-4 py-3 flex items-center gap-3">
+        <!-- 🧊 item 441: os "quadrados" viraram uma faixa de vidro de contraste com uma lente por número -->
+        <div class="ag3-faixa">
+          <div class="cv-stat ag3-lente px-4 py-3 flex items-center gap-3">
             <span class="cv-icon cv-icon-sm"><span :class="k.icon"
 class="text-xs"/></span>
             <div class="min-w-0">
@@ -4018,7 +4207,7 @@ class="text-xs"/></span>
               </p>
             </div>
           </div>
-          <div class="cv-stat px-4 py-3 flex items-center gap-3">
+          <div class="cv-stat ag3-lente px-4 py-3 flex items-center gap-3">
             <span class="cv-icon cv-icon-sm"><span class="i-lucide-calendar-range text-xs"/></span>
             <div class="min-w-0">
               <p class="text-[11px] font-semibold text-n-slate-10 truncate">
@@ -4034,7 +4223,7 @@ class="text-xs"/></span>
           <button
             v-for="p in kpiPlaces"
             :key="p.key"
-            class="cv-stat px-4 py-3 flex items-center gap-3 text-left transition-transform hover:-translate-y-px"
+            class="cv-stat ag3-lente px-4 py-3 flex items-center gap-3 text-left"
             :class="view === `unit:${p.key}` ? 'cv-sub-on' : ''"
             :disabled="isTele"
             :title="isTele ? '' : 'Ver só este lugar'"
@@ -4061,7 +4250,7 @@ class="text-xs"/></span>
         </div>
 
         <!-- Ocupação: uma linha fina; abre para ver dia/semana/mês por tipo -->
-        <div v-if="showOccupancy" class="cv-sub px-4 py-2.5 mb-3">
+        <div v-if="showOccupancy" class="cv-sub ag3-ocupacao px-4 py-2.5 mb-3">
           <button
             class="w-full flex items-center gap-2.5 text-left"
             @click="showOccDetail = !showOccDetail"
@@ -4678,10 +4867,10 @@ class="text-xs"/></span>
                 <div
                   v-for="win in windowsForDay(cursor)"
                   :key="(win.doctor || win.unit) + win.start"
-                  class="cv-sub p-4"
+                  class="cv-sub p-4 ag3-bloco"
                   :style="winVars(win)"
                 >
-                  <div class="flex items-center gap-2 flex-wrap mb-3">
+                  <div class="flex items-center gap-2 flex-wrap mb-3 ag3-bloco-topo">
                     <span
                       class="cv-icon cv-icon-sm"
                       :style="{ background: winColor(win) }"
@@ -4703,7 +4892,10 @@ class="text-xs"/></span>
                         '--cv-deep': winColor(win),
                       }"
                       >{{ winUnitLabel(win) }}</span>
-                    <span class="text-xs text-n-slate-10"><template v-if="win.turno">{{ win.turno }} · </template>{{ win.start }}–{{ win.end }}<template v-if="gridsOf(win).length === 1 && !gridsOf(win)[0].lane"> · {{ win.block }} min</template></span>
+                    <span
+                      class="text-xs text-n-slate-10"
+                      :title="piecesTitle(win)"
+                      ><template v-if="win.turno">{{ win.turno }} · </template>{{ win.start }}–{{ win.end }}<template v-if="gridsOf(win).length === 1 && !gridsOf(win)[0].lane"> · {{ win.block }} min</template></span>
                     <span
                       v-if="isSoloWindow(win)"
                       class="cv-chip cv-slate"
@@ -4726,8 +4918,26 @@ class="text-xs"/></span>
                     >
                       {{ winOccupancy(cursor, win).pct }}%
                     </span>
+                    <!-- 🎛️ item 441: bloco do médico = um botão só, "Ajustar agenda", com o menu
+                         de tudo que muda a agenda dele; sala cirúrgica e exames seguem com "fechar dia" -->
+                    <div
+                      v-if="win.doctor && canEdit('agenda.bloqueios')"
+                      class="ag3-bloco-acoes"
+                      :class="gridsOf(win)[0].lane ? 'ml-auto' : ''"
+                    >
+                      <button
+                        class="cv-btn cv-btn-sm"
+                        :aria-expanded="isAdjustOpen(win)"
+                        title="Ajustar horários, abrir em outro dia, fechar o médico ou o dia"
+                        @click.stop="openAdjustMenu($event, win)"
+                      >
+                        <span class="i-lucide-sliders-horizontal text-xs" />
+                        Ajustar agenda
+                        <span class="i-lucide-chevron-down text-xs opacity-60" />
+                      </button>
+                    </div>
                     <button
-                      v-if="canEdit('agenda.bloqueios')"
+                      v-else-if="canEdit('agenda.bloqueios')"
                       class="cv-btn cv-btn-ghost cv-btn-sm cv-btn-danger"
                       :class="gridsOf(win)[0].lane ? 'ml-auto' : ''"
                       title="Fechar o dia inteiro (feriado, congresso, folga...)"
@@ -4795,7 +5005,7 @@ class="text-xs"/></span>
                       </span>
                     </div>
                     <div
-                      class="grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-2"
+                      class="grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-2 ag3-grade"
                     >
                       <template v-for="slot in slotsFor(lw)" :key="slot">
                         <!-- item 319: um balão POR PACIENTE (antes o encaixe virava "+2" escondido) -->
@@ -4812,7 +5022,7 @@ class="text-xs"/></span>
                                 isSoftTask(st) ? 'cv-ag-slot-soft' : '',
                                 isRescheduled(st) ? 'cv-ag-slot-resched' : '',
                               ]"
-                              :title="`${slot} · ${displayName(st)}${softTitle(st, lw)}`"
+                              :title="`${slot} · ${displayName(st)}${softTitle(st, lw)}${recordedWith(st, lw)}`"
                               @click="openEdit(st)"
                             >
                               <span
@@ -4910,7 +5120,7 @@ class="text-xs"/></span>
                         <button
                           class="cv-ag-slot cv-ag-slot-taken cv-ag-slot-out truncate"
                           :class="isSoftTask(ot) ? 'cv-ag-slot-soft' : ''"
-                          :title="`${hmOf(ot)} · ${displayName(ot)} — fora da faixa ${lw.start}–${lw.end}${softTitle(ot, lw)}`"
+                          :title="`${hmOf(ot)} · ${displayName(ot)} — fora da faixa ${lw.start}–${lw.end}${softTitle(ot, lw)}${recordedWith(ot, lw)}`"
                           @click="openEdit(ot)"
                         >
                           <span
@@ -4937,6 +5147,51 @@ class="text-xs"/></span>
                   </template>
                 </div>
               </div>
+              <!-- 🎛️ item 441: menu "Ajustar agenda" do bloco do médico (balão no <body>) -->
+              <CvFloatPop
+                :open="Boolean(adjustMenu)"
+                :anchor="adjustMenu?.anchor || null"
+                @close="adjustMenu = null"
+              >
+                <div
+                  v-if="adjustMenu"
+                  class="cv-ag-blockmenu w-72 max-w-full flex flex-col gap-0.5"
+                >
+                  <p class="cv-ag-blockmenu-title">
+                    Agenda de {{ doctorShort(adjustMenu.win.doctor) }} ·
+                    {{ format(cursor, 'dd/MM') }}
+                  </p>
+                  <button
+                    v-for="o in adjustOptions(adjustMenu.win)"
+                    :key="o.key"
+                    class="cv-ag-blockmenu-item items-start"
+                    :disabled="isSavingBlock"
+                    @click="o.run()"
+                  >
+                    <span
+                      :class="[o.icon, o.danger ? 'text-n-ruby-9' : '']"
+                      class="text-sm mt-0.5 shrink-0"
+                    />
+                    <span class="flex-1 text-left min-w-0">
+                      <span class="block font-semibold">{{ o.label }}</span>
+                      <span
+                        class="block text-[11px] text-n-slate-10 font-normal"
+                        >{{ o.hint }}</span>
+                    </span>
+                  </button>
+                </div>
+              </CvFloatPop>
+              <AgendaDayAdjust
+                v-if="dayAdjust"
+                :key="`${dayAdjust.doctor}|${dayAdjust.unit}|${dayAdjust.date}|${dayAdjust.dateEditable}`"
+                :doctor="dayAdjust.doctor"
+                :unit="dayAdjust.unit"
+                :date="dayAdjust.date"
+                :date-editable="dayAdjust.dateEditable"
+                :units="UNITS"
+                @close="dayAdjust = null"
+                @close-doctor-day="closeDoctorFromAdjust"
+              />
 
               <!-- vazio -->
               <div

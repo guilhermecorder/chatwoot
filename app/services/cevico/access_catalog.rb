@@ -164,6 +164,7 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
     'crm/clinical_notes' => { node: 'pacientes.notas_clinicas', view: %w[index] },
     'crm/oftalmofacil' => { node: 'pacientes.oftalmofacil', view: %w[overview items patients show] },
     'crm/conversation_summaries' => { node: 'conversas', view: %w[show] },
+    'crm/triages' => { node: 'conversas', view: %w[show rows] }, # 🚦 item 439: ver lê a triagem; "Visto" (mark) pede editar
     'crm/calls' => { node: 'chamadas', view: %w[index overview show recording export permission_status],
                      actions: { 'dashboard' => %w[relatorios.ligacoes view] } },
     # ── Tarefas e metas ──

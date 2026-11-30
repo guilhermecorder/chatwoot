@@ -258,6 +258,7 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   # sem unidade fica em "AAAA-MM-DD|" e ocupa todas). Avaliação: consulta nova,
   # consulta sem tipo, OftalmoFácil e consulta externa (item 420). Retorno:
   # retorno e pós-operatório. Exame e teleconsulta não entram em nenhuma.
+  # 🧩 item 441: cada chegada vai como [minuto, médico gravado] (ver `counts_for?`)
   def lane_busy(account, from_date, to_date, lane)
     scope = account.tasks.where(task_type: Task::AGENDA_CONSULT_TYPES, canceled_at: nil)
                    .where(due_at: TZ.parse(from_date.to_s).beginning_of_day..TZ.parse(to_date.to_s).end_of_day)
@@ -266,21 +267,62 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
             else
               scope.where('tasks.modality IS NULL OR tasks.modality NOT IN (?)', NOT_EVALUATION)
             end
-    scope.where.not(unit: 'online').pluck(:due_at, :unit).each_with_object({}) do |(due, unit), out|
+    scope.where.not(unit: 'online').pluck(:due_at, :unit, :doctor).each_with_object({}) do |(due, unit, doctor), out|
       at = due.in_time_zone(TZ)
-      (out["#{at.to_date}|#{unit}"] ||= []) << ((at.hour * 60) + at.min)
+      (out["#{at.to_date}|#{unit}"] ||= []) << [(at.hour * 60) + at.min, doctor]
     end
   end
 
   # quantos da grade chegam neste horário (do início do bloco até o próximo);
   # na faixa sem encaixe (agenda única) contam as duas grades
+  # 🧩 item 441: com dois médicos no mesmo horário da unidade, cada um conta só os dele
+  # (consulta sem unidade continua ocupando todas)
   def lane_count(ctx, day, win, hhmm)
     start = hm_to_min(hhmm)
     finish = start + win['block'].to_i
     maps = solo?(win) ? [ctx[:lane_busy], ctx[:other_busy]] : [ctx[:lane_busy]]
     maps.compact.sum do |map|
-      [win['unit'], ''].uniq.sum { |unit| Array(map["#{day}|#{unit}"]).count { |m| m >= start && m < finish } }
+      [win['unit'], ''].uniq.sum do |unit|
+        list = Array(map["#{day}|#{unit}"])
+        list = owned(ctx, day, win, list) if unit.present?
+        list.count { |m, _doc| m >= start && m < finish }
+      end
     end
+  end
+
+  # 🧩 item 441 (30/11, ele, sobre 07/12 na Paulista — Dr. Gustavo 13:00–15:00 e Dr. Henrique
+  # 13:15–16:30: "são agendas independentes, não é para isso acontecer"): DONO DO HORÁRIO.
+  # A ocupação era contada por unidade e os pacientes de um médico tiravam vaga do outro.
+  # Regra conservadora — só muda quando DOIS médicos cobrem o mesmo minuto na unidade:
+  # a consulta pesa só na faixa do médico gravado nela; sem médico (ou com o nome de quem
+  # não atende ali naquele minuto), na do primeiro. Um médico só cobrindo: conta para
+  # qualquer faixa da unidade, como sempre (o médico gravado nem é olhado).
+  def counts_for?(ctx, day, win, minute, doctor)
+    docs = owners_at(ctx, day, win['unit'], minute)
+    return true if docs.empty? # fora de qualquer faixa: pesa na unidade inteira, como sempre
+    # um médico só naquele minuto: é dele, seja qual for o nome gravado — e NÃO entra na conta
+    # da hora de outro médico da unidade que ainda não começou (ou já terminou) de atender
+    return win['doctor'] == docs.first if docs.size == 1
+
+    win['doctor'] == (docs.include?(doctor) ? doctor : docs.first)
+  end
+
+  # as chegadas [minuto, médico] da unidade que pesam NESTA faixa
+  def owned(ctx, day, win, list)
+    list.select { |m, doc| counts_for?(ctx, day, win, m, doc) }
+  end
+
+  # médicos (distintos, na ordem das faixas) com faixa aberta neste minuto da unidade
+  def owners_at(ctx, day, unit, minute)
+    open_windows_of_day(ctx, day)
+      .select { |w| w['unit'] == unit && minute >= hm_to_min(w['start']) && minute < hm_to_min(w['end']) }
+      .map { |w| w['doctor'] }.uniq
+  end
+
+  # faixas efetivas do dia sem as fechadas (item 267), calculadas uma vez por dia
+  def open_windows_of_day(ctx, day)
+    day = day.to_date
+    (ctx[:day_windows] ||= {})[day.to_s] ||= windows_on(ctx, day).reject { |w| window_blocked?(ctx, day, w) }
   end
 
   # a faixa na grade deste tipo: sem encaixe = agenda única (bloco da própria faixa)
@@ -343,19 +385,19 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
 
   # avaliações já marcadas em cada unidade × hora do intervalo
   def evaluations_per_hour(account, from_date, to_date)
-    evaluation_times(account, from_date, to_date).each_with_object(Hash.new(0)) do |(at, unit), out|
+    evaluation_times(account, from_date, to_date).each_with_object(Hash.new(0)) do |(at, unit, _doctor), out|
       out[hour_key(at.to_date, at.strftime('%H'), unit)] += 1
     end
   end
 
-  # [horário local, unidade] de cada avaliação marcada no intervalo
+  # [horário local, unidade, médico] de cada avaliação marcada no intervalo
   def evaluation_times(account, from_date, to_date)
     account.tasks.where(task_type: 'consulta', canceled_at: nil, archived_at: nil)
            .where.not(unit: [nil, ''])
            .where('tasks.modality IS NULL OR tasks.modality NOT IN (?)', NOT_EVALUATION)
            .where(due_at: TZ.parse(from_date.to_s).beginning_of_day..TZ.parse(to_date.to_s).end_of_day)
-           .pluck(:due_at, :unit)
-           .map { |due, unit| [due.in_time_zone(TZ), unit] }
+           .pluck(:due_at, :unit, :doctor)
+           .map { |due, unit, doctor| [due.in_time_zone(TZ), unit, doctor] }
   end
 
   # 🩺 AGENDAMENTO EFICIENTE 1.0 (27/11, combinado do Guilherme com o Dr. Henrique):
@@ -397,27 +439,41 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   end
 
   def evaluations_per_quarter(account, from_date, to_date)
-    evaluation_times(account, from_date, to_date).each_with_object(Hash.new(0)) do |(at, unit), out|
+    evaluation_times(account, from_date, to_date).each_with_object(Hash.new(0)) do |(at, unit, _doctor), out|
       out[quarter_key(at.to_date, at.strftime('%H:%M'), unit)] += 1
     end
   end
 
   # o que passa do combinado com a avaliação já gravada neste horário — usado na
   # nota do Secretário. [] = tudo dentro da regra.
-  def evaluation_excess(account, starts_at, unit)
+  # 🧩 item 441: `doctor:` (opcional) = o médico da consulta; com dois médicos no mesmo
+  # horário da unidade, a conta é a da faixa dele (sem ele, a da primeira faixa)
+  def evaluation_excess(account, starts_at, unit, doctor: nil)
     at = starts_at.in_time_zone(TZ)
     hhmm = at.strftime('%H:%M')
-    hour = evaluations_per_hour(account, at.to_date, at.to_date)[hour_key(at.to_date, hhmm, unit)]
+    ctx = slot_context(account, at.to_date, at.to_date)
+    win = covering_window(ctx, at, unit, doctor: doctor)
+    hour, quarter = excess_counts(ctx, at, unit, win)
     # ⏱️ item 431: período com ritmo próprio só responde pelo teto da hora dele
-    paced = paced_window_at(account, at, unit)
-    return [pace_excess(paced, at, hour)].compact if paced
+    return [pace_excess(win, at, hour)].compact if win && paced?(win)
 
-    quarter = evaluations_per_quarter(account, at.to_date, at.to_date)[quarter_key(at.to_date, hhmm, unit)]
     [hour_excess(account, at, hour), quarter_excess(account, hhmm, quarter)].compact
   end
 
-  def paced_window_at(account, at, unit)
-    win = covering_window(slot_context(account, at.to_date, at.to_date), at, unit)
+  # [avaliações na hora cheia, no quarto de hora] — na faixa do médico (item 441) ou,
+  # fora de qualquer faixa, na unidade inteira, como antes
+  def excess_counts(ctx, at, unit, win)
+    day = at.to_date
+    hhmm = at.strftime('%H:%M')
+    return [hour_count(ctx, day, win, hhmm), quarter_count(ctx, day, win, hhmm)] if win
+
+    minute = hm_to_min(hhmm)
+    list = Array(ctx[:evals]["#{day}|#{unit}"]).map(&:first)
+    [list.count { |m| m / 60 == minute / 60 }, list.count { |m| m / 15 == minute / 15 }]
+  end
+
+  def paced_window_at(account, at, unit, doctor: nil)
+    win = covering_window(slot_context(account, at.to_date, at.to_date), at, unit, doctor: doctor)
     win if win && paced?(win)
   end
 
@@ -427,10 +483,10 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   end
 
   # nota do Secretário quando as avaliações ficam acumuladas (nil = nada a avisar)
-  def evaluation_note(account, starts_at, unit)
+  def evaluation_note(account, starts_at, unit, doctor: nil)
     return nil if unit.blank? || starts_at.blank?
 
-    issues = evaluation_excess(account, starts_at, unit)
+    issues = evaluation_excess(account, starts_at, unit, doctor: doctor)
     "⚠️ Avaliações acumuladas: #{issues.join('; ')}. Se o paciente puder, ofereça um horário mais espaçado." if issues.any?
   end
 
@@ -495,15 +551,16 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
       wins: windows_for(account, modality).map { |w| lane_window(w, step, lane) },
       # item 375: aberturas pontuais (com 'date') — somam às faixas da semana
       open: open_windows_for(account, modality).map { |w| lane_window(w, step, lane) },
+      # 🧩 item 441: médico+unidade+data com o horário do dia ajustado (`replace`)
+      replaced: replaced_keys(account),
       locks: lock_list(cfg),
       blocked_days: Array(cfg['blocked_days']).select { |b| b.is_a?(String) }.to_set,
       # item 267: fechamentos de PARTE do dia (uma unidade ou um médico)
       blocked_parts: Array(cfg['blocked_days']).select { |b| b.is_a?(Hash) },
       # item 367: só a CONSULTA NOVA respeita o teto por hora (retorno e pós-op seguem as faixas deles)
-      per_hour: evaluations_per_hour(account, from_date, to_date),
+      # 🧩 item 441: a contagem por hora e por quarto de hora sai de `evals` (por médico)
       cap: evaluation ? hourly_cap(account) : nil,
       # 🩺 Agendamento Eficiente 1.0: avaliação uma a cada 15 min (só para CONSULTA NOVA)
-      per_quarter: evaluations_per_quarter(account, from_date, to_date),
       quarter_cap: evaluation ? quarter_cap(account) : nil,
       # ⚖️ item 422: régua de carga (alvo/teto por médico e período) e espaçamento.
       # O equilíbrio entre dias vale só para CONSULTA NOVA; o espaçamento, para todo robô.
@@ -525,10 +582,89 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   # aberturas pontuais com esta data (item 375 — um sábado aberto de propósito vale)
   # 🧹 item 432: quando o dia aberto cobre um trecho da faixa da semana do MESMO
   # médico e unidade, naquele dia vale só o dia aberto nesse trecho (ver `uncovered`)
+  # 🧩 item 441: hoje a regra é "um bloco por médico no dia" (ver `effective_windows`)
   def windows_on(ctx, day)
-    weekly = day.saturday? || day.sunday? ? [] : ctx[:wins].select { |w| w['dow'] == day.wday && in_force?(w, day) }
     open = Array(ctx[:open]).select { |w| w['date'] == day.to_s }
-    weekly.flat_map { |w| uncovered(w, open) } + open
+    effective_windows(weekly_on(ctx[:wins], day), open, day, ctx[:replaced])
+  end
+
+  # faixas da SEMANA em vigor neste dia (nunca no fim de semana)
+  def weekly_on(wins, day)
+    return [] if day.saturday? || day.sunday?
+
+    wins.select { |w| w['dow'] == day.wday && in_force?(w, day) }
+  end
+
+  # 🧩 item 441 (30/11, ele: a equipe abriu horário a mais num dia em que o médico já atende
+  # — quinta 08:30–11:00 do Dr. Gustavo + abertura 10/12 09:00–15:00 — "é para estender o
+  # bloco dele naquele dia, não fazer duas agendas"): FAIXAS EFETIVAS DO DIA, a régua única
+  # de vagas, carga, médico do horário e prompt.
+  # (1) SUBSTITUIÇÃO: abertura com `replace` ("ajustar horário deste dia") = os turnos dessa
+  #     data SÃO a agenda do médico na unidade — a faixa da semana dele sai (estende E encurta).
+  # (2) UNIÃO: abertura que sobrepõe ou encosta numa faixa da semana (ou noutra abertura) do
+  #     mesmo médico, unidade, `solo` e `only` vira UM bloco só, no ritmo da abertura. Duas
+  #     faixas da semana entre si nunca se juntam (são separadas de propósito); turnos com
+  #     intervalo vazio entre eles continuam dois blocos. Sem união possível vale o recorte
+  #     do item 432 (`uncovered`). Dia sem abertura: as faixas da semana, os mesmos objetos.
+  def effective_windows(weekly, open, day, replaced)
+    weekly = without_replaced(weekly, day, replaced)
+    return weekly if open.empty?
+
+    items = weekly + open
+    groups = merge_groups(items, weekly.size)
+    done = Set.new
+    items.each_index.flat_map do |i|
+      if groups[i].size > 1
+        done.add?(groups[i].first) ? [merged_window(groups[i], items, weekly.size, day)] : []
+      else
+        i < weekly.size ? uncovered(items[i], open) : [items[i]]
+      end
+    end
+  end
+
+  # a faixa da semana sai do dia em que o médico teve o horário ajustado (`replace`)
+  def without_replaced(weekly, day, replaced)
+    return weekly if replaced.blank?
+
+    weekly.reject { |w| replaced.include?(replace_key(day, w)) }
+  end
+
+  # "AAAA-MM-DD|médico|unidade" das aberturas com `replace` (item 441)
+  def replaced_keys(account)
+    open_days(account).select { |w| truthy?(w['replace']) }.to_set { |w| replace_key(w['date'], w) }
+  end
+
+  def replace_key(day, win)
+    "#{day}|#{win['doctor']}|#{win['unit']}"
+  end
+
+  # para cada faixa, os índices (em ordem) de quem fica no mesmo bloco que ela
+  def merge_groups(items, weekly_count) # rubocop:disable Metrics/AbcSize
+    root = (0...items.size).to_a
+    find = ->(i) { root[i] == i ? i : (root[i] = find.call(root[i])) }
+    (0...items.size).to_a.combination(2).each do |i, j|
+      # j < weekly_count = as duas são da semana: nunca se juntam sozinhas
+      root[find.call(j)] = find.call(i) if j >= weekly_count && joinable?(items[i], items[j])
+    end
+    (0...items.size).map { |i| (0...items.size).select { |k| find.call(k) == find.call(i) } }
+  end
+
+  # mesmo médico, unidade, sem encaixe e reserva, e um pedaço sobrepõe ou encosta no outro
+  def joinable?(one, two)
+    one['doctor'] == two['doctor'] && one['unit'] == two['unit'] && solo?(one) == solo?(two) &&
+      reserved_for(one).sort == reserved_for(two).sort &&
+      hm_to_min(one['start']) <= hm_to_min(two['end']) && hm_to_min(two['start']) <= hm_to_min(one['end'])
+  end
+
+  # o bloco unido: do menor início ao maior fim, no ritmo (e demais campos) da abertura que
+  # cobre mais minutos (empate = a que começa antes); leva a data, então tem ritmo próprio
+  def merged_window(group, items, weekly_count, day) # rubocop:disable Metrics/AbcSize
+    members = group.map { |k| items[k] }
+    opens = group.select { |k| k >= weekly_count }.map { |k| items[k] }
+    base = opens.min_by { |w| [hm_to_min(w['start']) - hm_to_min(w['end']), hm_to_min(w['start'])] }
+    base.merge('start' => min_to_hm(members.map { |w| hm_to_min(w['start']) }.min),
+               'end' => min_to_hm(members.map { |w| hm_to_min(w['end']) }.max),
+               'date' => day.to_s, 'extends_week' => members.size > opens.size)
   end
 
   # 🧹 item 432 (30/11, visto em produção: "quinta 10/12 · Dr. Gustavo Bittar: 09:30,
@@ -597,7 +733,7 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
          .flat_map { |list| list.sort_by { |s| s[:time] } }
   end
 
-  def slot_free?(ctx, day, win, hhmm) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+  def slot_free?(ctx, day, win, hhmm) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     return false if TZ.parse("#{day} #{hhmm}") <= ctx[:now]
     return false if slot_locked?(ctx, day, hhmm, win)
     return false if taken?(ctx, day, hhmm, win) || hub_overlap?(ctx, day, hhmm, win)
@@ -606,10 +742,11 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     # ⏱️ item 431: no período com ritmo próprio vale "uma por bloco" (o taken? acima) e o
     # teto da hora é o do bloco (10 min = 6); no resto, o ritmo geral (1 a cada 15 min, 4/h)
     paced = paced?(win)
-    return false if ctx[:quarter_cap] && !paced && ctx[:per_quarter][quarter_key(day, hhmm, win['unit'])] >= ctx[:quarter_cap]
+    # 🧩 item 441: teto por hora e por quarto de hora contados por médico (dono do horário)
+    return false if ctx[:quarter_cap] && !paced && quarter_count(ctx, day, win, hhmm) >= ctx[:quarter_cap]
 
     cap = ctx[:cap] && paced ? pace_cap(win) : ctx[:cap]
-    cap.nil? || ctx[:per_hour][hour_key(day, hhmm, win['unit'])] < cap
+    cap.nil? || hour_count(ctx, day, win, hhmm) < cap
   end
 
   # já tem alguém DESTA grade neste horário? (robô nunca encaixa: um por horário).
@@ -626,7 +763,7 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     return free if free.size <= limit
 
     by_hour = free.group_by { |hm| hm[0, 2] }
-    hours = by_hour.keys.sort_by { |hh| [ctx[:per_hour][hour_key(day, hh, win['unit'])], hh] }
+    hours = by_hour.keys.sort_by { |hh| [hour_count(ctx, day, win, "#{hh}:00"), hh] }
     # rodadas: a 1ª vaga de cada hora (da mais vazia para a mais cheia), depois a 2ª…
     rounds = by_hour.values.map(&:size).max
     picked = (0...rounds).flat_map { |i| hours.filter_map { |hh| by_hour[hh][i] } }
@@ -720,14 +857,31 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   def slot_evals(ctx, day, win, hhmm)
     start = hm_to_min(hhmm)
     finish = start + win['block'].to_i
-    Array(ctx[:evals]&.fetch("#{day}|#{win['unit']}", nil)).count { |m| m >= start && m < finish }
+    evals_for(ctx, day, win).count { |m, _doc| m >= start && m < finish }
   end
 
-  # minutos de chegada de cada avaliação por "AAAA-MM-DD|unidade"
+  # [minuto de chegada, médico] de cada avaliação por "AAAA-MM-DD|unidade"
   def evaluation_minutes_by_day(account, from_date, to_date)
-    evaluation_times(account, from_date, to_date).each_with_object({}) do |(at, unit), out|
-      (out["#{at.to_date}|#{unit}"] ||= []) << ((at.hour * 60) + at.min)
+    evaluation_times(account, from_date, to_date).each_with_object({}) do |(at, unit, doctor), out|
+      (out["#{at.to_date}|#{unit}"] ||= []) << [(at.hour * 60) + at.min, doctor]
     end
+  end
+
+  # 🧩 item 441: avaliações do dia/unidade que pesam NESTA faixa (regra do dono do horário)
+  def evals_for(ctx, day, win)
+    owned(ctx, day, win, Array(ctx[:evals]&.fetch("#{day}|#{win['unit']}", nil)))
+  end
+
+  # avaliações da faixa na hora cheia deste horário (teto por hora, item 367)
+  def hour_count(ctx, day, win, hhmm)
+    hour = hm_to_min(hhmm) / 60
+    evals_for(ctx, day, win).count { |m, _doc| m / 60 == hour }
+  end
+
+  # avaliações da faixa no quarto de hora deste horário (Agendamento Eficiente 1.0)
+  def quarter_count(ctx, day, win, hhmm)
+    quarter = hm_to_min(hhmm) / 15
+    evals_for(ctx, day, win).count { |m, _doc| m / 15 == quarter }
   end
 
   def min_to_hm(minutes)
@@ -754,12 +908,12 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   # paciente já ouviu o horário — não dá para recusar). Quando o horário fica
   # acumulado ou o período passa do teto, a nota da conversa avisa quem combinou
   # e sugere horários mais folgados do mesmo dia. nil = nada a avisar.
-  def crowding_note(account, starts_at, unit)
+  def crowding_note(account, starts_at, unit, doctor: nil)
     return nil unless balance_config(account) && unit.present?
 
     at = starts_at.in_time_zone(TZ)
     ctx = slot_context(account, at.to_date, at.to_date)
-    win = covering_window(ctx, at, unit)
+    win = covering_window(ctx, at, unit, doctor: doctor)
     issues = win ? crowding_issues(ctx, at, win) : []
     return nil if issues.empty?
 
@@ -768,9 +922,12 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     "⚠️ Agenda apertada: #{issues.join('; ')}.#{tip}"
   end
 
-  def covering_window(ctx, at, unit)
+  # a faixa que cobre o horário; 🧩 item 441: com dois médicos cobrindo, a do `doctor`
+  # (sem ele, ou com outro nome, a primeira — a mesma regra do dono do horário)
+  def covering_window(ctx, at, unit, doctor: nil)
     minute = (at.hour * 60) + at.min
-    windows_on(ctx, at.to_date).find { |w| w['unit'] == unit && minute >= hm_to_min(w['start']) && minute < hm_to_min(w['end']) }
+    wins = windows_on(ctx, at.to_date).select { |w| w['unit'] == unit && minute >= hm_to_min(w['start']) && minute < hm_to_min(w['end']) }
+    (doctor.present? && wins.find { |w| w['doctor'] == doctor }) || wins.first
   end
 
   def crowding_issues(ctx, at, win)
@@ -877,17 +1034,29 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
   # cobre o horário. Antes cada agente pegava a 1ª faixa do dia naquela unidade —
   # na terça (Av. Paulista: manhã Henrique, tarde Roberta) dava sempre Henrique.
   # Horário fora de qualquer faixa: a 1ª do dia, como era.
+  # 🧩 item 441: dois médicos cobrindo o horário = o da primeira faixa em que ele está LIVRE
+  # (dono do horário); nenhum livre = a primeira faixa, como antes
   def doctor_at(account, date, time, unit, modality: AI_MODALITY)
     minutes = hm_to_min(time.to_s)
     wins = unit_windows_on(account, date.to_date, unit, modality)
-    covering = wins.find { |w| minutes >= hm_to_min(w['start']) && minutes < hm_to_min(w['end']) }
-    (covering || wins.first)&.[]('doctor')
+    covering = wins.select { |w| minutes >= hm_to_min(w['start']) && minutes < hm_to_min(w['end']) }
+    return (covering.first || wins.first)&.[]('doctor') if covering.pluck('doctor').uniq.size < 2
+
+    first_free_doctor(covering, free_slots_on(account, date, unit: unit, modality: modality), time)
   end
 
-  # faixas desta unidade neste dia: as da semana + a abertura pontual com a data (item 375)
+  # o médico da primeira faixa que tem este horário livre na lista de vagas (ou o da primeira)
+  def first_free_doctor(covering, slots, time)
+    free = slots.select { |s| s[:time] == time.to_s }.pluck(:doctor)
+    (covering.find { |w| free.include?(w['doctor']) } || covering.first)['doctor']
+  end
+
+  # faixas desta unidade neste dia: as da semana + a abertura pontual com a data (item 375),
+  # 🧩 item 441: já como faixas efetivas (abertura que estende ou substitui a da semana)
   def unit_windows_on(account, date, unit, modality)
-    windows_for(account, modality).select { |w| w['dow'] == date.wday && w['unit'] == unit && in_force?(w, date) } +
-      open_windows_for(account, modality).select { |w| w['date'] == date.to_s && w['unit'] == unit }
+    weekly = windows_for(account, modality).select { |w| w['dow'] == date.wday && w['unit'] == unit && in_force?(w, date) }
+    open = open_windows_for(account, modality).select { |w| w['date'] == date.to_s && w['unit'] == unit }
+    effective_windows(weekly, open, date, replaced_keys(account))
   end
 
   # 🗂️ item 307: REGRAS DA AGENDA para o prompt dos agentes — as faixas
@@ -916,17 +1085,39 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     offerable_open_days(account).map do |w|
       date = Date.iso8601(w['date'])
       "- ABERTURA EXTRA em #{WEEKDAYS[date.wday]} #{date.strftime('%d/%m')} · #{UNIT_LABELS[w['unit']] || w['unit']} · #{w['doctor']}: " \
-        "atende das #{w['start']} às #{w['end']} SÓ neste dia (fora da rotina da semana). #{OPEN_DAY_NOTE}#{pace_text(account, w)}"
+        "#{open_day_span_text(w)} #{OPEN_DAY_NOTE}#{pace_text(account, w)}"
     end
+  end
+
+  # 🧩 item 441: o bloco estendido e o dia ajustado não são "fora da rotina"
+  def open_day_span_text(win)
+    span = "das #{win['start']} às #{win['end']}"
+    return "neste dia o horário é #{span} (ajustado só nesta data)." if truthy?(win['replace'])
+    return "atende #{span} neste dia (a rotina da semana foi estendida só nesta data)." if win['extends_week']
+
+    "atende #{span} SÓ neste dia (fora da rotina da semana)."
   end
 
   # aberturas que ainda podem receber paciente: de hoje em diante, não fechadas e,
   # sendo de hoje, que ainda não terminaram
+  # 🧩 item 441: já como a agenda enxerga o dia — unidas à faixa da semana (ou entre si)
+  # do mesmo médico, para o prompt nunca anunciar dois períodos sobrepostos dele
   def offerable_open_days(account)
     now = TZ.now
-    future_open_days(account).reject do |w|
+    effective_open_days(account).reject do |w|
       closed_on?(account, w['date'], unit: w['unit'], doctor: w['doctor']) ||
         (w['date'] == now.to_date.to_s && hm_to_min(w['end'].to_s) <= (now.hour * 60) + now.min)
+    end
+  end
+
+  # as aberturas de hoje em diante depois da régua das faixas efetivas do dia (item 441);
+  # sobram só os blocos que vêm de abertura (os da semana intactos não entram)
+  def effective_open_days(account)
+    weekly = windows(account)
+    replaced = replaced_keys(account)
+    future_open_days(account).group_by { |w| w['date'] }.flat_map do |date, opens|
+      day = Date.iso8601(date)
+      effective_windows(weekly_on(weekly, day), opens, day, replaced).select { |w| w['date'].present? }
     end
   end
 

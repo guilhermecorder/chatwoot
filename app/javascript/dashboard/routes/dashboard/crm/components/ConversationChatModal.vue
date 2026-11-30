@@ -22,9 +22,18 @@ const props = defineProps({
   contact: { type: Object, required: true }, // card do CRM (contact_json)
   pipelineId: { type: Number, default: null },
   stages: { type: Array, default: () => [] }, // colunas do funil (mover card)
+  // 🧊 item 438 (Meu Painel 3): mensagem sugerida que já abre ESCRITA na caixa
+  // de resposta. Só preenche; quem envia é sempre a pessoa.
+  rascunho: { type: String, default: '' },
 });
 
-const emit = defineEmits(['close', 'replied', 'resolved', 'conversationStarted']);
+const emit = defineEmits([
+  'close',
+  'replied',
+  'enviou',
+  'resolved',
+  'conversationStarted',
+]);
 
 const { t } = useI18n();
 const store = useStore();
@@ -87,7 +96,8 @@ const isLoading = ref(true);
 const isLoadingMore = ref(false);
 const hasMore = ref(false);
 const isSending = ref(false);
-const replyText = ref('');
+// o balão abre vazio; com `rascunho`, abre com a sugestão escrita
+const replyText = ref(props.rascunho || '');
 const messagesEl = ref(null);
 
 // status da conversa (open/resolved/pending/snoozed)
@@ -293,6 +303,7 @@ const sendReply = async () => {
     replyText.value = '';
     await scrollToBottom();
     emit('replied');
+    emit('enviou'); // item 438: só o envio de quem atende (o Meu Painel 3 marca o caso como visto)
   } catch {
     useAlert(t('CRM.CHAT.SEND_ERROR'));
   } finally {
@@ -374,6 +385,7 @@ const onTemplateSend = async payload => {
     // enviar template reabre a conversa no fluxo de atendimento
     if (isResolved.value) convStatus.value = 'open';
     emit('replied');
+    emit('enviou');
   } catch {
     useAlert(t('CRM.CHAT.SEND_ERROR'));
   } finally {

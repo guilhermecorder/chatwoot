@@ -43,9 +43,10 @@ RSpec.describe Crm::AgendaSlots do
 
   it 'soma um turno a um dia em que ela já atende (manhã da rotina + tarde pontual)', :aggregate_failures do
     times = described_class.free_slots_on(account, friday, unit: 'tatuape').map { |s| s[:time] }
-    # manhã da rotina: ritmo geral (15 em 15); tarde aberta com bloco de 10: de 10 em 10 (item 431)
-    expect(times).to include('10:30', '12:45', '13:00', '17:20')
-    expect(times).not_to include('17:30', '17:15')
+    # 🧩 item 441: a tarde aberta ENCOSTA na manhã da rotina (13:00) → um bloco só, 10:30–17:30,
+    # todo no ritmo do dia aberto (10 em 10; antes a manhã ficava de 15 em 15)
+    expect(times).to include('10:30', '12:40', '13:00', '17:20')
+    expect(times).not_to include('17:30', '17:15', '12:45')
     expect(described_class.doctor_at(account, friday, '15:00', 'tatuape')).to eq('Dra. Roberta Negri')
     expect(described_class.free_slots_on(account, friday + 7, unit: 'tatuape').map { |s| s[:time] }).not_to include('13:00')
   end

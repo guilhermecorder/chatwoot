@@ -474,6 +474,7 @@ const DEFAULT_MENU_ORDER = [
   'People',
   'Inbox',
   'Conversation',
+  'Cevico Conversas2',
   'Cevico Calls',
   'Captain',
   'Companies',
@@ -498,6 +499,7 @@ const AGENT_MENU_ORDER = [
   'Inicio',
   'CRM',
   'Conversation',
+  'Cevico Conversas2',
   'Cevico Calls',
   'Agenda',
   'Cevico Appointments',
@@ -635,6 +637,7 @@ const MENU_LAYOUT = [
     icon: 'i-lucide-headset',
     items: [
       'Conversation',
+      'Cevico Conversas2', // ✨ item 439: Conversas 2.0
       'Cevico Calls',
       'Agenda',
       'Cevico Appointments',
@@ -768,6 +771,7 @@ const leafBadge = item => {
 const TILE_COLORS = {
   Business: '#d4af37', // 👑 dourado da marca
   Conversation: '#34c759',
+  'Cevico Conversas2': '#0a84ff', // ✨ item 439: azul da IA
   'Cevico Calls': '#5856d6', // 23/09: índigo — a gaveta Atendimento alterna laranja/verde/índigo/vermelho/azul
   Inbox: '#007aff',
   Agenda: '#ff3b30',
@@ -1202,6 +1206,14 @@ const menuItems = computed(() => {
         'conversations_through_label',
       ],
       to: accountScopedRoute('home'),
+    },
+    // ✨ item 439: Conversas 2.0 — a IA atende e organiza do mais quente para
+    // o mais frio; a atendente só entra no que precisa de gente
+    {
+      name: 'Cevico Conversas2',
+      label: 'Conversas 2.0',
+      icon: 'i-lucide-sparkles',
+      to: accountScopedRoute('cevico_conversas2'),
     },
     {
       name: 'Captain',

@@ -36,6 +36,8 @@ import {
   isSoloWindow,
   isPacedWindow,
   windowInForce,
+  isReplaceOpening,
+  dayWindows,
   dateKey,
   patientNameOf,
   hexToRgbSpaced,
@@ -312,14 +314,23 @@ const sameOpening = (a, b) =>
   a.doctor === b.doctor &&
   a.unit === b.unit &&
   a.start === b.start;
-const stripOpening = o => ({
-  date: o.date,
-  doctor: o.doctor,
-  unit: o.unit,
-  start: o.start,
-  end: o.end,
-  block: Number(o.block) || 15,
-});
+// 🎛️ item 441 (30/11, "a gente só precisa que ele ajuste esse bloco"): a abertura
+// gravada pelo "Ajustar agenda" carrega `replace` (neste dia valem só estes turnos)
+// e pode carregar `only` — regravar a lista daqui não pode perder nenhum dos dois
+const stripOpening = o => {
+  const base = {
+    date: o.date,
+    doctor: o.doctor,
+    unit: o.unit,
+    start: o.start,
+    end: o.end,
+    block: Number(o.block) || 15,
+  };
+  if (isReplaceOpening(o)) base.replace = true;
+  if (reservedFor(o).length) base.only = reservedFor(o);
+  if (isSoloWindow(o)) base.solo = true;
+  return base;
+};
 const saveOpenDays = async (next, message) => {
   busy.value = 'open';
   try {
@@ -421,9 +432,11 @@ const conflicts = computed(() => {
           unit: t.unit,
           minutes: at.getHours() * 60 + at.getMinutes(),
         };
+        // 🎛️ item 441: as faixas EFETIVAS do dia (turnos ajustados no lugar da rotina)
+        const dayWins = dayWindows(openWins, at);
         const win =
-          windowAt(openWins, { ...spot, doctor: t.doctor }) ||
-          windowAt(openWins, spot);
+          windowAt(dayWins, { ...spot, doctor: t.doctor }) ||
+          windowAt(dayWins, spot);
         if (win && !windowAccepts(win, t.modality || AI_MODALITY))
           reason = `faixa reservada para ${reservedLabel(win)}`;
       }
@@ -1106,6 +1119,11 @@ onMounted(() => {
                 <span class="cv-chip cv-green">{{ doctorShort(o.doctor) }}</span>
                 <span class="cv-chip cv-slate">{{ unitLabel(o.unit) }}</span>
                 <span class="text-[11px] text-n-slate-10">avaliação a cada {{ o.block }} min</span>
+                <span
+                  v-if="isReplaceOpening(o)"
+                  class="cv-chip cv-slate"
+                  title="Neste dia valem só os turnos ajustados; a rotina da semana deste médico nesta unidade não entra"
+                  >substitui a rotina</span>
                 <button
                   class="cv-btn cv-btn-ghost cv-btn-sm ml-auto"
                   :disabled="busy === 'open'"

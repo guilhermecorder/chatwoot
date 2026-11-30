@@ -3292,6 +3292,11 @@ const REASON_LABELS = {
   janela_whatsapp:
     'fora da janela de 24h do WhatsApp — texto simples não entrega (use mensagem modelo)',
   momento_perdido: 'cutucada vencida há horas — descartada (anti-rajada)',
+  // 📆 item 440: teto diário das etapas longas por número
+  teto_etapas_longas:
+    'teto diário de etapas longas do número atingido (fica para o próximo dia útil)',
+  teto_espera_vencida:
+    'esperou 3 dias úteis pelo teto diário do número e não coube (descartada)',
   pausado_para_paciente:
     'follow-up pausado para o paciente (trava da atendente)',
   ia_desligada_de_vez:

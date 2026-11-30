@@ -73,7 +73,10 @@ class Crm::AppointmentApplier
     # combinou (o paciente já ouviu o horário), mas avisa acúmulo e avaliações juntas
     def crowding_suffix(account, result, unit)
       at = result[:starts_at]
-      [Crm::AgendaSlots.crowding_note(account, at, unit), Crm::AgendaSlots.evaluation_note(account, at, unit)].compact.map { |t| "\n\n#{t}" }.join
+      # 🧩 item 441: com dois médicos no mesmo horário da unidade, a conta é a da agenda do médico da consulta
+      doctor = result[:doctor].presence
+      [Crm::AgendaSlots.crowding_note(account, at, unit, doctor: doctor),
+       Crm::AgendaSlots.evaluation_note(account, at, unit, doctor: doctor)].compact.map { |t| "\n\n#{t}" }.join
     end
 
     def apply_confirmation(account, result, contact, conversation, name, default_unit)

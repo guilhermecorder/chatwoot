@@ -25,6 +25,8 @@ class Crm::SchedulingRadar::Reader # rubocop:disable Metrics/ClassLength
   VEREDITOS = R::VEREDITOS.keys.freeze
   UNIDADES = %w[paulista tatuape].freeze
   CONFIANCAS = %w[alta media baixa].freeze
+  # 🌡️ item 438: a temperatura do paciente (ordena a lista "Quase agendou")
+  TEMPERATURAS = %w[quente morno frio].freeze
   POSTPONE_MAX_DAYS = 120
   # folga para o motor pensar antes de responder (resposta cortada voltava vazia)
   MAX_TOKENS = 2000
@@ -46,9 +48,10 @@ class Crm::SchedulingRadar::Reader # rubocop:disable Metrics/ClassLength
       recusa_clara: { type: 'boolean',
                       description: 'Só em encerrar: true quando o paciente disse com todas as letras que não quer ou que já resolveu fora.' },
       voltar_em: { type: 'string', description: 'Só em adiou: a data que o paciente deu para ser chamado, AAAA-MM-DD. Sem data clara, vazio.' },
-      confianca: { type: 'string', enum: CONFIANCAS }
+      confianca: { type: 'string', enum: CONFIANCAS },
+      temperatura: { type: 'string', enum: TEMPERATURAS, description: 'Quão perto o paciente está de marcar: quente, morno ou frio' }
     },
-    required: %w[leitura veredito retomar_de dia hora unidade evidencia motivo recusa_clara voltar_em confianca],
+    required: %w[leitura veredito retomar_de dia hora unidade evidencia motivo recusa_clara voltar_em confianca temperatura],
     additionalProperties: false
   }.freeze
 
@@ -130,6 +133,11 @@ class Crm::SchedulingRadar::Reader # rubocop:disable Metrics/ClassLength
     - leitura: uma frase em português simples, para a equipe, sem jargão (ex.: "Pediu horário à tarde no Tatuapé, recebeu duas
       opções e não respondeu.").
 
+    TEMPERATURA (sempre preencha; serve para a equipe responder primeiro quem está mais perto de marcar):
+    - "quente": quer marcar agora, escolheu dia ou horário, pediu para falar com uma pessoa, ou falta só um passo.
+    - "morno": tem interesse, mas pediu tempo, ficou com dúvida ou com uma objeção em aberto.
+    - "frio": sumiu há dias, recusou, ou era só curiosidade.
+
     Responda em JSON com TODOS os campos; os que não se aplicam ficam vazios ("" ou false).
   TXT
 
@@ -176,7 +184,9 @@ class Crm::SchedulingRadar::Reader # rubocop:disable Metrics/ClassLength
       'leitura' => parsed['leitura'].to_s.squish.truncate(240),
       'confianca' => CONFIANCAS.include?(parsed['confianca'].to_s) ? parsed['confianca'].to_s : 'media',
       'retomar_de' => parsed['retomar_de'].to_s.squish.truncate(400),
-      'motivo' => parsed['motivo'].to_s.squish.truncate(240)
+      'motivo' => parsed['motivo'].to_s.squish.truncate(240),
+      # 🌡️ item 438: fora das três opções = sem temperatura (a tela usa a regra)
+      'temperatura' => TEMPERATURAS.include?(parsed['temperatura'].to_s) ? parsed['temperatura'].to_s : nil
     }
     return nil if out['leitura'].blank?
 

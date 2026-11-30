@@ -22,6 +22,7 @@ export const ROUTE_NODES = {
   crm_appointment_alerts: 'agenda.notificacoes',
   crm_surgery_indications: 'agenda.indicacoes',
   crm_oftalmofacil: 'pacientes.oftalmofacil',
+  cevico_conversas2: 'conversas', // ✨ item 439: mesmo nó das Conversas
   crm_campaigns: 'crm.campanhas',
   crm_campaigns_dashboard: 'relatorios.campanhas',
   crm_forms: 'crm.formularios',
@@ -85,6 +86,7 @@ export const MENU_NODES = {
   Inicio: 'inicio',
   CRM: 'crm',
   Conversation: 'conversas',
+  'Cevico Conversas2': 'conversas', // ✨ item 439
   'Cevico Calls': 'chamadas',
   Agenda: 'agenda',
   'Cevico Appointments': 'crm.agendamentos',

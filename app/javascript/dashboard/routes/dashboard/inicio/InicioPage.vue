@@ -4,7 +4,7 @@ import { useAlert } from 'dashboard/composables';
 // Boas-vindas, avisos do Radar, indicadores por período (régua padrão:
 // hoje/ontem/últimos 7/mês/ano/personalizado) e a saúde da agenda —
 // com atalhos para agir rápido.
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useUISettings } from 'dashboard/composables/useUISettings';
 import { useRouter } from 'vue-router';
 import { useStore, useMapGetter } from 'dashboard/composables/store';
@@ -35,6 +35,8 @@ import {
 } from 'dashboard/helper/cevicoPalettes';
 // 🧭 item 336: vitrine giratória do guia arejado (frase do dia + equipe)
 import CvVitrine from 'dashboard/components-next/cevico/guia/CvVitrine.vue';
+// 🧊 item 438: Meu Painel 3 (cabeçalho, cards de ação e indicadores)
+import PainelV3 from 'dashboard/components-next/cevico/painel3/PainelV3.vue';
 import VisaoGeral from 'dashboard/components-next/cevico/guia/VisaoGeral.vue';
 import JornadaPaciente from 'dashboard/components-next/cevico/guia/JornadaPaciente.vue';
 import CompareRuler from 'dashboard/components-next/cevico/CompareRuler.vue';
@@ -136,8 +138,15 @@ const sourceLens = ref(uiSettings.value?.cevico_home_source || 'cevico');
 //   novo     = guia arejado (hero chapado + vitrine + Visão geral, sem os
 //              blocos antigos de conteúdo nem Tarefas)
 // Padrão: clássico — ninguém muda de tela sem escolher.
+// 🧊 item 438 (30/11): TERCEIRA versão, 'v3' = Meu Painel 3 (cards de ação
+// na ponta dos dedos, vidro líquido). Valor desconhecido continua clássico.
 const estiloPainel = ref(uiSettings.value?.cevico_home_estilo || 'classico');
-const estiloClassico = computed(() => estiloPainel.value !== 'novo');
+const estiloV3 = computed(() => estiloPainel.value === 'v3');
+const estiloNovo = computed(() => estiloPainel.value === 'novo');
+const estiloClassico = computed(() => !estiloNovo.value && !estiloV3.value);
+// no Painel 3 os avisos (aniversários, robôs, radar…) ficam guardados atrás
+// do botão "Avisos" do cabeçalho; abrir rola até eles
+const avisosV3 = ref(false);
 const setEstiloPainel = key => {
   estiloPainel.value = key;
   updateUISettings({ cevico_home_estilo: key });
@@ -2759,6 +2768,10 @@ const toggleEditMode = () => {
   // saiu da edição: busca o que a pausa do auto-refresh segurou
   if (!organizeMode.value) refreshAll();
 };
+// 🧊 item 438: o Painel 3 não tem modo edição; trocar para ele encerra a edição
+watch(estiloV3, isV3 => {
+  if (isV3 && organizeMode.value) toggleEditMode();
+});
 // 🔒 Rodada 4 (#351c): o layout que a tela JÁ MANDOU e o servidor ainda não
 // devolveu ({ [painel]: layout }). O próximo ajuste parte dele, não da foto
 // velha do store — senão clicar ✕ em dois cards seguidos fazia o 1º voltar.
@@ -5009,6 +5022,37 @@ const whatsappStatus = computed(() => data.value?.whatsapp_status || null);
 const robotProblems = computed(() =>
   Array.isArray(data.value?.robot_problems) ? data.value.robot_problems : []
 );
+// 🧊 item 438: quantos avisos a área guardada do Painel 3 tem agora (o número
+// do botão "Avisos"): aniversário hoje, convite do aniversário, robô parado,
+// aviso do Radar e bug resolvido
+const avisosV3Total = computed(
+  () =>
+    bdayToday.value.length +
+    (bdayNeeded.value ? 1 : 0) +
+    robotProblems.value.length +
+    radarAlerts.value.length +
+    (data.value?.bug_reports?.resolved?.length || 0)
+);
+const avisosV3Ancora = ref(null);
+const alternarAvisosV3 = () => {
+  avisosV3.value = !avisosV3.value;
+  if (!avisosV3.value) return;
+  nextTick(() => {
+    avisosV3Ancora.value?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  });
+};
+// "Quem agendou" (7 dias) do Painel 3: reaproveita o home já carregado quando
+// a tela está exatamente nesse recorte; senão o Painel 3 pede o dele
+const homeSemanaV3 = computed(() =>
+  !isLoading.value &&
+  period.value.preset === 'last7' &&
+  selectedPanel.value === 'agendamento'
+    ? data.value
+    : null
+);
 const waProblem = computed(() =>
   (whatsappStatus.value || []).some(
     w =>
@@ -5239,12 +5283,26 @@ onUnmounted(() => {
 <template>
   <div
     class="cv-page h-full w-full overflow-y-auto bg-n-surface-1"
-    :class="estiloClassico ? '' : 'cvg-arejado'"
+    :class="{ p3: estiloV3, 'cvg-arejado': estiloNovo }"
     :style="cvVars"
   >
     <!-- 28/09 (pedido: "no desktop quero poder usar todo esse espaço para
          montar meus dashboards"): sem teto de largura — o painel ocupa a tela -->
     <div class="max-w-none mx-auto p-4 sm:p-8 2xl:px-12">
+      <!-- 🧊 item 438: MEU PAINEL 3 no lugar do cabeçalho, do "Quase agendou",
+           da vitrine e da Visão geral (os avisos ficam atrás do botão Avisos) -->
+      <PainelV3
+        v-if="estiloV3"
+        :nome="firstName"
+        :source="sourceLens"
+        :pode-ver-dinheiro="canSeeRevenue"
+        :estilo="estiloPainel"
+        :avisos-total="avisosV3Total"
+        :avisos-abertos="avisosV3"
+        :home-semana="homeSemanaV3"
+        @trocar-estilo="setEstiloPainel"
+        @alternar-avisos="alternarAvisosV3"
+      />
       <!-- Boas-vindas (varredura de design 12/09): cabeçalho moderno — chips
            de vidro com o dia e o painel, saudação grande, lead do painel, o
            PULSO do momento em vidros clicáveis e o olho CEVICO como marca
@@ -5252,6 +5310,7 @@ onUnmounted(() => {
       <!-- 🧭 item 336 (guia arejado): fundo CHAPADO na cor do dia (os 60%),
            um brilho só, sem o degradê — o olho CEVICO continua -->
       <div
+        v-else
         class="cevico-hero rounded-3xl p-6 sm:p-8 text-white mb-6 relative overflow-hidden transition-all"
         :class="estiloClassico ? 'shadow-lg' : 'cvg-cab-inicio'"
         :style="{ background: estiloClassico ? pagePalette.hero : 'var(--cv)' }"
@@ -5312,8 +5371,8 @@ onUnmounted(() => {
                   · {{ currentPanel.who }}</template
                 >
               </span>
-              <!-- 🧭 item 338: chavinha das DUAS VERSÕES (clássico × novo), por pessoa -->
-              <span class="cevico-hero-chip cevico-hero-chip-seg" title="Duas versões do Meu Painel para comparar: a clássica (colorida, blocos de sempre) e a nova (visão geral com gráficos). Cada pessoa escolhe a sua.">
+              <!-- 🧭 item 338: chavinha das VERSÕES (clássico × novo × 3), por pessoa -->
+              <span class="cevico-hero-chip cevico-hero-chip-seg" title="Três versões do Meu Painel: a clássica (colorida, blocos de sempre), a nova (visão geral com gráficos) e a 3 (cards de ação). Cada pessoa escolhe a sua.">
                 <button
                   type="button"
                   class="cevico-hero-seg-btn"
@@ -5325,10 +5384,18 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="cevico-hero-seg-btn"
-                  :class="!estiloClassico ? 'cevico-hero-seg-on' : ''"
+                  :class="estiloNovo ? 'cevico-hero-seg-on' : ''"
                   @click="setEstiloPainel('novo')"
                 >
                   Novo
+                </button>
+                <button
+                  type="button"
+                  class="cevico-hero-seg-btn"
+                  title="Painel 3, na ponta dos dedos"
+                  @click="setEstiloPainel('v3')"
+                >
+                  3
                 </button>
               </span>
               <!-- 🧑‍🤝‍🧑 painel por pessoa: o admin edita nome/pessoas daqui -->
@@ -5433,15 +5500,16 @@ onUnmounted(() => {
       </div>
 
       <!-- 🧭 item 336: VITRINE GIRATÓRIA (frase do dia + equipe), some no modo edição -->
-      <div v-if="!organizeMode && !estiloClassico" class="cvg-arejado-vitrine">
+      <div v-if="!organizeMode && estiloNovo" class="cvg-arejado-vitrine">
         <CvVitrine :paineis="vitrinePaineis" lembrar="cevico:vitrine:inicio" />
       </div>
 
       <!-- 📡 item 434: "Quase agendou" no painel de Agendamento, nos dois estilos
            (é o que o aviso por WhatsApp chama de "no Meu Painel"). Some quando
-           não há ninguém esperando ou quando a pessoa não vê Agendamentos -->
+           não há ninguém esperando ou quando a pessoa não vê Agendamentos.
+           No Painel 3 a mesma lista vira os cards de ação -->
       <QuaseAgendou
-        v-if="!organizeMode && panelBase === 'agendamento'"
+        v-if="!organizeMode && !estiloV3 && panelBase === 'agendamento'"
         painel
         class="cv-quase-painel"
       />
@@ -5450,7 +5518,7 @@ onUnmounted(() => {
            19/10 (Guilherme): o Meu Painel novo conta SÓ a CEVICO — o Oftalmofácil
            fica no ambiente dele (CRM → Oftalmofácil), nunca aqui -->
       <VisaoGeral
-        v-if="!organizeMode && !estiloClassico"
+        v-if="!organizeMode && estiloNovo"
         source="cevico"
         :vars="cvVars"
       />
@@ -5459,7 +5527,7 @@ onUnmounted(() => {
            está ativo — dicas, cards ocultos, voltar ao padrão e Concluir
            sempre à mão, em qualquer ponto da rolagem -->
       <div
-        v-if="organizeMode"
+        v-if="organizeMode && !estiloV3"
         class="cv-editbar sticky top-0 z-40 px-4 py-3 mb-6"
       >
         <div class="flex items-center gap-2 flex-wrap">
@@ -5616,7 +5684,7 @@ onUnmounted(() => {
       </div>
 
       <!-- SKELETON Homem de Ferro (item 89): o painel se monta por partes -->
-      <div v-if="isLoading" class="space-y-6">
+      <div v-if="isLoading && !estiloV3" class="space-y-6">
         <SkeletonPiece variant="block" class="h-28" :order="0" />
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <SkeletonPiece variant="block" class="h-36" :order="1" />
@@ -5652,7 +5720,20 @@ onUnmounted(() => {
         <SkeletonPiece variant="block" class="h-64" :order="19" />
       </div>
 
-      <template v-else>
+      <!-- 🧊 item 438: no Painel 3 esta área (avisos e blocos de alerta) só
+           aparece quando a pessoa abre pelo botão "Avisos" do cabeçalho -->
+      <template v-else-if="!estiloV3 || (avisosV3 && !isLoading)">
+        <div
+          v-if="estiloV3"
+          ref="avisosV3Ancora"
+          class="p3-raiz flex items-center justify-between gap-3 flex-wrap mb-4 scroll-mt-4"
+        >
+          <h2 class="p3-h3">Avisos</h2>
+          <button type="button" class="p3-botao" @click="alternarAvisosV3">
+            <span class="i-lucide-x" aria-hidden="true" />
+            Fechar avisos
+          </button>
+        </div>
         <!-- 🌈 Novidade: cada pessoa pode escolher as cores do seu painel (nota
              dispensável; some ao clicar e não volta neste navegador) -->
         <!-- 🎂 item 331: aniversariante do dia (todo mundo vê) -->

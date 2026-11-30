@@ -1,0 +1,399 @@
+// ══════════════════════════════════════════════════════════════════════
+// 📊 MEU PAINEL 3 · GRÁFICOS (30/11/2026, retorno dele sobre o item 438):
+// "o mínimo do mínimo de texto possível, títulos e subtítulos e gráficos,
+// dashboards, gráfico de linha… coisa para ter noção mesmo".
+// Peças de gráfico do detalhe (gaveta) e dos macroindicadores. Tudo sob
+// `.cv-page.p3` (a página) ou `.cvg-painel` (a gaveta: o CvPainelLateral vai
+// para o <body>, fora do `.p3`, e usa as variáveis --g-* do guia, que já
+// mudam no escuro). Classes `p3g-*`.
+// Regras da casa: vidro cristalino (a cor fica no fio, no ícone e no
+// gráfico), pontas e cantos ARREDONDADOS, legenda numa linha com até 4
+// palavras, número em algarismo tabular, subiu = azul / caiu = laranja
+// escuro SEMPRE com seta e palavra (o Dr. Henrique é daltônico).
+// ══════════════════════════════════════════════════════════════════════
+
+/* ── as tintas: na página vêm do .p3, na gaveta vêm do guia ── */
+.cv-page.p3 {
+  --p3g-tinta: var(--p3-tinta);
+  --p3g-tinta-2: var(--p3-tinta-2);
+}
+.cvg-painel {
+  --p3g-tinta: var(--g-texto, #111827);
+  --p3g-tinta-2: var(--g-texto-2, #4b5563);
+}
+
+/* ── peças que valem nos dois lugares ── */
+.cv-page.p3,
+.cvg-painel {
+  /* ANEL de uma taxa (P3Anel): trilho claro, arco azul de ponta redonda */
+  .p3g-anel {
+    margin: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+  }
+  .p3g-anel-roda {
+    position: relative;
+    flex: none;
+    width: var(--p3g-anel-tam, 96px);
+    height: var(--p3g-anel-tam, 96px);
+  }
+  .p3g-anel-roda svg {
+    display: block;
+  }
+  .p3g-anel-trilho {
+    stroke: rgb(37 99 235 / 0.12);
+  }
+  .p3g-anel-arco {
+    stroke: #2563eb;
+    transition: stroke-dasharray 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .p3g-anel-miolo {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16%;
+    line-height: 1.1;
+  }
+  .p3g-anel-num {
+    font-size: calc(var(--p3g-anel-tam, 96px) * 0.2);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--p3g-tinta);
+  }
+  .p3g-anel-vazio {
+    font-size: max(11px, calc(var(--p3g-anel-tam, 96px) * 0.1));
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--p3g-tinta-2);
+  }
+  .p3g-anel-sub {
+    margin-top: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--p3g-tinta-2);
+  }
+  .p3g-anel-pe {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .p3g-anel-rot {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    color: var(--p3g-tinta);
+  }
+
+  /* variação: seta + palavra; azul sobe, laranja escuro cai */
+  .p3g-var {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--p3g-tinta-2);
+  }
+  .p3g-var-sobe {
+    color: #1d4ed8;
+  }
+  .p3g-var-desce {
+    color: #c2410c;
+  }
+
+  /* gráfico sem base: a moldura do gráfico vazia e uma linha calma */
+  .p3g-vazio {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 200px;
+    border-radius: 18px;
+    background: rgb(37 99 235 / 0.04);
+    border: 1px solid rgb(37 99 235 / 0.1);
+  }
+  .p3g-vazio-p {
+    height: 120px;
+  }
+  .p3g-vazio-linha {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    bottom: 26px;
+    height: 2px;
+    border-radius: 9999px;
+    background: rgb(37 99 235 / 0.16);
+  }
+  .p3g-vazio-texto {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--p3g-tinta-2);
+  }
+  .p3g-h4 {
+    display: block;
+    margin: 0 0 8px;
+  }
+}
+
+.dark .cv-page.p3,
+.dark .cvg-painel {
+  .p3g-anel-trilho {
+    stroke: rgb(147 197 253 / 0.16);
+  }
+  .p3g-anel-arco {
+    stroke: #60a5fa;
+  }
+  .p3g-var-sobe {
+    color: #93c5fd;
+  }
+  .p3g-var-desce {
+    color: #fdba74;
+  }
+  .p3g-vazio {
+    background: rgb(255 255 255 / 0.03);
+    border-color: rgb(255 255 255 / 0.1);
+  }
+  .p3g-vazio-linha {
+    background: rgb(147 197 253 / 0.2);
+  }
+}
+
+/* ── A GAVETA do detalhe (P3Detalhe dentro do CvPainelLateral) ── */
+.cvg-painel .p3g-det {
+  .p3g-h {
+    margin: 0 0 12px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--g-texto-2, #4b5563);
+  }
+  /* os anéis das taxas: cabem três lado a lado; no celular, dois + um */
+  .p3g-aneis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 22px 12px;
+  }
+  /* as pílulas que escolhem a etapa da linha */
+  .p3g-pilulas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 14px;
+  }
+  .p3g-pilula {
+    padding: 5px 12px;
+    border-radius: 9999px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+    color: var(--g-texto-2, #4b5563);
+    background: rgb(37 99 235 / 0.06);
+    border: 1px solid rgb(37 99 235 / 0.16);
+    cursor: pointer;
+    transition:
+      background 0.15s ease,
+      color 0.15s ease;
+  }
+  .p3g-pilula:hover {
+    background: rgb(37 99 235 / 0.12);
+  }
+  .p3g-pilula[aria-pressed='true'] {
+    color: #fff;
+    background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+    border-color: transparent;
+  }
+  .p3g-pilula:focus-visible,
+  .p3g-como:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+  /* variação de cada parte (faltas, remarcações, cancelamentos) */
+  .p3g-vars {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .p3g-vars li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .p3g-vars-rot {
+    font-weight: 600;
+    color: var(--g-texto-2, #4b5563);
+  }
+  /* "Como é contado": fechado por padrão */
+  .p3g-como {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 9999px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--g-texto-2, #4b5563);
+    background: transparent;
+    border: 1px solid rgb(37 99 235 / 0.22);
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .p3g-como:hover {
+    background: rgb(37 99 235 / 0.08);
+  }
+  .p3g-como-seta {
+    transition: transform 0.2s ease;
+  }
+  .p3g-como[aria-expanded='true'] .p3g-como-seta {
+    transform: rotate(180deg);
+  }
+  .p3g-como-texto {
+    margin-top: 10px;
+    padding: 12px 16px 14px;
+    border-radius: 16px;
+    background: rgb(37 99 235 / 0.05);
+  }
+}
+.dark .cvg-painel .p3g-det {
+  .p3g-pilula:not([aria-pressed='true']) {
+    background: rgb(255 255 255 / 0.05);
+    border-color: rgb(255 255 255 / 0.12);
+  }
+  .p3g-como {
+    border-color: rgb(255 255 255 / 0.16);
+  }
+  .p3g-como-texto {
+    background: rgb(255 255 255 / 0.04);
+  }
+}
+
+/* ── MACROINDICADORES (P3Macro + P3Satisfacao): três zonas por cartão ── */
+.cv-page.p3 .p3g-macro,
+.cv-page.p3 .p3g-sat {
+  /* as barras do kit (HBars) pintam a calha com --cv-rgb */
+  --cv: #2563eb;
+  --cv-rgb: 37 99 235;
+}
+.cv-page.p3 {
+  .p3g-grade {
+    display: grid;
+    gap: 28px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .p3g-zona {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+  .p3g-zona-anel {
+    align-items: center;
+    justify-content: center;
+  }
+  .p3g-linha {
+    min-width: 0;
+  }
+  .p3g-gasto {
+    min-width: 0;
+  }
+  /* um número só, grande, ao lado do nome (Investido · Nota média) */
+  .p3g-soma {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--p3-tinta-2);
+  }
+  .p3g-soma b {
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--p3-tinta);
+  }
+  .p3g-esqueleto {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .p3g-esqueleto-roda {
+    width: 140px;
+    height: 140px;
+    border-radius: 9999px;
+  }
+  /* satisfação sem respostas: o anel vazio e o "desde o início" */
+  .p3g-sat-vazio {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 28px 56px;
+  }
+  .p3g-sat-lado {
+    align-items: center;
+  }
+  .p3g-sat-lado .p3g-soma {
+    align-self: stretch;
+  }
+}
+
+/* meio: anel + barras/linha lado a lado; o dinheiro desce para a linha de baixo */
+@container p3 (min-width: 600px) {
+  .cv-page.p3 .p3g-grade {
+    grid-template-columns: minmax(170px, 0.75fr) minmax(0, 1.8fr);
+    align-items: start;
+    gap: 32px;
+  }
+  .cv-page.p3 .p3g-grade-custos > .p3g-zona:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+/* largo: as três zonas lado a lado, separadas por um fio */
+@container p3 (min-width: 920px) {
+  .cv-page.p3 .p3g-grade-custos {
+    grid-template-columns: minmax(170px, 0.75fr) minmax(0, 1.6fr) minmax(0, 1.25fr);
+  }
+  .cv-page.p3 .p3g-grade-custos > .p3g-zona:nth-child(3) {
+    grid-column: auto;
+    padding-left: 28px;
+    border-left: 1px solid rgb(var(--p3-azul-rgb) / 0.12);
+  }
+}
+.dark .cv-page.p3 .p3g-grade-custos > .p3g-zona:nth-child(3) {
+  border-left-color: rgb(255 255 255 / 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-page.p3 .p3g-anel-arco,
+  .cvg-painel .p3g-anel-arco,
+  .cvg-painel .p3g-det .p3g-como-seta,
+  .cvg-painel .p3g-det .p3g-pilula {
+    transition: none;
+  }
+}

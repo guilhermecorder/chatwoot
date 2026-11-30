@@ -167,6 +167,30 @@ class CrmAPI extends ApiClient {
     return axios.get(`${this.url}/scheduling_watch`, { params });
   }
 
+  // ✨ item 439: Conversas 2.0 — a triagem da IA (números, mapa e as filas)
+  getTriage(params = {}) {
+    return axios.get(`${this.url}/triage`, { params });
+  }
+
+  // ✨ item 439: as linhas de uma fila (com etapa/sub do mapa), sob demanda
+  getTriageRows(params = {}) {
+    return axios.get(`${this.url}/triage/rows`, { params });
+  }
+
+  // 🤖 item 439 (retorno de 30/11): a IA no atendimento (quanto cuidou sozinha,
+  // se acertou, quem agendou, mensagens da equipe), com o período anterior
+  getTriageIa(params = {}) {
+    return axios.get(`${this.url}/triage/ia`, { params });
+  }
+
+  // ✨ item 439: "Marcar visto" / "Voltar para aberto" de uma conversa
+  markTriage(conversationId, status) {
+    return axios.post(`${this.url}/triage/mark`, {
+      conversation_id: conversationId,
+      status,
+    });
+  }
+
   // 📡 item 434: configuração do radar do agendamento (mesmo endereço do vigia)
   updateSchedulingRadar(data) {
     return axios.put(`${this.url}/scheduling_watch`, {
@@ -1443,6 +1467,11 @@ class CrmAPI extends ApiClient {
   // 🧭 item 394: jornada do paciente (linha + base de comparação por etapa)
   getJourney(params = {}) {
     return axios.get(`${this.url}/home/journey`, { params });
+  }
+
+  // 💙 item 438: satisfação do pós-operatório no período (pela data da resposta)
+  getHomeSatisfaction(params = {}) {
+    return axios.get(`${this.url}/home/satisfaction`, { params });
   }
 
   // 🎂 item 331: informar o aniversário (dia, mês, ano opcional); clear = apagar

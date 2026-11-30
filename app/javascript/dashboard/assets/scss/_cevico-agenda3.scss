@@ -1,0 +1,297 @@
+// ══════════════════════════════════════════════════════════════════════
+// 🧊 AGENDA 3 (item 441, 30/11/2026) — a Agenda no "vidro líquido" do Meu
+// Painel 3. Pedido dele: "dar uma atualizada no layout design da agenda, um
+// pouquinho nesse estilo que você fez o Meu Painel 3… os quadrados do
+// cabeçalho a gente pode dividir ali em um cabeçalho parecido… o jogo de cores".
+//
+// Tudo vive sob `.cv-page.cv-agenda` (a raiz do AgendaBoard) e só VESTE o que
+// já existe: nenhuma peça muda de lugar nem de função. Ganchos novos: `ag3-*`.
+//
+// Regras da casa que este arquivo obedece:
+//  • vidro CRISTALINO: miolo branco no claro e preto no escuro, brilho só na
+//    borda; a cor fica no fio, no ícone e nos horários ocupados (19–20/09);
+//  • sem verde × vermelho (Dr. Henrique é daltônico, item 423): livre × ocupado
+//    × fechado se separam por FORMA (vazado, cheio, riscado), não só por cor;
+//  • nada de `truncate` novo; número em algarismo tabular.
+// Este arquivo não depende do _cevico-painel3.scss (que ainda não subiu):
+// as medidas do vidro estão repetidas aqui de propósito.
+// ══════════════════════════════════════════════════════════════════════
+
+/* ── a sala: três luzes paradas atrás do vidro (o conteúdo rola por cima) ── */
+.cv-page.cv-agenda {
+  --ag3-tinta: #0b1a40;
+  --ag3-tinta-2: #475569;
+  --ag3-azul: #2563eb;
+  --ag3-azul-rgb: 37 99 235;
+  background-color: #eff3fb;
+  background-image:
+    radial-gradient(900px 520px at 6% -8%, rgba(37, 99, 235, 0.18), rgba(37, 99, 235, 0) 62%),
+    radial-gradient(760px 480px at 98% 2%, rgba(14, 165, 233, 0.14), rgba(14, 165, 233, 0) 60%),
+    radial-gradient(860px 560px at 72% 106%, rgba(232, 190, 22, 0.11), rgba(232, 190, 22, 0) 62%);
+  background-repeat: no-repeat;
+}
+.dark .cv-page.cv-agenda {
+  --ag3-tinta: #f8fafc;
+  --ag3-tinta-2: #a8b3c7;
+  background-color: #060a17;
+  background-image:
+    radial-gradient(900px 520px at 6% -8%, rgba(37, 99, 235, 0.3), rgba(37, 99, 235, 0) 62%),
+    radial-gradient(760px 480px at 98% 2%, rgba(14, 165, 233, 0.2), rgba(14, 165, 233, 0) 60%),
+    radial-gradient(860px 560px at 72% 106%, rgba(232, 190, 22, 0.08), rgba(232, 190, 22, 0) 62%);
+}
+
+/* ── VIDRO: os blocos do topo (① calendário · ② período · ③ filtros) e o cartão do médico ── */
+.cv-page.cv-agenda .cv-ag-block,
+.cv-page.cv-agenda .ag3-bloco {
+  border-radius: 24px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.66) 55%, rgba(255, 255, 255, 0.78));
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 0 24px rgba(255, 255, 255, 0.16),
+    0 0 0 1px rgb(var(--ag3-azul-rgb) / 0.07),
+    0 22px 42px -28px rgba(11, 26, 64, 0.34);
+}
+.dark .cv-page.cv-agenda .cv-ag-block,
+.dark .cv-page.cv-agenda .ag3-bloco {
+  background: linear-gradient(155deg, rgba(9, 12, 24, 0.8), rgba(9, 12, 24, 0.64) 55%, rgba(9, 12, 24, 0.74));
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 22px 42px -28px rgba(0, 0, 0, 0.8);
+}
+.cv-page.cv-agenda .cv-ag-block-title {
+  color: var(--ag3-tinta);
+  letter-spacing: -0.02em;
+}
+
+/* ── FAIXA DE NÚMEROS: os "quadrados" do topo viram um vidro de contraste
+      (marinho → royal) com uma lente clara por número ── */
+.cv-page.cv-agenda .ag3-faixa {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 24px;
+  color: #fff;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.06)),
+    linear-gradient(128deg, #0b1a40 0%, #173a9e 46%, #1d4ed8 78%, #2563eb 100%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -16px 36px rgba(255, 255, 255, 0.05),
+    0 26px 46px -28px rgba(11, 26, 64, 0.7);
+}
+@media (min-width: 1024px) {
+  .cv-page.cv-agenda .ag3-faixa {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    padding: 14px;
+    gap: 12px;
+  }
+}
+.cv-page.cv-agenda .ag3-faixa .ag3-lente,
+.dark .cv-page.cv-agenda .ag3-faixa .ag3-lente {
+  border-radius: 18px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.cv-page.cv-agenda .ag3-faixa button.ag3-lente:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.2);
+  transform: translateY(-1px);
+}
+/* a lente escolhida (filtro por lugar ligado): anel de luz, sem depender de cor */
+.cv-page.cv-agenda .ag3-faixa .ag3-lente.cv-sub-on {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 0 0 2px rgba(255, 255, 255, 0.55);
+}
+/* dentro da faixa o texto é sempre branco (a cor do lugar fica no ícone) */
+.cv-page.cv-agenda .ag3-faixa .ag3-lente p {
+  color: #fff !important;
+}
+.cv-page.cv-agenda .ag3-faixa .ag3-lente p:first-child {
+  font-size: 0.74rem;
+  font-weight: 600;
+  opacity: 0.84;
+}
+.cv-page.cv-agenda .ag3-faixa .ag3-lente p:last-child {
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.cv-page.cv-agenda .ag3-faixa .ag3-lente .cv-icon {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+/* ── OCUPAÇÃO: a linha fina vira uma pílula de vidro ── */
+.cv-page.cv-agenda .ag3-ocupacao {
+  border-radius: 20px;
+}
+
+/* ── CARTÃO DO MÉDICO (visão Dia → Bloco do médico) ── */
+.cv-page.cv-agenda .ag3-bloco {
+  position: relative;
+  padding: 18px;
+  overflow: visible;
+}
+@media (min-width: 640px) {
+  .cv-page.cv-agenda .ag3-bloco { padding: 22px; }
+}
+/* o fio do médico: uma linha de luz na cor dele, no alto do cartão */
+.cv-page.cv-agenda .ag3-bloco::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 26px;
+  right: 26px;
+  height: 3px;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(90deg, rgb(var(--w-rgb) / 0), var(--w) 18%, var(--w) 82%, rgb(var(--w-rgb) / 0));
+  pointer-events: none;
+}
+.cv-page.cv-agenda .ag3-bloco-topo {
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.cv-page.cv-agenda .ag3-bloco-topo > .cv-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 16px -8px rgb(var(--w-rgb) / 0.8);
+}
+.cv-page.cv-agenda .ag3-bloco-topo > p {
+  font-size: 1.02rem;
+  letter-spacing: -0.012em;
+  color: var(--ag3-tinta);
+}
+.cv-page.cv-agenda .ag3-bloco-acoes {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* "Ajustar agenda": o botão que manda no bloco — cheio, contrastado, no alto */
+.cv-page.cv-agenda .ag3-ajustar,
+.cv-page.cv-agenda .ag3-bloco-acoes > .cv-btn:first-child {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 16px -8px rgb(var(--ag3-azul-rgb) / 0.8);
+}
+.cv-page.cv-agenda .ag3-ajustar:hover,
+.cv-page.cv-agenda .ag3-bloco-acoes > .cv-btn:first-child:hover {
+  background: linear-gradient(135deg, #1e40af, #2563eb);
+}
+
+/* cabeçalho de cada agenda do médico (avaliação · retorno e pós-op): pílula larga */
+.cv-page.cv-agenda .ag3-bloco .cv-ag-lane-head {
+  margin: 16px 0 10px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 14px;
+  border-left-width: 0;
+  background: color-mix(in srgb, var(--lane, #1d4ed8) 10%, rgba(255, 255, 255, 0.6));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px color-mix(in srgb, var(--lane, #1d4ed8) 26%, transparent);
+}
+.dark .cv-page.cv-agenda .ag3-bloco .cv-ag-lane-head {
+  background: color-mix(in srgb, var(--lane, #1d4ed8) 22%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lane, #1d4ed8) 40%, transparent);
+}
+.cv-page.cv-agenda .ag3-bloco .cv-ag-lane-head:first-of-type { margin-top: 4px; }
+
+/* ── HORÁRIOS: livre = vazado · ocupado = cheio na cor do médico · fechado = riscado ── */
+.cv-page.cv-agenda .ag3-grade { gap: 8px; }
+.cv-page.cv-agenda .ag3-bloco .cv-ag-slot {
+  height: 38px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.cv-page.cv-agenda .ag3-bloco .cv-ag-slot-free {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgb(var(--w-rgb) / 0.32);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.cv-page.cv-agenda .ag3-bloco .cv-ag-slot-free:hover {
+  background: rgb(var(--w-rgb) / 0.12);
+  border-color: rgb(var(--w-rgb) / 0.6);
+  transform: translateY(-1px);
+}
+.dark .cv-page.cv-agenda .ag3-bloco .cv-ag-slot-free {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgb(var(--w-rgb) / 0.5);
+  box-shadow: none;
+}
+.cv-page.cv-agenda .ag3-bloco .cv-ag-slot-taken {
+  background: linear-gradient(135deg, var(--w, var(--cv)), color-mix(in srgb, var(--w, var(--cv)) 82%, #fff));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 14px -10px rgb(var(--w-rgb) / 0.95);
+}
+.cv-page.cv-agenda .ag3-bloco .cv-ag-slot-locked {
+  background: repeating-linear-gradient(135deg, rgba(15, 23, 42, 0.07) 0 6px, rgba(15, 23, 42, 0.02) 6px 12px);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+}
+.dark .cv-page.cv-agenda .ag3-bloco .cv-ag-slot-locked {
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.09) 0 6px, rgba(255, 255, 255, 0.03) 6px 12px);
+}
+
+/* ── EDITOR DO DIA ("Ajustar horários deste dia"): cada turno numa linha de vidro ── */
+.cv-page.cv-agenda .ag3-turno,
+.cv-page .ag3-turno {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgb(var(--ag3-azul-rgb, 37 99 235) / 0.2);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.dark .cv-page .ag3-turno {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-page.cv-agenda .ag3-lente,
+  .cv-page.cv-agenda .ag3-bloco .cv-ag-slot { transition: none; transform: none; }
+}
+
+/* editor do dia: o campo de hora tem largura própria (o .cv-input do kit ocupa a linha toda) */
+.cv-page .cv-input.ag3-hora {
+  width: 7.25rem !important; /* o estilo geral de campos do sistema força 100% */
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* editor do dia: véu escuro atrás da janela (a janela mora no <body>, fora da página) */
+.cv-page.cv-overlay .ag3-veu {
+  background: rgba(8, 12, 28, 0.55);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+/* na faixa de números o rótulo quebra em duas linhas em vez de cortar com "…" */
+.cv-page.cv-agenda .ag3-faixa .ag3-lente p:first-child {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+}

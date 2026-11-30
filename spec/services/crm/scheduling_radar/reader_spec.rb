@@ -45,9 +45,13 @@ RSpec.describe Crm::SchedulingRadar::Reader do
         expect(params[:model]).to eq('gpt-6-luna')
         expect(params[:output_config][:format]).to include(type: 'json_schema')
         expect(params[:output_config][:format][:schema][:properties][:veredito][:enum]).to eq(%w[agendar_agora retomar equipe encerrar adiou nada])
+        # 🌡️ item 438: a temperatura do paciente, obrigatória no formato
+        expect(params[:output_config][:format][:schema][:properties][:temperatura][:enum]).to eq(%w[quente morno frio])
+        expect(params[:output_config][:format][:schema][:required]).to include('temperatura')
         user = params[:messages].first[:content]
         expect(user).to include('AGORA: seg, 30/11/2026 11:05', 'O radar JÁ retomou esta conversa 1 vez', 'PACIENTE: Quero agendar')
-        expect(params[:system_].first[:text]).to include('RADAR DO AGENDAMENTO', 'REGRAS INEGOCIÁVEIS', 'NUNCA envia nada ao paciente')
+        expect(params[:system_].first[:text]).to include('RADAR DO AGENDAMENTO', 'REGRAS INEGOCIÁVEIS', 'NUNCA envia nada ao paciente',
+                                                         'TEMPERATURA')
       end
       expect(Crm::AiUsage.where(account: account, agent_key: 'radar_agendamento').count).to eq(1)
     end
@@ -104,6 +108,13 @@ RSpec.describe Crm::SchedulingRadar::Reader do
       expect(check('veredito' => 'adiou', 'voltar_em' => '2026-11-30')).not_to have_key('voltar_em')
       expect(check('veredito' => 'adiou', 'voltar_em' => '2027-08-01')).not_to have_key('voltar_em')
       expect(check('veredito' => 'adiou', 'voltar_em' => 'mês que vem')).not_to have_key('voltar_em')
+    end
+
+    it 'temperatura: só quente, morno ou frio; fora disso fica sem (a lista usa a regra)', :aggregate_failures do
+      expect(check('temperatura' => 'quente')).to include('temperatura' => 'quente')
+      expect(check('veredito' => 'adiou', 'temperatura' => 'morno')).to include('temperatura' => 'morno')
+      expect(check('temperatura' => 'fervendo')).not_to have_key('temperatura')
+      expect(check({})).not_to have_key('temperatura')
     end
 
     it 'veredito desconhecido ou sem leitura não é usado', :aggregate_failures do

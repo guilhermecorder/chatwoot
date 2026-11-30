@@ -485,6 +485,144 @@ export const windowOnDay = (win, day) =>
     ? win.date === dateKey(day)
     : win.dow === day.getDay() && windowInForce(win, dateKey(day));
 
+// 🧩 item 441 (30/11, ele: "em vez de estender, adicionar mais horários à agenda
+// dele atual… a gente só precisa que ele ajuste esse bloco"): UM BLOCO POR MÉDICO
+// NO DIA. Recebe TODAS as faixas (semana + aberturas) e devolve as que valem no dia:
+//  • abertura com `replace` (gravada pelo "Ajustar agenda"): neste dia valem só as
+//    aberturas daquele médico+unidade; a rotina da semana dele ali não entra;
+//  • abertura antiga que SOBREPÕE ou ENCOSTA na faixa da semana (ou noutra abertura)
+//    do mesmo médico+unidade vira UM bloco com o intervalo unido. O ritmo (`block`)
+//    é o da abertura; `pieces` guarda os pedaços para a tela explicar.
+// Só une com "sem encaixe" e reserva iguais; duas faixas da SEMANA entre si nunca
+// se unem; manhã e tarde com intervalo vazio continuam dois blocos. Faixa sem
+// médico (exames, sala cirúrgica) passa intacta. Espelho de Crm::AgendaSlots.
+export const isReplaceOpening = o =>
+  Boolean(o?.date) && (o.replace === true || o.replace === 'true');
+const minToHm = m =>
+  `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const reserveSig = w => [...reservedFor(w)].sort().join(',');
+const mergeable = (a, b) =>
+  isSoloWindow(a) === isSoloWindow(b) && reserveSig(a) === reserveSig(b);
+const spanOf = w => hmToMin(w.end) - hmToMin(w.start);
+const fuseCluster = (pieces, day) => {
+  if (pieces.length === 1) return pieces[0];
+  const openings = pieces.filter(p => p.date);
+  const lead = openings.reduce((best, p) => {
+    if (spanOf(p) !== spanOf(best)) return spanOf(p) > spanOf(best) ? p : best;
+    return hmToMin(p.start) < hmToMin(best.start) ? p : best;
+  });
+  return {
+    ...lead,
+    start: minToHm(Math.min(...pieces.map(p => hmToMin(p.start)))),
+    end: minToHm(Math.max(...pieces.map(p => hmToMin(p.end)))),
+    block: Number(lead.block) || 15,
+    date: dateKey(day),
+    dow: day.getDay(),
+    open: true,
+    pieces: pieces.map(p => ({ ...p })),
+  };
+};
+export const dayWindows = (windows, day) => {
+  const today = (windows || []).filter(w => windowOnDay(w, day));
+  const groupOf = w => `${w.doctor}|${w.unit}`;
+  const replaced = new Set(
+    today.filter(w => w.doctor && isReplaceOpening(w)).map(groupOf)
+  );
+  const kept = today.filter(
+    w => !(w.doctor && !w.date && replaced.has(groupOf(w)))
+  );
+  // grupos (médico+unidade) com alguma abertura no dia — só eles podem unir
+  const withOpening = new Set(
+    kept.filter(w => w.doctor && w.date && !w.exam).map(groupOf)
+  );
+  if (!withOpening.size) return kept;
+  const fused = new Map(); // grupo → blocos já unidos
+  withOpening.forEach(g => {
+    const pieces = kept
+      .filter(w => w.doctor && !w.exam && groupOf(w) === g)
+      .sort((a, b) => hmToMin(a.start) - hmToMin(b.start));
+    // liga dois pedaços que se tocam quando ao menos um é abertura (semana com
+    // semana nunca); os grupos ligados viram um bloco só
+    const root = pieces.map((_, i) => i);
+    const find = i => (root[i] === i ? i : find(root[i]));
+    pieces.forEach((a, i) =>
+      pieces.forEach((b, j) => {
+        if (j <= i || !(a.date || b.date) || !mergeable(a, b)) return;
+        const touch =
+          hmToMin(a.start) <= hmToMin(b.end) &&
+          hmToMin(b.start) <= hmToMin(a.end);
+        if (touch) root[find(j)] = find(i);
+      })
+    );
+    const clusters = [];
+    const byRoot = new Map();
+    pieces.forEach((p, i) => {
+      const r = find(i);
+      if (!byRoot.has(r)) {
+        byRoot.set(r, { items: [] });
+        clusters.push(byRoot.get(r));
+      }
+      byRoot.get(r).items.push(p);
+    });
+    fused.set(
+      g,
+      clusters.map(c => ({ items: c.items, win: fuseCluster(c.items, day) }))
+    );
+  });
+  // saída na ordem original: o bloco unido entra no lugar do primeiro pedaço
+  const out = [];
+  const emitted = new Set();
+  kept.forEach(w => {
+    const list = w.doctor && !w.exam ? fused.get(groupOf(w)) : null;
+    const c = list && list.find(x => x.items.includes(w));
+    if (!c) {
+      out.push(w);
+      return;
+    }
+    if (emitted.has(c)) return;
+    emitted.add(c);
+    out.push(c.win);
+  });
+  return out;
+};
+
+// 🩺 item 441 (30/11, "são agendas independentes"): DONO DO HORÁRIO. Só muda algo
+// quando DOIS médicos cobrem o mesmo minuto na mesma unidade: a consulta fica na
+// agenda do médico gravado nela (ou, sem médico gravado / outro nome, na do
+// primeiro). Com um médico só (ou nenhum), vale como sempre: qualquer faixa.
+// `dayWins` = faixas de médico do dia (dayWindows, já sem as fechadas).
+const taskMinutes = t => {
+  if (typeof t?.min === 'number') return t.min;
+  const d = new Date(t?.due_at);
+  return d.getHours() * 60 + d.getMinutes();
+};
+export const slotDoctors = (dayWins, unit, minutes) => {
+  const docs = [];
+  (dayWins || []).forEach(w => {
+    if (
+      w.doctor &&
+      !w.exam &&
+      w.unit === unit &&
+      minutes >= hmToMin(w.start) &&
+      minutes < hmToMin(w.end) &&
+      !docs.includes(w.doctor)
+    )
+      docs.push(w.doctor);
+  });
+  return docs;
+};
+export const ownsSlot = (task, win, dayWins) => {
+  if (!win?.doctor || !task?.unit) return true;
+  const docs = slotDoctors(dayWins, task.unit, taskMinutes(task));
+  // fora de qualquer faixa: pesa na unidade inteira, como sempre
+  if (!docs.length) return true;
+  // um médico só naquele minuto: é dele, seja qual for o nome gravado, e NÃO entra
+  // na conta da hora de outro médico da unidade que ainda não começou a atender
+  if (docs.length === 1) return win.doctor === docs[0];
+  const owner = docs.includes(task.doctor) ? task.doctor : docs[0];
+  return win.doctor === owner;
+};
+
 export const blockKey = (dateStr, time, unit) => `${dateStr}|${time}|${unit}`;
 
 // 🩺 item 297 (30/09, equipe: "este bloco da janela dos médicos está aparecendo
@@ -887,7 +1025,8 @@ export const scanAgenda = ({
   const occupied = new Set();
   const stacked = new Map();
   const modalityByKey = new Map();
-  const laneTasks = new Map(); // "data|unidade|agenda" → [{ min, mod }]
+  const laneTasks = new Map(); // "data|unidade|agenda" → [{ min, mod, unit, doctor }]
+  const slotTasks = new Map(); // blockKey → [{ min, mod, unit, doctor }] (item 441)
   tasks.forEach(t => {
     if (!t.due_at) return;
     if (t.unit === ONLINE_UNIT) return;
@@ -898,17 +1037,24 @@ export const scanAgenda = ({
     occupied.add(key);
     stacked.set(key, (stacked.get(key) || 0) + 1);
     if (!modalityByKey.has(key)) modalityByKey.set(key, mod);
+    const rec = {
+      min: d.getHours() * 60 + d.getMinutes(),
+      mod,
+      unit: t.unit || '',
+      doctor: t.doctor || '',
+    };
+    slotTasks.set(key, [...(slotTasks.get(key) || []), rec]);
     const laneKey = `${dateKey(d)}|${t.unit || ''}|${laneOfTask(t)}`;
-    laneTasks.set(laneKey, [
-      ...(laneTasks.get(laneKey) || []),
-      { min: d.getHours() * 60 + d.getMinutes(), mod },
-    ]);
+    laneTasks.set(laneKey, [...(laneTasks.get(laneKey) || []), rec]);
   });
-  const inLaneSlot = (dk, unit, lane, start, block) =>
-    [unit, '']
+  // 🩺 item 441: na faixa do médico, só as consultas de quem é o DONO do horário
+  // (dois médicos no mesmo minuto e unidade = agendas independentes)
+  const inLaneSlot = (dk, win, start, block, dayWins) =>
+    [win.unit, '']
       .filter((u, i, arr) => arr.indexOf(u) === i)
-      .flatMap(u => laneTasks.get(`${dk}|${u}|${lane}`) || [])
-      .filter(x => x.min >= start && x.min < start + block);
+      .flatMap(u => laneTasks.get(`${dk}|${u}|${win.lane}`) || [])
+      .filter(x => x.min >= start && x.min < start + block)
+      .filter(x => ownsSlot(x, win, dayWins));
   const gridsOf = win =>
     laneSteps && windowLanes(win).length
       ? windowLanes(win).map(lane => laneWindow(win, lane, laneSteps))
@@ -930,70 +1076,84 @@ export const scanAgenda = ({
       continue;
     if (blockedDays.has(dateKey(day))) continue; // dia fechado inteiro
 
-    windows
-      .filter(w => windowOnDay(w, day))
-      .flatMap(gridsOf)
-      .forEach(win => {
-        slotsFor(win).forEach(slot => {
-          const key = blockKey(dateKey(day), slot, win.unit);
-          const locked =
-            win.lane && blockedList
-              ? blockedList.some(b =>
-                  lockCovers(b, { date: dateKey(day), unit: win.unit, slot, win })
-                )
-              : blockedSet.has(key);
-          if (locked) return; // fechado com cadeado — fora da conta
+    // 🧩 item 441: as faixas EFETIVAS do dia (abertura unida à rotina = um bloco
+    // só, sem contar em dobro o trecho sobreposto; turnos ajustados no lugar da rotina)
+    const dayWins = dayWindows(windows, day);
+    dayWins.flatMap(gridsOf).forEach(win => {
+      slotsFor(win).forEach(slot => {
+        const key = blockKey(dateKey(day), slot, win.unit);
+        const locked =
+          win.lane && blockedList
+            ? blockedList.some(b =>
+                lockCovers(b, { date: dateKey(day), unit: win.unit, slot, win })
+              )
+            : blockedSet.has(key);
+        if (locked) return; // fechado com cadeado — fora da conta
 
-          const slotDate = new Date(`${dateKey(day)}T${slot}`);
-          if (futureOnly && slotDate <= now) return;
-          if (pastOnly && slotDate > now) return;
+        const slotDate = new Date(`${dateKey(day)}T${slot}`);
+        if (futureOnly && slotDate <= now) return;
+        if (pastOnly && slotDate > now) return;
 
-          total += 1;
-          if (win.lane) {
-            // 🗂️ grade de uma agenda: só os agendamentos dela, do início do bloco até o próximo
-            const here = inLaneSlot(
-              dateKey(day),
-              win.unit,
-              win.lane,
-              hmToMin(slot),
-              Number(win.block) || 15
-            );
-            if (!byLane[win.lane]) byLane[win.lane] = { total: 0, filled: 0 };
-            const lane = byLane[win.lane];
-            lane.total += 1;
-            if (here.length) {
-              const n = countStacked ? here.length : 1;
-              filled += n;
-              lane.filled += n;
-              byModality[here[0].mod] = (byModality[here[0].mod] || 0) + 1;
-            } else if (
-              win.lane === EVALUATION_LANE && // horário livre oferecido = de avaliação
-              freeSlots.length < freeLimit &&
-              slotDate > now
-            ) {
-              freeSlots.push({ day: new Date(day), slot, win });
-            }
-            return;
+        total += 1;
+        if (win.lane) {
+          // 🗂️ grade de uma agenda: só os agendamentos dela, do início do bloco até o próximo
+          const here = inLaneSlot(
+            dateKey(day),
+            win,
+            hmToMin(slot),
+            Number(win.block) || 15,
+            dayWins
+          );
+          if (!byLane[win.lane]) byLane[win.lane] = { total: 0, filled: 0 };
+          const lane = byLane[win.lane];
+          lane.total += 1;
+          if (here.length) {
+            const n = countStacked ? here.length : 1;
+            filled += n;
+            lane.filled += n;
+            byModality[here[0].mod] = (byModality[here[0].mod] || 0) + 1;
+          } else if (
+            win.lane === EVALUATION_LANE && // horário livre oferecido = de avaliação
+            freeSlots.length < freeLimit &&
+            slotDate > now
+          ) {
+            freeSlots.push({ day: new Date(day), slot, win });
           }
-          const noUnitKey = blockKey(dateKey(day), slot, '');
-          const isTaken = occupied.has(key) || occupied.has(noUnitKey);
-          if (isTaken) {
-            filled += countStacked
-              ? Math.max(
-                  1,
-                  (stacked.get(key) || 0) + (stacked.get(noUnitKey) || 0)
-                )
-              : 1;
-            const mod =
-              modalityByKey.get(key) ||
-              modalityByKey.get(noUnitKey) ||
-              'avaliacao';
-            byModality[mod] = (byModality[mod] || 0) + 1;
+          return;
+        }
+        const noUnitKey = blockKey(dateKey(day), slot, '');
+        if (win.doctor) {
+          // 🩺 item 441: faixa do médico = só as consultas do dono do horário
+          const here = [
+            ...(slotTasks.get(key) || []),
+            ...(key !== noUnitKey ? slotTasks.get(noUnitKey) || [] : []),
+          ].filter(x => ownsSlot(x, win, dayWins));
+          if (here.length) {
+            filled += countStacked ? here.length : 1;
+            byModality[here[0].mod] = (byModality[here[0].mod] || 0) + 1;
           } else if (freeSlots.length < freeLimit && slotDate > now) {
             freeSlots.push({ day: new Date(day), slot, win });
           }
-        });
+          return;
+        }
+        const isTaken = occupied.has(key) || occupied.has(noUnitKey);
+        if (isTaken) {
+          filled += countStacked
+            ? Math.max(
+                1,
+                (stacked.get(key) || 0) + (stacked.get(noUnitKey) || 0)
+              )
+            : 1;
+          const mod =
+            modalityByKey.get(key) ||
+            modalityByKey.get(noUnitKey) ||
+            'avaliacao';
+          byModality[mod] = (byModality[mod] || 0) + 1;
+        } else if (freeSlots.length < freeLimit && slotDate > now) {
+          freeSlots.push({ day: new Date(day), slot, win });
+        }
       });
+    });
   }
 
   Object.values(byLane).forEach(l => {

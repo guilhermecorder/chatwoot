@@ -434,6 +434,8 @@ namespace :crm do
     get :overview
     # 🧭 item 394: jornada do paciente com linha e base de comparação por etapa
     get :journey
+    # 💙 item 438: satisfação do pós-operatório no período (pela data da resposta)
+    get :satisfaction
     # 🎂 item 331: aniversário da pessoa logada
     post :birthday
   end
@@ -520,6 +522,12 @@ namespace :crm do
     post :mark
     post :scan
     post :radar_pass # 📡 item 434: "Passar agora" do radar do agendamento
+  end
+  # 🚦 item 439: Conversas 2.0 — triagem de toda conversa da 1ª fase em uma fila
+  resource :triage, only: [:show], controller: 'triages' do
+    get :rows
+    post :mark
+    get :ia, action: :analytics # 🤖 item 439 (retorno de 30/11): a IA no atendimento
   end
   # 🎯 item 402: fila das Indicações cirúrgicas (quem compareceu e espera a resposta do médico)
   # ✉️ item 410: mensagem modelo pré-preenchida depois da decisão (boa notícia / sem indicação)

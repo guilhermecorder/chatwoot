@@ -46,8 +46,25 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
   # 📆 24/11 — TETO DIÁRIO das etapas longas por número (followup_smart.etapas_longas_teto,
   # padrão 20; 0 = sem teto): mensagem modelo para lead antigo é o envio que mais
   # pesa na nota do número na Meta, então começa pequeno e sobe aos poucos. Passou
-  # do teto, a etapa NÃO sai e NÃO fica na fila: vence e é descartada pelo anti-rajada.
+  # do teto, a etapa NÃO sai hoje.
+  # 📆 30/11 (item 440) — ESPERA DO TETO + REVEZAMENTO. Antes a etapa barrada pelo
+  # teto não ficava na fila: vencia e era descartada pelo anti-rajada 3 horas
+  # depois, e a fila andava pela ordem do número do robô. Em 30/11 (segunda, com o
+  # acumulado do fim de semana) os robôs mais antigos de cada número encheram o
+  # teto de manhã e os mais novos enviaram zero: ~90 pessoas perderam a etapa.
+  # Agora:
+  #  1. a etapa barrada pelo teto ESPERA o próximo dia útil (lembrete no Redis,
+  #     como o do ritmo): fica livre do descarte por atraso por até
+  #     LONG_CAP_HOLD_DAYS dias úteis depois do dia em que foi barrada. Passou
+  #     disso sem caber, é descartada COM aviso no registro do robô;
+  #  2. as etapas longas vencidas na rodada saem no FIM dela, em REVEZAMENTO por
+  #     número (#drain_long_line): primeiro quem já esperava o teto, e a vez é
+  #     sempre do robô que MENOS enviou etapas longas hoje naquele número.
+  # Etapa curta, ritmo por minuto e a regra das 3 horas (queda/deploy) não mudam.
   LONG_CAP_DEFAULT = 20
+  LONG_CAP_HOLD_DAYS = 3         # dias úteis de espera depois do dia em que o teto barrou
+  LONG_CAP_HOLD_REACH = 7.days   # a conversa à espera segue na rodada (3 dias úteis + fim de semana + folga)
+  LONG_CAP_HOLD_KEEP = 14.days   # validade do lembrete no Redis (limpeza)
   LONG_MESSAGES_SQL = "messages.additional_attributes ->> 'cevico_followup_long' = 'true'".freeze
   EVENTS_CAP = 60   # histórico de envios/erros guardado por robô
   # EXPEDIENTE PADRÃO: cutucada só entre 08h e 20h (SP). O admin pode mudar a
@@ -142,7 +159,8 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     'janela_whatsapp' => 'fora da janela de 24h do WhatsApp — só mensagem modelo entrega',
     'momento_perdido' => 'etapa vencida há horas — descartada (anti-rajada)',
     'cadencia_completa' => 'cadência completa',
-    'teto_etapas_longas' => 'teto diário de etapas longas deste número atingido',
+    'teto_etapas_longas' => 'teto diário de etapas longas deste número atingido: a etapa fica para o próximo dia útil',
+    'teto_espera_vencida' => "esperou #{LONG_CAP_HOLD_DAYS} dias úteis pelo teto diário do número e não coube: etapa descartada",
     'aguardando_espacamento' => 'aguardando o espaçamento da cadência',
     'aguardando_prazo' => 'aguardando o prazo da etapa',
     'trava_cadencia_completa' => 'todas as cutucadas já saíram (mensagens reais)',
@@ -223,7 +241,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
       status = 'parado'
       text = "#{REASON_TEXT['ia_sem_texto']} · #{sent.size} de #{steps.size} enviadas"
     end
-    text = pace_forecast(bot, conversation, timeline, text) if status == 'proxima' && plan[:chosen]
+    text = queue_forecast(bot, conversation, plan, timeline, text) if status == 'proxima' && plan[:chosen]
     {
       status: status, text: text, sent: sent.size, total: steps.size,
       next_at: timeline.find { |t| NEXT_STATUSES.include?(t[:status]) }&.dig(:at),
@@ -259,8 +277,10 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
   def process_bots(bots)
     @pace_base = {}            # já enviado por caixa nos últimos M min (lido 1× por caixa na rodada)
     @pace_sent = Hash.new(0)   # enviado por caixa NESTA rodada
+    @long_line = []            # 📆 item 440: etapas longas vencidas na rodada (saem no fim, em revezamento)
     work = bots.filter_map { |bot| prepare_bot(bot) }
     priority_queue(work).each_slice(PACE_SLICE) { |slice| process_slice(slice) }
+    drain_long_line
     work.each { |item| finish_bot(item) }
   end
 
@@ -331,11 +351,13 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     end
   end
 
-  def process_candidate(item, conversation)
+  # line: false = a vez desta conversa chegou no revezamento das etapas longas
+  # (#drain_long_line): decide e envia na hora, sem voltar para a fila.
+  def process_candidate(item, conversation, line: true)
     bot = item[:bot]
     @hours = send_hours(bot.account)
     @ai_calls = item[:ai_calls]
-    process_conversation(bot, conversation, item[:steps], item[:run], item[:events])
+    process_conversation(bot, conversation, item[:steps], item[:run], item[:events], item: (item if line))
   rescue StandardError => e
     item[:run][:reasons]['erro'] += 1
     item[:events] << event_for(conversation, 'error', note: e.message.truncate(120))
@@ -356,7 +378,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
 
   # 📆 conversas da rodada deste robô: as de sempre (movimento nos últimos 3
   # dias) + as antigas que estão cruzando o prazo de uma etapa longa
-  def reach_scope(bot, steps)
+  def reach_scope(bot, steps) # rubocop:disable Metrics/AbcSize
     return conversations(bot) unless smart(bot.account)['etapas_longas']
 
     long = steps.select { |s| Crm::FollowupBot.step_delay_hours(s) >= LONG_STEP_HOURS }
@@ -365,6 +387,13 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     reach = long.map { |s| Crm::FollowupBot.step_delay_hours(s) }.max.hours + LONG_BAND + LONG_SLACK
     wide = conversations(bot, lookback: reach, statuses: LONG_STATUSES)
     old_ids = long_step_ids(bot, long, wide.where('conversations.last_activity_at < ?', LOOKBACK.ago))
+    # 📆 item 440: quem espera o teto diário do número continua na rodada mesmo
+    # depois de sair da faixa da etapa (senão a espera morria sem aviso)
+    waiting = cap_hold_conversation_ids(bot)
+    if waiting.any?
+      old_ids |= waiting
+      wide = conversations(bot, lookback: reach + LONG_CAP_HOLD_REACH, statuses: LONG_STATUSES)
+    end
     return conversations(bot) if old_ids.empty?
 
     # as de sempre (abertas, movimento em 3 dias) + as antigas na faixa de uma etapa longa
@@ -430,12 +459,19 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
 
   # DECIDE (plan_for, só leitura) e depois AGE: marca as etapas tratadas sem
   # envio, e envia no máximo UMA cutucada por conversa por rodada.
-  def process_conversation(bot, conversation, steps, run, events) # rubocop:disable Metrics/AbcSize,Metrics/MethodLength,Metrics/CyclomaticComplexity
+  # item: só na fila da rodada (#process_candidate). Com ele, a etapa longa de
+  # número com teto diário não sai na ordem da fila: entra no revezamento do fim
+  # da rodada (#drain_long_line). Sem ele (chamada avulsa, ou a vez dela no
+  # revezamento), decide e envia na hora.
+  def process_conversation(bot, conversation, steps, run, events, item: nil) # rubocop:disable Metrics/AbcSize,Metrics/MethodLength,Metrics/CyclomaticComplexity,Metrics/PerceivedComplexity,Metrics/ParameterLists
     plan = plan_for(bot, conversation, steps)
     settle_handled(bot, conversation, plan, events)
 
     chosen = plan[:chosen]
     return run[:reasons][plan[:reason]] += 1 if chosen.nil?
+
+    # 📆 item 440: etapa longa de número com teto → fila do revezamento (nada é marcado agora)
+    return @long_line << { item: item, conversation: conversation, chosen: chosen } if item && @long_line && long_capped?(bot.account, chosen[:step])
 
     # 🚦 item 345: o número desta conversa já mandou o teto do ritmo — espera a
     # vez na próxima rodada SEM marcar nada (nem mark_steps nem persist_state);
@@ -446,9 +482,13 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
       return run[:reasons]['ritmo'] += 1
     end
 
-    # 📆 24/11: etapa longa além do teto diário do número não sai hoje (sem marcar
-    # e sem lembrete de fila: vence e é descartada pelo anti-rajada)
-    return run[:reasons]['teto_etapas_longas'] += 1 if long_cap_full?(bot.account, conversation.inbox_id, chosen[:step])
+    # 📆 24/11: etapa longa além do teto diário do número não sai hoje (sem marcar).
+    # 30/11 (item 440): fica o lembrete "à espera do teto", que a protege do
+    # descarte por atraso até o próximo dia útil (limite: LONG_CAP_HOLD_DAYS).
+    if long_cap_full?(bot.account, conversation.inbox_id, chosen[:step])
+      remember_cap_hold(bot, conversation, chosen)
+      return run[:reasons]['teto_etapas_longas'] += 1
+    end
 
     # item 315: etapa de IA além do teto da rodada fica para a próxima (sem marcar)
     return run[:reasons]['ia_fila'] += 1 if ai_queue_full?(chosen)
@@ -478,7 +518,10 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
 
     send_nudge(bot, conversation, chosen, outcome[:text])
     pace_count!(conversation.inbox_id)
-    long_sent[conversation.inbox_id] += 1 if long_step?(chosen[:step])
+    if long_step?(chosen[:step])
+      long_sent[conversation.inbox_id] += 1
+      forget_cap_hold(bot, conversation, chosen) # saiu: não espera mais o teto
+    end
     run[:sent] += 1
     events << event_for(conversation, 'sent', note: step_label(chosen[:step]))
   end
@@ -543,7 +586,10 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
 
     mark_steps(plan[:state], handled)
     persist_state(conversation, bot, plan[:anchor], plan[:state])
-    handled.each { |d| events << event_for(conversation, 'skipped', note: d[:note]) if d[:note] }
+    handled.each do |d|
+      events << event_for(conversation, 'skipped', note: d[:note]) if d[:note]
+      forget_cap_hold(bot, conversation, d) if d[:cap_expired] # 📆 item 440: espera do teto encerrada
+    end
   end
 
   # ── O PLANO de uma conversa (sem efeito colateral) ──
@@ -618,8 +664,15 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     # porque a fila não tem hora certa para andar: depende de quantos estão
     # na frente. A isenção vale até PACE_HOLD_TTL (24h) depois da 1ª espera;
     # passou disso, volta a regra normal do momento perdido.
-    stale, fresh = due.partition { |d| d[:overdue] > STALE_HOURS && !pace_held?(bot, conversation, d) }
-    stale.each { |d| plan[:handled] << d.merge(note: "#{step_label(d[:step])} venceu há #{d[:overdue].round}h — não enviada") }
+    # 📆 item 440: a mesma isenção vale para a etapa longa que o TETO DIÁRIO do
+    # número barrou (#remember_cap_hold): espera o próximo dia útil, por até
+    # LONG_CAP_HOLD_DAYS dias úteis. Passou do limite, é descartada com a nota
+    # própria (dá para ver no registro que foi o teto, não queda/deploy).
+    stale, fresh = due.partition do |d|
+      d[:overdue] > STALE_HOURS && !pace_held?(bot, conversation, d) && !cap_waiting?(bot, conversation, d, now)
+    end
+    stale = stale.map { |d| d.merge(stale_note(bot, conversation, d)) }
+    plan[:handled].concat(stale)
 
     return plan.merge(reason: no_send_reason(stale, unreachable, blocked, plan)) if fresh.empty?
 
@@ -632,6 +685,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
 
   # por que nada sai nesta rodada (na ordem do que aconteceu)
   def no_send_reason(stale, unreachable, blocked, plan)
+    return 'teto_espera_vencida' if stale.any? { |d| d[:cap_expired] } # 📆 item 440
     return 'momento_perdido' if stale.any?
     return 'janela_whatsapp' if unreachable.any?
     return 'protegida_por_etiqueta' if blocked.any?
@@ -646,7 +700,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
   # ── TRAVA FÍSICA: consulta as cutucadas REALMENTE enviadas (tabela de
   # mensagens) antes de qualquer envio. Protege o paciente mesmo que o
   # marcador tenha sido apagado/corrompido por outro processo.
-  def apply_physical_locks(bot, plan, conversation, chosen, fresh, now) # rubocop:disable Metrics/AbcSize, Metrics/ParameterLists
+  def apply_physical_locks(bot, plan, conversation, chosen, fresh, now) # rubocop:disable Metrics/AbcSize, Metrics/ParameterLists, Metrics/CyclomaticComplexity
     nudges = bot_nudges(conversation)
     # cadência completa = as cutucadas DESTE robô (as de outro robô não contam
     # contra o total deste — varredura 03/10); intervalo e teto diário seguem
@@ -664,6 +718,12 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
 
     if nudges.where('created_at >= ?', TZ.now.beginning_of_day).count >= DAILY_CAP
       return hold(plan, chosen, next_send_moment(TZ.now.beginning_of_day + 1.day), 'trava_teto_diario')
+    end
+
+    # 📆 item 440: etapa que esperava o teto do número só sai em DIA ÚTIL (mesma
+    # regra de fim de semana das demais: sábado/domingo espera a segunda)
+    if cap_hold_at(bot, conversation, chosen) && (monday = weekend_shift(conversation, now))
+      return hold(plan, chosen, monday, 'teto_etapas_longas')
     end
 
     plan.merge(chosen: chosen)
@@ -1086,6 +1146,155 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     @long_sent ||= Hash.new(0)
   end
 
+  # etapa longa de uma conta COM teto diário (0 = sem teto: nada a dividir)
+  def long_capped?(account, step)
+    long_step?(step) && smart(account)['etapas_longas_teto'].to_i.positive?
+  end
+
+  # ── 📆 ESPERA DO TETO (item 440) ──
+  # Lembrete "à espera do teto diário" de UMA etapa longa: um conjunto por robô
+  # no Redis; cada item = conversa + etapa + base da cadência, com a hora em que
+  # o teto barrou pela 1ª vez. NÃO fica na conversa: a etapa não é marcada.
+  def cap_hold_key(bot)
+    "CEVICO_FOLLOWUP_CAP_HOLD:#{bot.id}"
+  end
+
+  def cap_hold_member(conversation, due)
+    "#{conversation.id}:#{due[:from_stage] ? 's' : 'a'}#{due[:index]}:#{due[:base].to_i}"
+  end
+
+  # lembretes do robô (uma leitura por robô na rodada): { item => hora da 1ª espera }
+  def cap_holds(bot)
+    @cap_holds ||= {}
+    @cap_holds[bot.id] ||= Redis::Alfred.zrangebyscore(cap_hold_key(bot), '-inf', '+inf', with_scores: true).to_h
+  end
+
+  def cap_hold_at(bot, conversation, due)
+    score = cap_holds(bot)[cap_hold_member(conversation, due)]
+    score && Time.zone.at(score)
+  end
+
+  def remember_cap_hold(bot, conversation, due)
+    member = cap_hold_member(conversation, due)
+    return if cap_holds(bot).key?(member) # vale a 1ª espera
+
+    now = Time.current
+    key = cap_hold_key(bot)
+    Redis::Alfred.with do |conn|
+      conn.zadd(key, now.to_i, member, nx: true)
+      conn.zremrangebyscore(key, '-inf', (now - LONG_CAP_HOLD_KEEP).to_i) # limpa sobras antigas
+      conn.expire(key, LONG_CAP_HOLD_KEEP.to_i)
+    end
+    cap_holds(bot)[member] = now.to_i.to_f
+  end
+
+  def forget_cap_hold(bot, conversation, due)
+    member = cap_hold_member(conversation, due)
+    return unless cap_holds(bot).delete(member)
+
+    Redis::Alfred.with { |conn| conn.zrem(cap_hold_key(bot), member) }
+  end
+
+  # último dia (SP) em que a etapa à espera ainda pode sair: LONG_CAP_HOLD_DAYS
+  # dias úteis depois do dia em que o teto barrou (barrada na segunda → até quinta)
+  def cap_hold_last_day(held_at)
+    day = held_at.in_time_zone(TZ).to_date
+    left = LONG_CAP_HOLD_DAYS
+    while left.positive?
+      day += 1
+      left -= 1 unless day.saturday? || day.sunday?
+    end
+    day
+  end
+
+  # à espera do teto e ainda dentro do limite → não é descartada por atraso
+  def cap_waiting?(bot, conversation, due, now = Time.current)
+    held_at = cap_hold_at(bot, conversation, due)
+    held_at.present? && now.in_time_zone(TZ).to_date <= cap_hold_last_day(held_at)
+  end
+
+  # nota (e marca) da etapa descartada por atraso: a que esperou o teto além do
+  # limite sai com o aviso próprio; as demais, com o de sempre (anti-rajada)
+  def stale_note(bot, conversation, due)
+    label = step_label(due[:step])
+    return { note: "#{label} venceu há #{due[:overdue].round}h — não enviada" } unless cap_hold_at(bot, conversation, due)
+
+    { cap_expired: true,
+      note: "#{label} não enviada: esperou #{LONG_CAP_HOLD_DAYS} dias úteis pelo teto diário do número e não coube (descartada)" }
+  end
+
+  # conversas com etapa à espera do teto (entram no alcance do robô, #reach_scope)
+  def cap_hold_conversation_ids(bot)
+    floor = LONG_CAP_HOLD_REACH.ago.to_i
+    cap_holds(bot).select { |_member, score| score >= floor }.keys.map { |member| member.split(':').first.to_i }.uniq
+  end
+
+  # ── 📆 REVEZAMENTO DAS ETAPAS LONGAS (item 440) ──
+  # Fim da rodada: as etapas longas vencidas (de números com teto) saem por
+  # número, nesta ordem: 1º quem já esperava o teto (há mais tempo primeiro),
+  # depois as que venceram agora; nos dois grupos a vez é sempre do robô que
+  # MENOS enviou etapas longas hoje naquele número (empate: o robô mais antigo).
+  # Assim o teto é dividido entre os robôs que têm gente para chamar, e a vaga
+  # que um robô não usa sobra para os outros.
+  def drain_long_line
+    line = @long_line.to_a
+    @long_line = []
+    line.group_by { |entry| entry[:conversation].inbox_id }.each { |inbox_id, entries| drain_inbox(inbox_id, entries) }
+  end
+
+  def drain_inbox(inbox_id, entries)
+    served = long_served_today(inbox_id)
+    held, fresh = entries.partition { |e| e[:held_at] = cap_hold_at(e[:item][:bot], e[:conversation], e[:chosen]) }
+    [held.sort_by.with_index { |e, i| [e[:held_at].to_f, i] }, fresh].each { |group| take_turns(group, served) }
+  end
+
+  # um grupo, uma etapa por vez: sempre do robô que menos enviou hoje no número
+  def take_turns(group, served)
+    lines = group.group_by { |e| e[:item][:bot].id }
+    until lines.empty?
+      bot_id = lines.keys.min_by { |id| [served[id], id] }
+      entry = lines[bot_id].shift
+      lines.delete(bot_id) if lines[bot_id].empty?
+      served[bot_id] += 1 if deliver_long(entry)
+    end
+  end
+
+  # etapas longas enviadas HOJE por este número, por robô
+  def long_served_today(inbox_id)
+    counts = Message.unscope(:order).where(inbox_id: inbox_id, message_type: :outgoing)
+                    .where('messages.created_at >= ?', TZ.now.beginning_of_day).where(LONG_MESSAGES_SQL)
+                    .group(Arel.sql("messages.additional_attributes ->> 'cevico_followup_bot_id'")).count
+    Hash.new(0).merge(counts.transform_keys(&:to_i))
+  end
+
+  # a vez de UMA etapa longa no revezamento; true quando a mensagem saiu.
+  # Número no teto do ritmo ou do dia: só registra a espera (sem refazer o
+  # plano). Senão, decide de novo NA HORA (#process_candidate): as travas
+  # conferem as mensagens reais, inclusive a que outro robô acabou de enviar
+  # para a mesma conversa nesta rodada.
+  def deliver_long(entry) # rubocop:disable Metrics/AbcSize
+    item, conversation, chosen = entry.values_at(:item, :conversation, :chosen)
+    bot = item[:bot]
+    if pace_full?(bot.account, conversation.inbox_id)
+      remember_pace_hold(bot, conversation, chosen)
+      item[:run][:reasons]['ritmo'] += 1
+      return false
+    end
+    if long_cap_full?(bot.account, conversation.inbox_id, chosen[:step])
+      remember_cap_hold(bot, conversation, chosen)
+      item[:run][:reasons]['teto_etapas_longas'] += 1
+      return false
+    end
+
+    before = item[:run][:sent]
+    process_candidate(item, conversation, line: false)
+    item[:run][:sent] > before
+  rescue StandardError => e
+    item[:run][:reasons]['erro'] += 1
+    Rails.logger.error("[CEVICO followup] revezamento, conversa #{conversation.id}: #{e.message}")
+    false
+  end
+
   def pace_count!(inbox_id)
     pace_sent[inbox_id] += 1
   end
@@ -1105,6 +1314,11 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     Redis::Alfred.exists?(pace_hold_key(bot, conversation, due))
   end
 
+  # previsão: a próxima cutucada já venceu, mas o número está numa fila (ritmo por minuto ou teto diário)
+  def queue_forecast(bot, conversation, plan, timeline, text)
+    cap_forecast(bot, conversation, plan, timeline, pace_forecast(bot, conversation, timeline, text))
+  end
+
   # previsão: a próxima cutucada já venceu, mas o número está no teto do ritmo
   def pace_forecast(bot, conversation, timeline, text)
     return text unless pace_full?(bot.account, conversation.inbox_id)
@@ -1113,6 +1327,14 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
     timeline.each { |t| t[:note] = 'na fila do ritmo de envio' if t[:status] == 'proxima' }
     qty = cfg['per_window'] == 1 ? '1 mensagem' : "#{cfg['per_window']} mensagens"
     "#{text} · na fila do ritmo de envio (até #{qty} a cada #{cfg['minutes']} min por número)"
+  end
+
+  # 📆 item 440 — previsão: a próxima etapa longa já venceu, mas o número bateu o teto de hoje
+  def cap_forecast(bot, conversation, plan, timeline, text)
+    return text unless long_cap_full?(bot.account, conversation.inbox_id, plan[:chosen][:step])
+
+    timeline.each { |t| t[:note] = 'teto diário do número: fica para o próximo dia útil' if t[:status] == 'proxima' }
+    "#{text} · #{REASON_TEXT['teto_etapas_longas']}"
   end
 
   # etiquetas de encerramento configuradas pelo admin (além das fixas)
@@ -1373,7 +1595,7 @@ class Crm::FollowupBotJob < ApplicationJob # rubocop:disable Metrics/ClassLength
       w = plan[:wait]
       why = ''
       why = ' (espaçamento da cadência)' if w[:spacing]
-      why = " (#{REASON_TEXT[reason]})" if reason.to_s.start_with?('trava_')
+      why = " (#{REASON_TEXT[reason]})" if reason.to_s.start_with?('trava_') || reason == 'teto_etapas_longas'
       ['proxima', "próxima: #{step_label(w[:step])} #{fmt_when(w[:due_at], now)}#{why}#{tail}"]
     else
       # 🧠 leitura da conversa: diz também o porquê (motivo da IA ou da regra)

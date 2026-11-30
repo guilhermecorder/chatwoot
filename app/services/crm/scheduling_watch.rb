@@ -356,12 +356,18 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
       expirados: rows.count { |r| r[:status] == 'expirado' },
       tarefas: rows.count { |r| r[:acao] == 'tarefa' },
       precisa_modelo: open_rows.count { |r| r[:acao] == 'modelo' },
-      precisa_gente: open_rows.count { |r| r[:precisa_gente] }
+      precisa_gente: open_rows.count { |r| r[:precisa_gente] },
+      # 🌡️ item 438: temperatura dos casos em aberto (quente → frio)
+      quentes: open_rows.count { |r| r[:temperatura] == 'quente' },
+      mornos: open_rows.count { |r| r[:temperatura] == 'morno' },
+      frios: open_rows.count { |r| r[:temperatura] == 'frio' }
     }
   end
 
-  def row(conversation) # rubocop:disable Metrics/AbcSize
+  def row(conversation, now: Time.current) # rubocop:disable Metrics/AbcSize
     st = stamp(conversation)
+    # 🌡️ item 438: a temperatura vem da última leitura do radar (IA) quando é recente; senão, da regra
+    temp = Temperature.of(stamp: st, radar: Crm::SchedulingRadar.stamp(conversation), now: now)
     {
       conversation_id: conversation.display_id,
       contact_id: conversation.contact_id,
@@ -373,7 +379,11 @@ module Crm::SchedulingWatch # rubocop:disable Metrics/ModuleLength
       retomada_at: st['retomada_at'], task_id: st['task_id'],
       status: st['status'], fechado_motivo: st['fechado_motivo'], visto_por: st['visto_por'], visto_at: st['visto_at'],
       # 📡 item 434: caso aberto pelo radar (veredito da IA) e o que ele faria / por que espera
-      fonte: st['fonte'], passada: st['passada'], faria: st['faria'], espera: st['espera'] == true, precisa_gente: needs_team?(st)
+      fonte: st['fonte'], passada: st['passada'], faria: st['faria'], espera: st['espera'] == true, precisa_gente: needs_team?(st),
+      temperatura: temp[:temperatura], temperatura_motivo: temp[:motivo], temperatura_fonte: temp[:fonte],
+      # 🧊 item 438: o Meu Painel 3 abre o balão da conversa direto do cartão (precisa da caixa e do canal)
+      # e conta o que foi resolvido hoje (precisa de quando o caso fechou)
+      inbox_id: conversation.inbox_id, channel_type: conversation.inbox&.channel_type, fechado_at: st['fechado_at']
     }
   end
 

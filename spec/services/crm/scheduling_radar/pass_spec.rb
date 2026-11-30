@@ -70,8 +70,9 @@ RSpec.describe Crm::SchedulingRadar::Pass do
       team = stalled('Bia Equipe', text: 'Estou com dor forte no olho')
       refused = stalled('Caio Recusa', text: 'Não tenho mais interesse, obrigado')
       later = stalled('Duda Adia', text: 'Vou pensar e depois eu vejo')
-      radar_reads('agendar a avaliação sim' => radar_verdict('retomar', retomar_de: 'ofereceu dois horários e ele sumiu'),
-                  'dor forte' => radar_verdict('equipe', motivo: 'dor no olho: avaliar'),
+      radar_reads('agendar a avaliação sim' => radar_verdict('retomar', retomar_de: 'ofereceu dois horários e ele sumiu',
+                                                                         temperatura: 'quente'),
+                  'dor forte' => radar_verdict('equipe', motivo: 'dor no olho: avaliar', temperatura: 'fervendo'),
                   'mais interesse' => radar_verdict('encerrar', motivo: 'sem interesse', recusa_clara: true),
                   'Vou pensar' => radar_verdict('adiou'))
       before_messages = Message.count
@@ -88,6 +89,10 @@ RSpec.describe Crm::SchedulingRadar::Pass do
       expect(radar_stamp(resume)).to include('veredito' => 'retomar', 'acao' => 'retomou', 'feito' => false, 'modo' => 'sombra',
                                              'passada' => '2026-11-30 11:00', 'custo' => 0.0004)
       expect(radar_stamp(refused)).to include('veredito' => 'encerrar', 'acao' => 'encerrou', 'feito' => false)
+      # 🌡️ item 438: a temperatura da leitura fica no detalhe; fora das três opções (ou ausente) = nil
+      expect(radar_stamp(resume)['detalhe']).to include('temperatura' => 'quente')
+      expect(radar_stamp(team)['detalhe']).to include('temperatura' => nil)
+      expect(radar_stamp(refused)['detalhe']).to include('temperatura' => nil)
       # a lista "Quase agendou" mostra os casos que pedem ação e o que o radar faria
       expect(watch_stamp(resume)).to include('fonte' => 'radar', 'motivo' => 'retomar', 'status' => 'aberto', 'acao' => 'aguardando')
       expect(watch_stamp(resume)['faria']).to include('Devolveu ao Atendente para retomar')

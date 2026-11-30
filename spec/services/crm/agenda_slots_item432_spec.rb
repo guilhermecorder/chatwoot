@@ -102,21 +102,22 @@ RSpec.describe Crm::AgendaSlots do
       expect(times.count('10:00')).to eq(1)
     end
 
-    it 'no trecho coberto vale só a grade do dia aberto (sem misturar 15 em 15 com 10 em 10)', :aggregate_failures do
+    # 🧩 item 441 (30/11): o dia aberto que cai em cima da faixa da semana do mesmo médico
+    # ESTENDE o bloco dele (um bloco só, no ritmo do dia aberto) — antes recortava a faixa
+    it 'vira um bloco só, todo na grade do dia aberto (sem misturar 15 em 15 com 10 em 10)', :aggregate_failures do
       configure('open_days' => [open_day(thursday, '10:00', '12:00', block: 10)])
       times = times_on(thursday)
-      expect(times.select { |t| t < '10:00' }).to eq(%w[08:30 08:45 09:00 09:15 09:30 09:45])
-      expect(times.select { |t| t >= '10:00' }).to eq(%w[10:00 10:10 10:20 10:30 10:40 10:50 11:00 11:10 11:20 11:30 11:40 11:50])
-      expect(times).not_to include('10:15', '10:45')
+      expect(times.first(4)).to eq(%w[08:30 08:40 08:50 09:00])
+      expect(times.last).to eq('11:50')
+      expect(times).not_to include('08:45', '10:15', '10:45')
     end
 
-    it 'dia aberto no meio da faixa: sobram o pedaço de antes e o de depois, na grade da faixa', :aggregate_failures do
+    it 'dia aberto no meio da faixa: a faixa inteira passa para o ritmo do dia aberto', :aggregate_failures do
       configure('open_days' => [open_day(thursday, '09:10', '10:10', block: 10)])
       times = times_on(thursday)
-      expect(times.select { |t| t < '09:10' }).to eq(%w[08:30 08:45 09:00])
-      expect(times.select { |t| t >= '09:10' && t < '10:10' }).to eq(%w[09:10 09:20 09:30 09:40 09:50 10:00])
-      # depois das 10:10 a faixa da semana recomeça no próximo horário da grade dela (10:15)
-      expect(times.select { |t| t >= '10:10' }).to eq(%w[10:15 10:30 10:45])
+      expect(times.first(3)).to eq(%w[08:30 08:40 08:50])
+      expect(times.last).to eq('10:50')
+      expect(times).not_to include('08:45', '10:15')
     end
 
     it 'a lista do prompt traz uma linha só do médico, sem repetição', :aggregate_failures do
@@ -129,11 +130,12 @@ RSpec.describe Crm::AgendaSlots do
       expect(listed).to eq(listed.sort)
     end
 
-    it 'o paciente do trecho coberto conta uma vez só na carga (no período do dia aberto)', :aggregate_failures do
+    # 🧩 item 441: um período só (08:30–13:00 = 18 horários), o paciente conta uma vez
+    it 'o paciente do trecho coberto conta uma vez só na carga (no bloco unido)', :aggregate_failures do
       configure('open_days' => [open_day(thursday, '10:00', '13:00')])
       book('10:15')
       loads = described_class.day_loads(account, thursday)
-      expect(loads.map { |l| [l[:start], l[:end], l[:load]] }).to eq([['08:30', '10:00', 0], ['10:00', '13:00', 8]])
+      expect(loads.map { |l| [l[:start], l[:end], l[:load]] }).to eq([['08:30', '13:00', 6]])
       expect(times_on(thursday)).not_to include('10:15')
     end
 
@@ -155,10 +157,11 @@ RSpec.describe Crm::AgendaSlots do
       )
     end
 
-    it 'turno a mais que só encosta na faixa (11:00 em diante) não corta nada', :aggregate_failures do
+    # 🧩 item 441: o turno que ENCOSTA também estende o bloco (um período só, 08:30–12:00)
+    it 'turno a mais que só encosta na faixa (11:00 em diante) não corta nada e vira um período só', :aggregate_failures do
       configure('open_days' => [open_day(thursday, '11:00', '12:00')])
       expect(times_on(thursday)).to eq(%w[08:30 08:45 09:00 09:15 09:30 09:45 10:00 10:15 10:30 10:45 11:00 11:15 11:30 11:45])
-      expect(described_class.day_loads(account, thursday).map { |l| [l[:start], l[:end]] }).to eq([%w[08:30 11:00], %w[11:00 12:00]])
+      expect(described_class.day_loads(account, thursday).map { |l| [l[:start], l[:end]] }).to eq([%w[08:30 12:00]])
     end
 
     it 'dia aberto de OUTRO médico ou em OUTRA unidade não mexe na faixa da semana', :aggregate_failures do

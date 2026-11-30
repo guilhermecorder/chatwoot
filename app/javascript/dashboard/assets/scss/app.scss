@@ -3,9 +3,13 @@
 @import 'cevico-glass';
 // 🧭 Guia CEVICO arejado (item 336): tokens + .cvg-* das telas migradas
 @import 'cevico-guia';
+// 🧊 Meu Painel 3 (item 438): vidro líquido, cards de ação e blocos de funil
+@import 'cevico-painel3';
+@import 'cevico-painel3-graficos';
 @import 'cevico-conversas';
 // 🍎📅 Agenda no design Apple (item 210)
 @import 'cevico-agenda';
+@import 'cevico-agenda3'; // item 441: a Agenda no vidro do Meu Painel 3
 @import 'cevico-crm';
 // 👑 Painel do empresário: quadros com ímã + teia radar (27/09)
 @import 'cevico-empresario';

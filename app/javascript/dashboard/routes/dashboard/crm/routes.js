@@ -13,6 +13,7 @@ import CrmCampaignsDashboard from './CrmCampaignsDashboard.vue';
 import CrmForms from './CrmForms.vue';
 import CrmIntegrationsPage from './CrmIntegrationsPage.vue';
 import PatientSources from './PatientSources.vue';
+import Conversas2Page from '../conversas2/Conversas2Page.vue';
 
 export default {
   routes: [
@@ -56,6 +57,14 @@ export default {
       name: 'crm_appointment_alerts',
       meta: { permissions: ['administrator', 'agent'] },
       component: AppointmentAlerts,
+    },
+    // ✨ item 439: Conversas 2.0 — a IA atende e organiza; a atendente só
+    // entra no que precisa de gente (o Conversas clássico continua igual)
+    {
+      path: frontendURL('accounts/:accountId/conversas-2'),
+      name: 'cevico_conversas2',
+      meta: { permissions: ['administrator', 'agent'] },
+      component: Conversas2Page,
     },
     // 🏥 item 229: ambiente Oftalmofácil (espelho do hub) dentro do sistema
     {

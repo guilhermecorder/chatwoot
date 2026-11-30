@@ -213,8 +213,10 @@ class Crm::SchedulingRadar::Pass # rubocop:disable Metrics/ClassLength
     ].compact
   end
 
-  def save_reading!(conversation, view, result)
+  def save_reading!(conversation, view, result) # rubocop:disable Metrics/AbcSize
     detail = result.slice('retomar_de', 'dia', 'hora', 'unidade', 'evidencia', 'motivo', 'recusa_clara', 'voltar_em', 'rebaixado')
+    # 🌡️ item 438: temperatura da leitura (quente/morno/frio); fora disso, nil (a lista usa a regra)
+    detail['temperatura'] = R::Reader::TEMPERATURAS.include?(result['temperatura'].to_s) ? result['temperatura'].to_s : nil
     R.write_stamp!(conversation) do |old|
       history = old['veredito'].present? ? [old.slice('veredito', 'leitura', 'lido_at', 'passada', 'modo', 'acao', 'feito', 'nota')] : []
       { 'fp' => view.fingerprint, 'msg' => view.last_in.id, 'veredito' => result['veredito'], 'leitura' => result['leitura'],

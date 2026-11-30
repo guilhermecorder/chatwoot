@@ -3477,10 +3477,12 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
 
   # 📅 item 375: abertura pontual = {date, doctor, unit, start, end, block};
   # sem data, médico, unidade ou com "até" antes do "das", cai fora
+  # 🧩 item 441 (30/11): "ajustar horário deste dia" — `replace` (só quando true) diz que
+  # os turnos desta data SÃO a agenda inteira do médico na unidade (a faixa da semana sai)
   HHMM = /\A([01]\d|2[0-3]):[0-5]\d\z/
   def sanitize_open_days(list)
     Array(list).filter_map do |o|
-      h = o.respond_to?(:permit) ? o.permit(:date, :doctor, :unit, :start, :end, :block, only: []).to_h : o.to_h
+      h = o.respond_to?(:permit) ? o.permit(:date, :doctor, :unit, :start, :end, :block, :replace, :solo, only: []).to_h : o.to_h
       date = h['date'].to_s[/\A\d{4}-\d{2}-\d{2}\z/]
       doctor = h['doctor'].to_s[0, 80].presence
       unit = h['unit'].to_s[0, 40].presence
@@ -3489,10 +3491,18 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
       next if date.blank? || doctor.nil? || unit.nil? || from.nil? || to.nil? || from >= to
 
       block = h['block'].to_i
-      only = Array(h['only']).map(&:to_s) & Crm::AgendaSlots::RESERVABLE
       { 'date' => date, 'doctor' => doctor, 'unit' => unit, 'start' => from, 'end' => to,
-        'block' => block.between?(5, 120) ? block : 15 }.merge(only.any? ? { 'only' => only } : {})
+        'block' => block.between?(5, 120) ? block : 15 }.merge(open_day_extras(h))
     end.uniq { |o| o.values_at('date', 'doctor', 'unit', 'start') }
+  end
+
+  # faixa reservada (`only`) e, 🧩 item 441, `replace` — cada um só quando vale
+  def open_day_extras(attrs)
+    only = Array(attrs['only']).map(&:to_s) & Crm::AgendaSlots::RESERVABLE
+    extras = only.any? ? { 'only' => only } : {}
+    extras = extras.merge('replace' => true) if Crm::AgendaSlots.truthy?(attrs['replace'])
+    # faixa SEM ENCAIXE (item 415) ajustada num dia continua sem encaixe naquele dia
+    Crm::AgendaSlots.solo?(attrs) ? extras.merge('solo' => true) : extras
   end
 
   # item 366: cadeado de UM horário ({date, time, unit, doctor}); lixo cai fora

@@ -310,6 +310,17 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
     render json: payload
   end
 
+  # 💙 item 438: satisfação do pós-operatório no período (pela DATA da resposta),
+  # com o período anterior de mesmo tamanho e o geral. Sem dinheiro: vale para a equipe toda.
+  def satisfaction
+    since, until_at = resolve_range
+    key = ['cevico:satisfaction:v438', account.id, since.to_i, until_at.to_i]
+    payload = Rails.cache.fetch(key, expires_in: heavy_ttl) do
+      Crm::SatisfactionService.new(account, from: since, to: until_at).call
+    end
+    render json: payload
+  end
+
   def kpis
     since, until_at = resolve_range
     # granularity opcional (item 144): a mini-régua do popup pode pedir o
