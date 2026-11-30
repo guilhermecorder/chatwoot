@@ -111,6 +111,7 @@ export const MENU_NODES = {
   'Otica Estoque': 'otica.produtos',
   'Otica Producao': 'otica.producao',
   'Otica Analise': 'otica.analise',
+  'Otica Clientes': 'otica.analise',
   // Conteúdos (pai) e filhos
   'Cevico Pages': 'marketing.paginas',
   'Pages List': 'marketing.paginas',

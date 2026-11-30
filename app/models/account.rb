@@ -89,6 +89,7 @@ class Account < ApplicationRecord
   has_many :cevico_stock_orders, dependent: :destroy_async
   # 👓 Sua Ótica (fase 1): produtos, fornecedores, receitas e O.S. da loja
   has_many :otica_suppliers, class_name: 'Otica::Supplier', dependent: :destroy_async
+  has_many :otica_customers, class_name: 'Otica::Customer', dependent: :delete_all
   has_many :otica_products, class_name: 'Otica::Product', dependent: :destroy_async
   has_many :otica_prescriptions, class_name: 'Otica::Prescription', dependent: :destroy_async
   has_many :otica_orders, class_name: 'Otica::Order', dependent: :destroy_async

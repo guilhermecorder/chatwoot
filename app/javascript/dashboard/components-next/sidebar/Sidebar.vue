@@ -714,6 +714,7 @@ const MENU_LAYOUT = [
       'Otica Produtos',
       'Otica Estoque',
       'Otica Producao',
+      'Otica Clientes',
       'Otica Analise',
     ],
   },
@@ -1516,6 +1517,17 @@ const menuItems = computed(() => {
             label: 'Produção e entregas',
             icon: 'i-lucide-package-check',
             to: accountScopedRoute('otica_producao'),
+          },
+        ]
+      : []),
+    // 👥 clientes da loja (30/11): a base de clientes analisada e os lotes do pós-venda
+    ...(isOtica.value && show('Otica Clientes')
+      ? [
+          {
+            name: 'Otica Clientes',
+            label: 'Clientes',
+            icon: 'i-lucide-users-round',
+            to: accountScopedRoute('otica_clientes'),
           },
         ]
       : []),

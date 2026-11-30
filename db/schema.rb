@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_11_08_030000) do
+ActiveRecord::Schema[7.2].define(version: 2026_11_30_010000) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -2154,6 +2154,38 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_08_030000) do
     t.index ["user_id"], name: "index_notifications_on_user_id"
   end
 
+  create_table "otica_customers", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.bigint "contact_id"
+    t.string "source", default: "savwin", null: false
+    t.string "code", default: "", null: false
+    t.string "name", default: "", null: false
+    t.string "document", default: "", null: false
+    t.string "phone"
+    t.string "phone_status", default: "ok", null: false
+    t.boolean "holder", default: true, null: false
+    t.date "birthdate"
+    t.string "sex", default: "", null: false
+    t.string "neighborhood", default: "", null: false
+    t.string "city", default: "", null: false
+    t.string "state", default: "", null: false
+    t.string "zip", default: "", null: false
+    t.date "registered_on"
+    t.string "registered_by", default: "", null: false
+    t.date "last_purchase_on"
+    t.decimal "last_purchase_value", precision: 12, scale: 2
+    t.integer "purchases_count", default: 0, null: false
+    t.decimal "total_spent", precision: 12, scale: 2, default: "0.0", null: false
+    t.string "lens", default: "", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id", "document"], name: "index_otica_customers_on_account_id_and_document"
+    t.index ["account_id", "last_purchase_on"], name: "index_otica_customers_on_account_id_and_last_purchase_on"
+    t.index ["account_id", "source", "code"], name: "index_otica_customers_on_account_id_and_source_and_code", unique: true
+    t.index ["account_id"], name: "index_otica_customers_on_account_id"
+    t.index ["contact_id"], name: "index_otica_customers_on_contact_id"
+  end
+
   create_table "otica_lab_orders", force: :cascade do |t|
     t.bigint "account_id", null: false
     t.bigint "order_id", null: false
@@ -2795,6 +2827,7 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_08_030000) do
   add_foreign_key "crm_weekly_feedbacks", "users"
   add_foreign_key "crm_whatsapp_charges", "accounts"
   add_foreign_key "inboxes", "portals"
+  add_foreign_key "otica_customers", "accounts"
   add_foreign_key "otica_lab_orders", "accounts"
   add_foreign_key "otica_lab_orders", "otica_order_items", column: "order_item_id", on_delete: :nullify
   add_foreign_key "otica_lab_orders", "otica_orders", column: "order_id", on_delete: :cascade

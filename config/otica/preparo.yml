@@ -30,10 +30,15 @@ funis:
       - ['Retirou o óculos', '#16A34A']
       - ['1 semana (NPS e Google)', '#0891B2']
       - ['30 dias (ajuste e limpeza)', '#06B6D4']
+      # 👓 30/11: a base inteira no funil, na ordem da vida do cliente (tempo desde a última
+      # compra; a régua é Otica::BaseSegments e o card muda de coluna sozinho todo dia)
       - ['Base: compra recente', '#94A3B8']
       - ['6 meses (segundo óculos)', '#D97706']
-      - ['Multifocal há mais de 18 meses', '#7C3AED']
       - ['1 ano ou parcelas acabaram (nova oferta)', '#D4A017']
+      - ['Multifocal há mais de 18 meses', '#7C3AED']
+      - ['2 a 3 anos (conferir o grau)', '#0891B2']
+      - ['3 a 5 anos (reconquistar)', '#6366F1']
+      - ['Mais de 5 anos (reconquistar)', '#64748B']
       - ['Nova oferta em conversa', '#8B5CF6']
       - ['Comprou de novo', '#10B981']
       - ['Sem resposta', '#94A3B8']
@@ -81,7 +86,8 @@ agentes:
   atendente_pos_op:
     colunas: ['Pedido fechado (1ª compra)', 'Pedido em produção', 'Pronto para retirar', 'Retirou o óculos', '1 semana (NPS e Google)',
               '30 dias (ajuste e limpeza)', 'Base: compra recente', '6 meses (segundo óculos)', 'Multifocal há mais de 18 meses',
-              '1 ano ou parcelas acabaram (nova oferta)', 'Comprou de novo', 'Sem resposta']
+              '1 ano ou parcelas acabaram (nova oferta)', '2 a 3 anos (conferir o grau)', '3 a 5 anos (reconquistar)',
+              'Mais de 5 anos (reconquistar)', 'Comprou de novo', 'Sem resposta']
     dias_pos_compra: 0
 
 etiquetas:

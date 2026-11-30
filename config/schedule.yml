@@ -21,6 +21,14 @@ otica_order_watch_job:
   class: 'Otica::OrderWatchJob'
   queue: scheduled_jobs
 
+# 👓 30/11: a base de clientes da ótica envelhece sozinha — todo dia, o card que
+# está numa coluna da base (compra recente, 6 meses, 1 ano, 2 a 3 anos…) vai para a
+# coluna do tempo que ele tem hoje desde a última compra. 5h de São Paulo.
+otica_base_refresh_job:
+  cron: '0 8 * * *'
+  class: 'Otica::BaseRefreshJob'
+  queue: scheduled_jobs
+
 # CEVICO: campanhas agendadas + réguas de mensagens do CRM
 crm_scheduler_job:
   cron: '*/5 * * * *'

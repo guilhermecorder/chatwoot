@@ -104,7 +104,7 @@ module Cevico::ReactivationMessages # rubocop:disable Metrics/ModuleLength
     end
     publico.except('mensagens').symbolize_keys.merge(
       mensagens: mensagens,
-      funil: stage_count(publico['coluna_regex'], stages)
+      funil: publico['colunas_regex'].present? ? stages_count(publico['colunas_regex'], stages) : stage_count(publico['coluna_regex'], stages)
     )
   end
 
@@ -137,6 +137,19 @@ module Cevico::ReactivationMessages # rubocop:disable Metrics/ModuleLength
     matcher = Regexp.new(regex, Regexp::IGNORECASE)
     stage = stages.find { |s| s[:name].to_s.match?(matcher) }
     stage ? { stage_id: stage[:id], stage_name: stage[:name], cards: stage[:cards] } : nil
+  rescue RegexpError
+    nil
+  end
+
+  # 👓 30/11: público que vale para VÁRIAS colunas (colunas_regex, no plural): soma as
+  # pessoas de todas as colunas que batem. Só entra para quem declara a chave no arquivo.
+  def stages_count(regex, stages)
+    matcher = Regexp.new(regex, Regexp::IGNORECASE)
+    found = stages.select { |s| s[:name].to_s.match?(matcher) }
+    return nil if found.empty?
+
+    { stage_id: found.first[:id], stage_name: "#{found.size} #{found.size == 1 ? 'coluna' : 'colunas'} do funil",
+      cards: found.sum { |s| s[:cards] } }
   rescue RegexpError
     nil
   end

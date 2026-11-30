@@ -367,6 +367,10 @@ namespace :crm do
       collection { get :latest }
       member { get :html }
     end
+    # 👥 clientes da loja (30/11): análise da base (quem são, quando compraram, lotes) + lista filtrada
+    resource :customer_base, only: [:show], controller: 'customer_base' do
+      get :people
+    end
     # 📦 fase 2: estoque (livro de movimentações, inventário, compras por XML da NF-e)
     resource :stock, only: [:show], controller: 'stock' do
       get :moves

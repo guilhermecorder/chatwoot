@@ -218,6 +218,8 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
     'crm/otica/stock' => { node: 'otica.produtos', view: %w[show moves purchases] },
     # 📊 análise da loja: quem tem o nó lê; enviar versão é só admin (o controller confere)
     'crm/otica/reports' => { node: 'otica.analise', view: %w[index html latest], skip: %w[create] },
+    # 👥 clientes da loja (30/11): a análise da base e a lista de pessoas, só leitura
+    'crm/otica/customer_base' => { node: 'otica.analise', view: %w[show people] },
     # ── Configurações ──
     'crm/appointment_reminders' => { node: 'configuracoes.modelos' }
   }.freeze

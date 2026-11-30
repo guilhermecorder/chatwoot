@@ -92,3 +92,56 @@ semanal própria.
 - `config/otica/preparo.yml` (colunas novas do funil 2) · `config/otica/reativacao_base.yml` (públicos e mensagens)
 - `app/services/cevico/reactivation_messages.rb` escolhe o arquivo pelo ramo da empresa (`Cevico::Company#segment`)
 - `spec/services/otica/base_import_spec.rb` com a amostra sintética `spec/fixtures/otica/savwin_clientes_amostra.csv`
+
+## 6. A base inteira no funil e a tela "Clientes" (30/11/2026)
+
+A relação de clientes completa do SavWin (XLSX, uma linha por pessoa, com a coluna do código) passou a ser a entrada
+principal. O que mudou:
+
+- **Converter antes de importar.** O XLSX vira CSV com `relacao_para_csv.py` (pasta `campanhas/reativacao-base` da
+  OTICA, fora deste repositório): junta DDD e celular, aproveita o celular digitado no campo Telefone e leva só o que
+  o CRM usa (sem RG, rua e número). O CSV tem dado pessoal, inclusive o CPF, e nunca entra no git.
+- **Todo mundo que tem compra ganha card.** A régua do tempo desde a última compra é uma só (`Otica::BaseSegments`):
+
+  | Etiqueta | Última compra | Coluna no funil "Pós-venda e relacionamento" |
+  |---|---|---|
+  | `base_s0` | menos de 6 meses | Base: compra recente |
+  | `base_s2` | 6 a 12 meses | 6 meses (segundo óculos) |
+  | `base_s1` | 1 a 2 anos | 1 ano ou parcelas acabaram (nova oferta) |
+  | `base_s3` | multifocal há 18 a 36 meses (só quando o arquivo traz o tipo de lente) | Multifocal há mais de 18 meses |
+  | `base_s5` | 2 a 3 anos | 2 a 3 anos (conferir o grau) |
+  | `base_s6` | 3 a 5 anos | 3 a 5 anos (reconquistar) |
+  | `base_s7` | mais de 5 anos | Mais de 5 anos (reconquistar) |
+  | `base_fora` | cadastro sem compra | sem card |
+
+- **Um contato por celular.** Quando a família divide o número, o titular é o adulto da compra mais recente, a coluna
+  é a da compra mais recente da casa e os outros nomes ficam no atributo "Outros clientes neste celular".
+- **Etiquetas de perfil** (filtro no funil e em Contatos): `cliente_recorrente` (2 compras ou mais),
+  `cliente_alto_valor` (R$ 1.500 ou mais na loja), `cliente_familia`, `perfil_45_mais`.
+- **Uma ficha por pessoa** em `otica_customers` (`Otica::Customer`), com ou sem celular. É a fonte da tela
+  **Loja → Clientes** (`Otica::CustomerBase`): tamanho da base, tempo desde a última compra, idade, valor,
+  recorrência, bairros, aniversários, os recortes que mais valem a pena chamar e a lista com filtros.
+- **A base envelhece sozinha.** `Otica::BaseRefreshJob` (todo dia, 5h) leva o card que está numa coluna da base para
+  a coluna do tempo que ele tem hoje. Quem está em conversa, comprou de novo, em produção ou sem resposta não é mexido.
+- **Reativação:** `config/otica/reativacao_base.yml` ganhou os públicos das três colunas novas (rascunho de mensagem,
+  a ajustar na tela antes de virar modelo na Meta).
+
+Ordem para subir numa conta: migration (`create_otica_customers`) → `rake "cevico:otica:preparar[1]"` (3 colunas novas)
+→ `DRY=1 rake "cevico:otica:base[1,/app/tmp/clientes.csv]"` → a importação de verdade.
+
+### CPF na ficha (30/11, pedido do Guilherme)
+
+- A coluna `document` de `otica_customers` guarda o CPF (11 dígitos, só os que fecham a conta dos dígitos de
+  conferência) ou o CNPJ (14), sem pontuação. Vem da coluna "CPF/ CNPJ" da relação (no CSV convertido: `CPF`).
+- A tela Clientes mostra o CPF mascarado (`***.456.789-**`) e a busca aceita o CPF inteiro. O número completo fica só
+  no banco, para pesquisas futuras.
+- Na relação de 30/11: 6.018 CPFs válidos e 2 CNPJs em 7.322 pessoas; 4 CPFs aparecem em dois cadastros.
+
+### Público "Dezembro" na Reativação (30/11)
+
+- `config/otica/reativacao_base.yml` ganhou o público `dezembro` (prioridade 0) com as duas mensagens ditadas pelo
+  Guilherme: `otica_base_como_estao_os_oculos` e `otica_base_oculos_antigo_vale_100`. Ficam nas palavras dele.
+- Ele vale para quatro colunas de uma vez: a chave nova `colunas_regex` (no plural) soma as pessoas de todas as colunas
+  que batem (`Cevico::ReactivationMessages.stages_count`). Quem não declara a chave segue como antes.
+- O plano da campanha está na pasta OTICA: `docs/CAMPANHA-DEZEMBRO-ROLETA-OCULOS-ANTIGO-2026-11-30.md`.
+

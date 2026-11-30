@@ -2132,6 +2132,15 @@ class CrmAPI extends ApiClient {
     });
   }
 
+  // 👥 clientes da loja (30/11): análise da base + lista de pessoas com filtros
+  getOticaCustomerBase() {
+    return axios.get(`${this.url}/otica/customer_base`);
+  }
+
+  getOticaCustomerPeople(params = {}) {
+    return axios.get(`${this.url}/otica/customer_base/people`, { params });
+  }
+
   getOticaStock(params = {}) {
     return axios.get(`${this.url}/otica/stock`, { params });
   }
