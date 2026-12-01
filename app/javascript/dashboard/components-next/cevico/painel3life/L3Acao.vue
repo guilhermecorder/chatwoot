@@ -43,7 +43,7 @@ const economia = preset =>
     only: 'economics',
     preset,
     ...periodRangeFor(preset),
-  }).then(({ data }) => data?.economics?.requests || null);
+  }).then(({ data }) => data?.economics?.team?.human_requests || null);
 const carregar = async () => {
   seq += 1;
   const meu = seq;
