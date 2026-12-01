@@ -184,9 +184,10 @@ const menu = event => ({
 
 <style scoped>
 /* etapa comprida ("Vistoria Técnica Agendada") quebra a linha, não vaza do card */
-.l3-pilula {
+.p3-cartao .p3-pilula.l3-pilula {
   max-width: 100%;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .l3-esperando {
   display: inline-flex;
