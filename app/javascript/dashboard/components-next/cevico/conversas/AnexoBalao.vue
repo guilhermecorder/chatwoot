@@ -26,6 +26,8 @@ const TXT = {
   fechar: 'Fechar',
   imagem: 'Abrir a imagem',
   semLeitura: 'A IA ainda não leu este arquivo.',
+  verMais: 'ver mais',
+  verMenos: 'ver menos',
 };
 const ROTULOS = {
   image: '🖼️ Imagem',
@@ -62,6 +64,26 @@ const fecharLeitor = () => {
   leitorAberto.value = false;
 };
 const verLido = ref(false);
+
+// 📄 01/12 (Guilherme: "pode fazer"): na conta de luz o texto lido vinha inteiro e o
+// balão ficava comprido. Mostra só o resumo (descrição + "Conta: consumo, valor,
+// média…") e o texto completo do documento fica atrás do "ver mais".
+// Formato gravado pelo servidor: "descrição · Conta: … · Texto: <texto inteiro>".
+const LIMITE = 280;
+const partes = computed(() => {
+  const texto = lido.value;
+  const corte = texto.indexOf(' · Texto: ');
+  let resumo = corte >= 0 ? texto.slice(0, corte) : texto;
+  let resto = corte >= 0 ? texto.slice(corte + 3).trim() : '';
+  if (!resto && resumo.length > LIMITE) {
+    const espaco = resumo.lastIndexOf(' ', LIMITE);
+    const ate = espaco > 0 ? espaco : LIMITE;
+    resto = resumo.slice(ate).trim();
+    resumo = `${resumo.slice(0, ate)}…`;
+  }
+  return { resumo: resumo.replace(' · Conta: ', '\nConta: '), resto };
+});
+const verTudo = ref(false);
 </script>
 
 <template>
@@ -106,7 +128,20 @@ const verLido = ref(false);
       >
         {{ TXT.leu }}
       </button>
-      <p v-if="lido && verLido" class="anexo-lido">{{ lido }}</p>
+      <div v-if="lido && verLido" class="anexo-lido">
+        <span>{{ partes.resumo }}</span>
+        <span v-if="partes.resto && verTudo" class="anexo-lido-resto">{{
+          partes.resto
+        }}</span>
+        <button
+          v-if="partes.resto"
+          type="button"
+          class="anexo-mais"
+          @click="verTudo = !verTudo"
+        >
+          {{ verTudo ? TXT.verMenos : TXT.verMais }}
+        </button>
+      </div>
     </template>
 
     <!-- 🎬 vídeo -->
@@ -147,10 +182,26 @@ const verLido = ref(false);
           </a>
         </span>
       </div>
-      <p v-if="lido" data-test="anexo-pdf-lido" class="anexo-lido">
+      <div v-if="lido" data-test="anexo-pdf-lido" class="anexo-lido">
         <span class="anexo-lido-rotulo">{{ TXT.leu }}</span>
-        {{ lido }}
-      </p>
+        <span data-test="anexo-lido-resumo">{{ partes.resumo }}</span>
+        <span
+          v-if="partes.resto && verTudo"
+          data-test="anexo-lido-resto"
+          class="anexo-lido-resto"
+        >
+          {{ partes.resto }}
+        </span>
+        <button
+          v-if="partes.resto"
+          type="button"
+          data-test="anexo-lido-mais"
+          class="anexo-mais"
+          @click="verTudo = !verTudo"
+        >
+          {{ verTudo ? TXT.verMenos : TXT.verMais }}
+        </button>
+      </div>
       <Teleport to="body">
         <div
           v-if="leitorAberto"
@@ -243,6 +294,15 @@ const verLido = ref(false);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   opacity: 0.7;
+}
+.anexo-lido-resto {
+  display: block;
+  margin-top: 4px;
+  opacity: 0.85;
+}
+.anexo-lido .anexo-mais {
+  display: block;
+  margin-top: 2px;
 }
 .anexo-mais {
   align-self: flex-start;

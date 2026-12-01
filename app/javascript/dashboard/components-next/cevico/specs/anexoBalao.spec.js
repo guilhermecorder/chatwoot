@@ -83,6 +83,40 @@ describe('AnexoBalao', () => {
     w.unmount();
   });
 
+  it('PDF com texto longo: só o resumo, o texto inteiro atrás do "ver mais"', async () => {
+    const w = factory({
+      id: 6,
+      file_type: 'file',
+      content_type: 'application/pdf',
+      data_url: 'https://x/conta.pdf',
+      transcribed_text:
+        'Conta de energia da CPFL. · Conta: consumo 245 kWh, valor R$ 256,04 · Texto: DANF3E DOCUMENTO AUXILIAR',
+    });
+    const resumo = w.find('[data-test="anexo-lido-resumo"]').text();
+    expect(resumo).toContain('Conta: consumo 245 kWh');
+    expect(resumo).not.toContain('DANF3E');
+    expect(w.find('[data-test="anexo-lido-resto"]').exists()).toBe(false);
+
+    await w.find('[data-test="anexo-lido-mais"]').trigger('click');
+    expect(w.find('[data-test="anexo-lido-resto"]').text()).toContain(
+      'Texto: DANF3E'
+    );
+    expect(w.find('[data-test="anexo-lido-mais"]').text()).toBe('ver menos');
+    w.unmount();
+  });
+
+  it('PDF com leitura curta: sem "ver mais"', () => {
+    const w = factory({
+      id: 7,
+      file_type: 'file',
+      extension: 'pdf',
+      data_url: 'https://x/a.pdf',
+      transcribed_text: 'Proposta da Life Energia Solar.',
+    });
+    expect(w.find('[data-test="anexo-lido-mais"]').exists()).toBe(false);
+    w.unmount();
+  });
+
   it('arquivo que não é PDF, localização e contato: link como antes', () => {
     const w = factory({
       id: 4,
