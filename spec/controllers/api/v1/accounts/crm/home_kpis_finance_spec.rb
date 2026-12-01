@@ -49,7 +49,11 @@ RSpec.describe 'CEVICO cesto de indicadores sem dinheiro para quem não pode', t
     perms!('tree' => { agent.id.to_s => { 'financeiro' => 'view' } })
     expect(metrics_for(agent).keys).not_to include('revenue')
 
+    # 💲 item 442: editar o Financeiro sozinho não basta — o R$ só sai com "Valores em R$"
     perms!('tree' => { agent.id.to_s => { 'financeiro' => 'edit' } })
+    expect(metrics_for(agent).keys).not_to include('revenue')
+
+    perms!('tree' => { agent.id.to_s => { 'financeiro' => 'edit', 'cifrao' => 'view' } })
     metrics = metrics_for(agent)
     expect(metrics.keys).to include('revenue')
     expect(metrics.keys).not_to include('wa_cost', 'wa_cost_meta')
@@ -66,7 +70,7 @@ RSpec.describe 'CEVICO cesto de indicadores sem dinheiro para quem não pode', t
     expect(me_for.call(agent)).to eq('count' => 0)
     expect(me_for.call(admin)).to eq('count' => 0, 'revenue' => 0.0)
 
-    perms!('tree' => { agent.id.to_s => { 'financeiro' => 'edit' } })
+    perms!('tree' => { agent.id.to_s => { 'financeiro' => 'edit', 'cifrao' => 'view' } })
     Rails.cache.clear
     expect(me_for.call(agent)).to include('revenue')
   end

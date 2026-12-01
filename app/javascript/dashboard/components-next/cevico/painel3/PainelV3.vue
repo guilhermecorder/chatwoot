@@ -8,6 +8,16 @@
 //   3. P3Numeros    os indicadores da jornada e os macroindicadores.
 // O visual mora em assets/scss/_cevico-painel3.scss (tudo sob .cv-page.p3;
 // o InicioPage põe a classe `p3` na raiz quando este estilo está ligado).
+// 🧭 item 442 (30/11 noite, ele: "simples, amigável, colorido, fácil de
+// mexer, elas são operacionais"): quem não tem o nó `inicio.indicadores`
+// vê o painel SIMPLES (cabeçalho, jogo do dia, cards e orientações; a parte
+// 3 nem é montada, então nada é pedido ao servidor). Quem não tem `cifrao`
+// não vê nenhum valor em R$. O administrador tem tudo e ganha a chavinha
+// "Ver como a equipe" para conferir a versão simples (regra em
+// acessoDoPainel, helper/cevicoPainel3.js).
+import { ref, computed } from 'vue';
+import { useCevicoAccess } from 'dashboard/composables/useCevicoAccess';
+import { acessoDoPainel } from 'dashboard/helper/cevicoPainel3';
 import P3Cabecalho from 'dashboard/components-next/cevico/painel3/P3Cabecalho.vue';
 import P3Acao from 'dashboard/components-next/cevico/painel3/P3Acao.vue';
 import P3Numeros from 'dashboard/components-next/cevico/painel3/P3Numeros.vue';
@@ -17,6 +27,7 @@ defineProps({
   nome: { type: String, default: '' },
   // a chavinha de fonte do Meu Painel (cevico | oftalmofacil | tudo)
   source: { type: String, default: 'cevico' },
+  // (o InicioPage ainda manda; no Painel 3 quem decide o R$ é o nó `cifrao`)
   podeVerDinheiro: { type: Boolean, default: false },
   estilo: { type: String, default: 'v3' },
   avisosTotal: { type: Number, default: 0 },
@@ -26,6 +37,18 @@ defineProps({
 });
 
 const emit = defineEmits(['trocarEstilo', 'alternarAvisos']);
+
+const { canView, isAdmin } = useCevicoAccess();
+// só nesta visita: recarregou, volta a ver tudo
+const verComoEquipe = ref(false);
+const acesso = computed(() =>
+  acessoDoPainel({
+    ehAdmin: isAdmin.value,
+    indicadores: canView('inicio.indicadores'),
+    cifrao: canView('cifrao'),
+    verComoEquipe: verComoEquipe.value,
+  })
+);
 </script>
 
 <template>
@@ -37,15 +60,23 @@ const emit = defineEmits(['trocarEstilo', 'alternarAvisos']);
       :estilo="estilo"
       :avisos-total="avisosTotal"
       :avisos-abertos="avisosAbertos"
+      :pode-ver-como-equipe="isAdmin"
+      :ver-como-equipe="verComoEquipe"
       @trocar-estilo="key => emit('trocarEstilo', key)"
       @alternar-avisos="emit('alternarAvisos')"
+      @alternar-equipe="verComoEquipe = !verComoEquipe"
     />
     <P3Acao
       class="p3-secao"
       :atendente="nome"
       :source="source"
       :home-semana="homeSemana"
+      :enxuto="!acesso.completo"
     />
-    <P3Numeros :source="source" :pode-ver-dinheiro="podeVerDinheiro" />
+    <P3Numeros
+      v-if="acesso.completo"
+      :source="source"
+      :pode-ver-dinheiro="acesso.cifrao"
+    />
   </div>
 </template>

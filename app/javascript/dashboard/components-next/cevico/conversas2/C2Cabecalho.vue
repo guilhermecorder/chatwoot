@@ -20,6 +20,9 @@ const props = defineProps({
   triagem: { type: Object, default: null },
   periodo: { type: String, required: true },
   carregando: { type: Boolean, default: false },
+  // 🎛️ item 442: equipe sem "Painel completo" = sem o quadro de números; as
+  // conversas sobem para logo abaixo do título
+  enxuto: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['periodo', 'ir']);
@@ -77,7 +80,7 @@ const iaDesligada = computed(() => props.triagem?.config?.ia_ligada === false);
     </div>
     <slot v-else-if="!triagem" />
     <section
-      v-else
+      v-else-if="!enxuto"
       class="p3-vidro p3-vidro-fundo p3-vidro-pad c2-zonas"
       aria-label="Resumo do período"
     >
@@ -164,7 +167,7 @@ const iaDesligada = computed(() => props.triagem?.config?.ia_ligada === false);
       </div>
     </section>
 
-    <p v-if="foraOutraFase" class="p3-sub c2-fora">
+    <p v-if="foraOutraFase && !enxuto" class="p3-sub c2-fora">
       {{ formatar(foraOutraFase) }}
       {{ foraOutraFase === 1 ? 'conversa' : 'conversas' }} de outras fases não
       entram aqui.

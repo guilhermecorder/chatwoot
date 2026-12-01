@@ -24,6 +24,16 @@
   hint: a tela de abertura, com os indicadores e avisos de cada pessoa
   levels: [view]
   default: view
+  children:
+    # 🎛️ item 442 (30/11, ele: "para as meninas tem que ser simples, amigável, colorido,
+    # fácil de mexer… quem vai ter o acesso mais completo com os dados, quem só a parte
+    # operacional"): sem esta marcação a pessoa vê o painel SIMPLES (o que fazer hoje)
+    - key: indicadores
+      label: Painel completo (indicadores e gráficos)
+      hint: "ver = Meu Painel e Conversas 2.0 com indicadores, jornada e gráficos; sem isso, só a parte operacional (o que fazer hoje)"
+      levels: [view]
+      default: none
+      explicit: true
 
 - key: conversas
   label: Conversas
@@ -340,6 +350,16 @@
       hint: quanto custa cada {{paciente}} conquistado
       levels: [view]
       default: inherit
+
+# 💲 item 442 (30/11, ele: "vou dar acesso aos dados financeiros, que tem qualquer
+# cifrão, ou não? eu gostaria de ter esse controle"): sem esta marcação, nenhum valor
+# em dinheiro aparece nos painéis (custos, gasto por fonte, faturamento, CAC)
+- key: cifrao
+  label: Valores em dinheiro (R$)
+  hint: "ver = enxerga os valores com cifrão nos painéis (custos, faturamento, CAC); sem isso, os valores não aparecem"
+  levels: [view]
+  default: none
+  explicit: true
 
 - key: estrategia
   label: Estratégia

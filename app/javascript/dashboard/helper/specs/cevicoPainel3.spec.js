@@ -2,6 +2,7 @@ import {
   CORES_MOTIVOS,
   ELOGIOS,
   MOTIVOS_P3,
+  ORDEM_TOQUE,
   ORIENTACAO_TEMP,
   SUGESTOES_P3,
   contarTemperaturas,
@@ -16,6 +17,7 @@ import {
   rotuloCurto,
   sugestaoPara,
   temperaturaDe,
+  acessoDoPainel,
 } from '../cevicoPainel3';
 
 const NOW = new Date('2026-11-30T15:00:00');
@@ -330,6 +332,44 @@ describe('cevicoPainel3', () => {
     Object.keys(MOTIVOS_P3).forEach(motivo => {
       expect(dicaCurta({ motivo }).split(/\s+/).length).toBeLessThanOrEqual(8);
     });
+  });
+
+  it('ordem de toque: quente 1º, morno 2º, frio 3º, título de até 4 palavras', () => {
+    expect(['quente', 'morno', 'frio'].map(t => ORDEM_TOQUE[t].ordem)).toEqual([
+      1, 2, 3,
+    ]);
+    Object.values(ORDEM_TOQUE).forEach(o => {
+      expect(o.titulo.split(' ').length).toBeLessThanOrEqual(4);
+    });
+  });
+
+  it('o que cada pessoa vê: os nós inicio.indicadores e cifrao decidem', () => {
+    const simples = { completo: false, cifrao: false };
+    expect(acessoDoPainel()).toEqual(simples);
+    expect(acessoDoPainel({ indicadores: true })).toEqual({
+      completo: true,
+      cifrao: false,
+    });
+    expect(acessoDoPainel({ cifrao: true })).toEqual({
+      completo: false,
+      cifrao: true,
+    });
+    expect(acessoDoPainel({ indicadores: true, cifrao: true })).toEqual({
+      completo: true,
+      cifrao: true,
+    });
+    // o administrador vê tudo e pode simular a equipe
+    expect(acessoDoPainel({ ehAdmin: true })).toEqual({
+      completo: true,
+      cifrao: true,
+    });
+    expect(acessoDoPainel({ ehAdmin: true, verComoEquipe: true })).toEqual(
+      simples
+    );
+    // a chavinha só vale para o administrador
+    expect(
+      acessoDoPainel({ indicadores: true, cifrao: true, verComoEquipe: true })
+    ).toEqual({ completo: true, cifrao: true });
   });
 
   it('orientação por temperatura: uma linha curta para cada uma', () => {

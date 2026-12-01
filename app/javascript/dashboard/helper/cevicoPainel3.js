@@ -197,6 +197,39 @@ export const ORIENTACAO_TEMP = {
   frio: 'Mensagem curta, sem insistir',
 };
 
+// ── ORDEM DE TOQUE (item 442, 30/11 noite) ───────────────────────────────
+// Ele: "as cores são uma ferramenta de orientação: o verde é o que ela
+// precisa tocar primeiro, o amarelo é menos e o vermelho o menos
+// prioritário". Quente = verde = 1º; morno = amarelo = 2º; frio = vermelho
+// = 3º. O número vai junto da cor, do ícone e da palavra (nunca só a cor).
+export const ORDEM_TOQUE = {
+  quente: { ordem: 1, titulo: 'Quentes primeiro' },
+  morno: { ordem: 2, titulo: 'Mornos depois' },
+  frio: { ordem: 3, titulo: 'Frios por último' },
+};
+
+// ── O QUE CADA PESSOA VÊ NO PAINEL 3 (item 442) ──────────────────────────
+// Dois nós do catálogo de acessos decidem (não o papel de administrador):
+//   • `inicio.indicadores` ("Painel completo"): números da jornada,
+//     macroindicadores e gráficos de métricas. Sem ele = o painel SIMPLES
+//     da equipe: cabeçalho, jogo do dia, cards de ação e orientações;
+//   • `cifrao` ("Valores em R$"): qualquer valor em dinheiro. Sem ele, o
+//     bloco de dinheiro some (nada de "R$ —").
+// O administrador tem tudo e pode ligar "Ver como a equipe", que simula a
+// pessoa sem os dois nós.
+export const acessoDoPainel = ({
+  ehAdmin = false,
+  indicadores = false,
+  cifrao = false,
+  verComoEquipe = false,
+} = {}) => {
+  if (ehAdmin && verComoEquipe) return { completo: false, cifrao: false };
+  return {
+    completo: !!(ehAdmin || indicadores),
+    cifrao: !!(ehAdmin || cifrao),
+  };
+};
+
 // ── CORES DOS MOTIVOS (donut "Motivos em aberto", retorno dele de 30/11) ──
 // Oito tons sem par vermelho × verde (Dr. Henrique é daltônico) e sempre o
 // mesmo tom para o mesmo motivo. Dez motivos para oito tons: quando dois

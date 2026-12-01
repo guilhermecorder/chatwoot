@@ -35,10 +35,16 @@ const props = defineProps({
   date: { type: String, required: true }, // AAAA-MM-DD
   dateEditable: { type: Boolean, default: false },
   units: { type: Object, default: () => ({}) },
+  // 🔁 item 442: "Passar o dia para outro médico" — quem sai (fica fechado para
+  // novos, com os pacientes dele) e quem pode entrar no lugar
+  swapFrom: { type: String, default: '' },
+  doctorOptions: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['close', 'closeDoctorDay']);
 
 const store = useStore();
+const chosen = ref(props.doctor);
+const swapping = computed(() => Boolean(props.swapFrom));
 const settings = useMapGetter('crm/getSettings');
 const allTasks = useMapGetter('tasks/getTasks');
 
@@ -61,7 +67,7 @@ const hmToMin = hm => {
 };
 const shortDate = key => key.split('-').reverse().slice(0, 2).join('/');
 const doctorColor = computed(
-  () => DOCTORS.find(d => d.name === props.doctor)?.color || '#64748B'
+  () => DOCTORS.find(d => d.name === chosen.value)?.color || '#64748B'
 );
 const unitLabel = computed(() => props.units[props.unit]?.label || props.unit);
 
@@ -77,9 +83,12 @@ const nextUid = () => {
 };
 
 const titleText = computed(() => {
-  if (!day.value) return `Agenda de ${props.doctor}`;
+  if (!day.value) return `Agenda de ${chosen.value}`;
   const d = parseKey(day.value);
-  return `Agenda de ${props.doctor} · ${WEEKDAY[d.getDay()]}, ${shortDate(day.value)} · ${unitLabel.value}`;
+  const when = `${WEEKDAY[d.getDay()]}, ${shortDate(day.value)} · ${unitLabel.value}`;
+  return swapping.value
+    ? `No lugar de ${props.swapFrom} · ${when}`
+    : `Agenda de ${chosen.value} · ${when}`;
 });
 
 // aberturas gravadas (formato do servidor) — a lista que o Salvar regrava
@@ -89,22 +98,39 @@ const rawOpenings = computed(() =>
     : []
 );
 const isMine = o =>
-  o.date === day.value && o.doctor === props.doctor && o.unit === props.unit;
+  o.date === day.value && o.doctor === chosen.value && o.unit === props.unit;
 const hasAdjust = computed(() => rawOpenings.value.some(isMine));
 
 // os blocos que valem no dia para este médico nesta unidade
-const effectiveToday = key =>
+const effectiveToday = (key, who = chosen.value) =>
   dayWindows(
     [...resolveWindows(settings.value), ...resolveOpenWindows(settings.value)],
     parseKey(key)
   )
-    .filter(w => w.doctor === props.doctor && w.unit === props.unit)
+    .filter(w => w.doctor === who && w.unit === props.unit)
     .sort((a, b) => hmToMin(a.start) - hmToMin(b.start));
 
+// turnos que se sobrepõem ou encostam viram um só (o primeiro manda na reserva)
+const mergeTurnos = list =>
+  list.reduce((out, t) => {
+    const last = out[out.length - 1];
+    if (last && hmToMin(t.start) <= hmToMin(last.end)) {
+      if (hmToMin(t.end) > hmToMin(last.end)) last.end = t.end;
+      return out;
+    }
+    out.push({ ...t });
+    return out;
+  }, []);
 const load = key => {
   outsideAsk.value = null;
   if (!key) return;
-  const wins = effectiveToday(key);
+  // 🔁 item 442: quem entra no lugar já vem com os horários de quem sai SOMADOS
+  // aos dele (o que se encosta vira um turno só); dá para ajustar antes de salvar
+  const wins = swapping.value
+    ? [...effectiveToday(key), ...effectiveToday(key, props.swapFrom)].sort(
+        (a, b) => hmToMin(a.start) - hmToMin(b.start)
+      )
+    : effectiveToday(key);
   turnos.value = wins.length
     ? wins.map(w => ({
         uid: nextUid(),
@@ -117,6 +143,7 @@ const load = key => {
         ownBlock: Number(w.block) || 15,
       }))
     : [{ uid: nextUid(), start: '08:00', end: '12:00', only: [] }];
+  if (swapping.value) turnos.value = mergeTurnos(turnos.value);
   const paced = wins.find(isPacedWindow);
   pace.value = paced
     ? Number(paced.block) || 15
@@ -124,6 +151,7 @@ const load = key => {
   if (!PACES.includes(pace.value)) pace.value = 15;
 };
 watch(day, load, { immediate: true });
+watch(chosen, () => load(day.value));
 
 const addTurno = () => {
   const last = turnos.value[turnos.value.length - 1];
@@ -144,7 +172,7 @@ const onlyLabel = t => t.only.map(k => TYPE_BY_KEY[k]?.label || k).join(' + ');
 const problem = computed(() => {
   if (!day.value) return 'Escolha a data.';
   if (!turnos.value.length)
-    return `Deixe pelo menos um turno. Para ${props.doctor} não atender neste dia, use "Fechar neste dia" abaixo.`;
+    return `Deixe pelo menos um turno. Para ${chosen.value} não atender neste dia, use "Fechar neste dia" abaixo.`;
   const bad = turnos.value.find(
     t => !t.start || !t.end || hmToMin(t.end) <= hmToMin(t.start)
   );
@@ -170,7 +198,7 @@ const outsidePatients = () => {
         !t.canceled_at &&
         isAppointmentTask(t) &&
         !['cirurgias', 'exames', 'teleconsultas'].includes(kindOf(t)) &&
-        t.doctor === props.doctor &&
+        t.doctor === chosen.value &&
         t.unit === props.unit
     )
     .map(t => ({ t, at: new Date(t.due_at) }))
@@ -214,6 +242,9 @@ const persist = async (list, message) => {
     await CrmAPI.updateAgendaOpenDays(list.map(strip));
     await store.dispatch('crm/fetchSettings');
     useAlert(message);
+    // 🔁 item 442: só depois de a agenda nova estar salva, fecha quem saiu
+    if (swapping.value)
+      emit('closeDoctorDay', { date: day.value, doctor: props.swapFrom });
     emit('close');
   } catch {
     useAlert('Não consegui salvar a agenda do dia.');
@@ -237,7 +268,7 @@ const save = async (force = false) => {
   );
   const mine = sorted.map(t => ({
     date: day.value,
-    doctor: props.doctor,
+    doctor: chosen.value,
     unit: props.unit,
     start: t.start,
     end: t.end,
@@ -248,18 +279,20 @@ const save = async (force = false) => {
   }));
   await persist(
     [...rawOpenings.value.filter(o => !isMine(o)), ...mine],
-    `Agenda de ${props.doctor} em ${shortDate(day.value)}: ${sorted.map(t => `${t.start}–${t.end}`).join(' e ')} ✓`
+    swapping.value
+      ? `${chosen.value} no lugar de ${props.swapFrom} em ${shortDate(day.value)}: ${sorted.map(t => `${t.start}–${t.end}`).join(' e ')} ✓`
+      : `Agenda de ${chosen.value} em ${shortDate(day.value)}: ${sorted.map(t => `${t.start}–${t.end}`).join(' e ')} ✓`
   );
 };
 
 const backToRoutine = () =>
   persist(
     rawOpenings.value.filter(o => !isMine(o)),
-    `Agenda de ${props.doctor} em ${shortDate(day.value)} voltou à rotina da semana ✓`
+    `Agenda de ${chosen.value} em ${shortDate(day.value)} voltou à rotina da semana ✓`
   );
 
 const closeDoctorDay = () =>
-  emit('closeDoctorDay', { date: day.value, doctor: props.doctor });
+  emit('closeDoctorDay', { date: day.value, doctor: chosen.value });
 
 const vars = computed(() => ({
   '--cv': doctorColor.value,
@@ -295,6 +328,28 @@ const vars = computed(() => ({
           </div>
 
           <div class="p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
+            <div v-if="swapping" class="space-y-1.5">
+              <p class="text-xs font-semibold text-n-slate-11">
+                Quem atende no lugar?
+              </p>
+              <div class="flex flex-wrap gap-1.5">
+                <button
+                  v-for="d in doctorOptions"
+                  :key="d"
+                  class="cv-btn cv-btn-sm"
+                  :class="chosen === d ? '' : 'cv-btn-ghost'"
+                  :aria-pressed="chosen === d"
+                  @click="chosen = d"
+                >
+                  {{ d }}
+                </button>
+              </div>
+              <p class="text-[11px] text-n-slate-10">
+                Ao salvar, {{ swapFrom }} fica fechado para novos neste dia e os
+                pacientes dele continuam com ele. Os novos agendamentos vão para
+                {{ chosen }}.
+              </p>
+            </div>
             <p class="text-xs text-n-slate-10">
               Vale só para esta data. A rotina da semana não muda; nos outros
               dias tudo continua como está.
@@ -340,7 +395,8 @@ const vars = computed(() => ({
                   v-if="t.only.length"
                   class="cv-chip cv-amber"
                   title="Turno reservado: segue reservado depois de salvar"
-                  >só {{ onlyLabel(t) }}</span>
+                  >só {{ onlyLabel(t) }}</span
+                >
               </div>
               <button class="cv-btn cv-btn-ghost cv-btn-sm" @click="addTurno">
                 <span class="i-lucide-plus text-xs" /> Adicionar turno
@@ -376,7 +432,7 @@ const vars = computed(() => ({
               {{ problem }}
             </p>
             <button
-              v-if="!turnos.length"
+              v-if="!turnos.length && !swapping"
               class="cv-btn cv-btn-ghost cv-btn-sm cv-btn-danger"
               :disabled="saving"
               @click="closeDoctorDay"
@@ -413,10 +469,16 @@ const vars = computed(() => ({
               :disabled="saving || Boolean(problem) || Boolean(outsideAsk)"
               @click="save(false)"
             >
-              {{ saving ? 'Salvando…' : 'Salvar' }}
+              {{
+                saving
+                  ? 'Salvando…'
+                  : swapping
+                    ? `Abrir ${chosen} e fechar ${swapFrom}`
+                    : 'Salvar'
+              }}
             </button>
             <button
-              v-if="hasAdjust"
+              v-if="hasAdjust && !swapping"
               class="cv-btn cv-btn-ghost"
               :disabled="saving"
               title="Apaga o ajuste desta data: volta a valer a rotina da semana"

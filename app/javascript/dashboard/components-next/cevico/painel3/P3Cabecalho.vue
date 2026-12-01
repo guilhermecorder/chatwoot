@@ -23,9 +23,12 @@ const props = defineProps({
   estilo: { type: String, default: 'v3' },
   avisosTotal: { type: Number, default: 0 },
   avisosAbertos: { type: Boolean, default: false },
+  // item 442: só o administrador vê a chavinha "Ver como a equipe"
+  podeVerComoEquipe: { type: Boolean, default: false },
+  verComoEquipe: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['trocarEstilo', 'alternarAvisos']);
+const emit = defineEmits(['trocarEstilo', 'alternarAvisos', 'alternarEquipe']);
 
 const { uiSettings, updateUISettings } = useUISettings();
 
@@ -157,6 +160,24 @@ onUnmounted(() => clearInterval(timer));
               {{ e.rotulo }}
             </button>
           </div>
+          <button
+            v-if="podeVerComoEquipe"
+            type="button"
+            class="p3-botao p3a-equipe"
+            :aria-pressed="verComoEquipe"
+            :title="
+              verComoEquipe
+                ? 'Voltar ao painel completo'
+                : 'Ver o painel simples, como a equipe vê (sem indicadores e sem valores em R$)'
+            "
+            @click="emit('alternarEquipe')"
+          >
+            <span
+              :class="verComoEquipe ? 'i-lucide-eye-off' : 'i-lucide-users'"
+              aria-hidden="true"
+            />
+            {{ verComoEquipe ? 'Vendo como a equipe' : 'Ver como a equipe' }}
+          </button>
           <button
             type="button"
             class="p3-botao"

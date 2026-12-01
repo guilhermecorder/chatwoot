@@ -300,12 +300,14 @@ const usarSugestao = async () => {
 </template>
 
 <style scoped>
-/* altura fixa e generosa; quem rola é a conversa, não a página */
+/* ocupa a altura toda da coluna (a página dá a altura da janela à área
+   lista + conversa, retorno de 30/11): os dois lados terminam juntos, sem
+   vão embaixo; quem rola é a conversa, não a página */
 .c2-quadro {
   display: flex;
   flex-direction: column;
-  height: min(80vh, 860px);
-  min-height: 520px;
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
 }
 .c2-barra-topo {

@@ -215,6 +215,19 @@ describe('ownsSlot (dono do horário)', () => {
     const room = { unit: 'paulista' };
     expect(ownsSlot(task('13:30', HENRIQUE), room, dayWins)).toBe(true);
   });
+
+  // 🔒 item 442: o paciente marcado FORA da faixa do médico dele (ex.: 15:30 do Dr.
+  // Gustavo, que atende até 15:00) fica com ele, não vai para o bloco do outro
+  it('fora de qualquer faixa: fica com o médico gravado quando ele atende no dia', () => {
+    const late = task('16:45', GUSTAVO);
+    expect(ownsSlot(late, g, dayWins)).toBe(true);
+    expect(ownsSlot(late, h, dayWins)).toBe(false);
+    // sem médico gravado (ou de quem não atende no dia): pesa na unidade, como sempre
+    expect(ownsSlot(task('16:45', ''), h, dayWins)).toBe(true);
+    expect(ownsSlot(task('16:45', 'Dra. Roberta Negri'), h, dayWins)).toBe(
+      true
+    );
+  });
 });
 
 describe('scanAgenda com o item 441', () => {

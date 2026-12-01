@@ -5,15 +5,21 @@
 // frio" o que sobra para a Vaneide, e ele quer "saber os números, poder ver,
 // entender como que a IA organizou". Meta na tela: 100% de atendimento, mas
 // não necessariamente 100% de atendimento humano.
-// Quatro faixas, de cima para baixo:
+// Quatro faixas, de cima para baixo (ordem nova, retorno de 30/11: "as
+// conversas precisariam ficar no TOPO, especialmente para as meninas"):
 //   1. C2Cabecalho  todo mundo foi atendido? (anel, como foi, agendaram);
-//   1b. C2IA        a IA no atendimento (retorno dele de 30/11): quanto ela
-//                   cuidou sozinha, se acertou, quem agendou e as mensagens
-//                   da equipe; recolhível, com período próprio;
-//   2. C2Mapa       Novo contato → Orçamento enviado → Agendou, e o que
-//                   aconteceu com quem está em cada etapa;
-//   3. trabalho     a lista (C2Lista) e, na tela larga, a conversa inteira
-//                   ao lado (C2Conversa); na tela estreita, o balão.
+//   2. trabalho     a lista (C2Lista) e, na tela larga, a conversa inteira
+//                   ao lado (C2Conversa); na tela estreita, o balão. A área
+//                   tem a altura da janela: a lista rola POR DENTRO e a
+//                   conversa termina junto com ela (sem vão embaixo);
+//   3. C2Mapa       Novo contato → Orçamento enviado → Agendou, com as cores
+//                   de orientação (verde primeiro, amarelo depois, vermelho
+//                   por último, IA em outra cor);
+//   4. C2IA         a IA no atendimento: quanto ela cuidou sozinha, se
+//                   acertou, quem agendou e as mensagens da equipe. SÓ para
+//                   quem tem "Painel completo" (nó inicio.indicadores da tela
+//                   Acessos, item 442; o admin tem por padrão);
+//                   a equipe vê o painel limpo.
 // Dados: CrmAPI.getTriage (números + filas de trabalho), getTriageRows (as
 // outras filas, sob demanda) e markTriage (visto / voltar para aberto).
 // Atualiza a cada 60 s com a aba visível e, no máximo a cada 10 s, quando
@@ -25,6 +31,7 @@ import { useElementSize } from '@vueuse/core';
 import { useAlert } from 'dashboard/composables';
 import { useMapGetter } from 'dashboard/composables/store';
 import { useEmitter } from 'dashboard/composables/emitter';
+import { useCevicoAccess } from 'dashboard/composables/useCevicoAccess';
 import { frontendURL } from 'dashboard/helper/URLHelper';
 import { copyTextToClipboard } from 'shared/helpers/clipboard';
 import CrmAPI from 'dashboard/api/crm';
@@ -65,6 +72,10 @@ import {
 const route = useRoute();
 const router = useRouter();
 const eu = useMapGetter('getCurrentUser');
+// administrador vê também a faixa "A IA no atendimento"; a equipe, não
+// 🎛️ item 442: painel completo × simples é escolha do admin, pessoa a pessoa
+const { canView } = useCevicoAccess();
+const painelCompleto = computed(() => canView('inicio.indicadores'));
 const caixas = useMapGetter('inboxes/getInboxes');
 const atendente = computed(
   () => eu.value?.available_name || eu.value?.name || ''
@@ -440,6 +451,7 @@ const aoEnviarNoBalao = () => {
         :triagem="triagem"
         :periodo="periodo"
         :carregando="carregando"
+        :enxuto="!painelCompleto"
         @periodo="trocarPeriodo"
         @ir="irParaFila"
       >
@@ -465,17 +477,7 @@ const aoEnviarNoBalao = () => {
         </div>
       </C2Cabecalho>
 
-      <C2IA v-if="erro !== 'sem_acesso'" class="p3-secao" />
-
       <template v-if="triagem">
-        <C2Mapa
-          v-if="etapas.length"
-          class="p3-secao"
-          :etapas="etapas"
-          :filtro="filtro"
-          @escolher="escolherLinhaDoMapa"
-        />
-
         <section
           ref="trabalhoEl"
           class="p3-secao c2-trabalho"
@@ -541,7 +543,17 @@ const aoEnviarNoBalao = () => {
             </div>
           </div>
         </section>
+
+        <C2Mapa
+          v-if="etapas.length"
+          class="p3-secao"
+          :etapas="etapas"
+          :filtro="filtro"
+          @escolher="escolherLinhaDoMapa"
+        />
       </template>
+
+      <C2IA v-if="painelCompleto && erro !== 'sem_acesso'" class="p3-secao" />
     </div>
 
     <EmojiFx ref="fx" />
@@ -563,26 +575,44 @@ const aoEnviarNoBalao = () => {
 .cv-page.p3 .c2-raiz > .p3-secao {
   margin-bottom: 28px;
 }
+.cv-page.p3 .c2-raiz > .p3-secao:last-child {
+  margin-bottom: 0;
+}
 .c2-trabalho {
   scroll-margin-top: 16px;
 }
-/* estreito: só a lista. Largo: lista (38%) + conversa (62%) */
+/* retorno de 30/11 ("a barra de scroll fica muito longa; dentro dessa coluna
+   vai girando" e "não ficar esse espaçamento de baixo"):
+   - LARGO: lista + conversa com a altura da janela (menos o título da faixa
+     e as margens); a lista rola por dentro e a conversa tem a MESMA altura,
+     então os dois lados terminam juntos, sem vão;
+   - ESTREITO (celular): uma coisa embaixo da outra, mas a lista ainda rola
+     dentro de uma altura limitada (só cresce até ela). */
 .c2-grade {
   display: grid;
   gap: 16px;
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+}
+.c2-lista {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 16px;
+  max-height: max(420px, calc(100vh - 140px));
+  max-height: max(420px, calc(100dvh - 140px));
 }
 .c2-trabalho-largo .c2-grade {
   grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+  height: max(560px, calc(100vh - 128px));
+  height: max(560px, calc(100dvh - 128px));
 }
-.c2-lista {
-  padding: 16px;
+.c2-trabalho-largo .c2-lista {
+  height: 100%;
+  max-height: none;
 }
-/* a conversa acompanha a rolagem da lista */
 .c2-lado {
-  position: sticky;
-  top: 16px;
+  height: 100%;
+  min-height: 0;
 }
 .c2-lado-vazio {
   display: flex;
@@ -590,8 +620,7 @@ const aoEnviarNoBalao = () => {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  height: min(80vh, 860px);
-  min-height: 520px;
+  height: 100%;
   padding: 24px;
   font-size: 0.95rem;
   font-weight: 600;

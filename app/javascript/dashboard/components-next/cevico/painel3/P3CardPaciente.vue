@@ -7,8 +7,8 @@
 // responder aqui (balão com a mensagem já escrita), abrir a conversa, visto.
 // Botão direito (ou segurar o dedo) abre o menu do kit, onde mora o Descartar.
 // Retorno dele de 30/11: o card ganha CONTORNO na cor da temperatura
-// (vermelho, amarelo, azul) pela própria classe p3-quente/morno/frio; o
-// visual mora em _cevico-painel3.scss (.p3-cartao:is(...)).
+// (item 442: verde, amarelo, vermelho = ordem de toque) pela própria
+// classe p3-quente/morno/frio; o visual mora em _cevico-painel3.scss (.p3-cartao:is(...)).
 // ✨ item 439 (Conversas 2.0) reusa o card com props opcionais: só leitura
 // (sem visto/descartar), card escolhido, pílula/linha de baixo/menu próprios
 // e um selo extra (slot `selo`). Sem elas, o card é o mesmo do Meu Painel 3.

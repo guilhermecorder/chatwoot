@@ -3,6 +3,9 @@
 // Chavinha das filas (Para você | IA cuidando | Em follow-up | Encerradas |
 // Agendaram), "Vistos" e temperatura dentro de "Para você", a pílula do
 // recorte que veio do mapa e os cards (P3CardPaciente) numa coluna só.
+// Retorno de 30/11 ("a barra de scroll fica muito longa; dentro dessa coluna
+// vai girando"): as chavinhas ficam paradas em cima e SÓ os cards rolam, por
+// dentro, numa barra fina. A altura vem de quem usa (Conversas2Page).
 // Só desenha: quem busca, marca e escolhe é a Conversas2Page.
 import { computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
@@ -65,7 +68,7 @@ const textoVazio = computed(() => {
 
 const temperaturaDaLinha = row =>
   TEMPERATURAS.includes(row.temperatura) ? row.temperatura : '';
-// "sem atendimento" já ganha o selo laranja "Ninguém respondeu": a pílula
+// "sem atendimento" já ganha o selo "Ninguém respondeu": a pílula
 // mostra em que etapa a pessoa está, para não repetir a mesma frase
 const ETAPA_CURTA = {
   novo_contato: 'Novo contato',
@@ -122,7 +125,7 @@ const cliqueNoCard = (row, event) => {
 
 <template>
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
-  <div class="flex flex-col gap-4 min-w-0">
+  <div class="c2-lista-raiz">
     <div class="p3-seg c2-abas" role="group" aria-label="Fila">
       <button
         v-for="a in abas"
@@ -193,72 +196,141 @@ const cliqueNoCard = (row, event) => {
       </button>
     </p>
 
-    <div v-if="carregando" class="c2-cards" aria-busy="true">
-      <SkeletonPiece
-        v-for="i in 4"
-        :key="i"
-        variant="block"
-        class="h-32"
-        :order="i"
-      />
-    </div>
-    <div v-else-if="falhou" class="c2-vazio">
-      <p class="m-0">Não consegui carregar esta fila.</p>
-      <button type="button" class="p3-botao" @click="emit('tentar')">
-        <span class="i-lucide-refresh-cw" aria-hidden="true" />
-        Tentar de novo
-      </button>
-    </div>
-    <div v-else-if="!linhas.length" class="c2-vazio">
-      <span class="i-lucide-badge-check text-3xl" aria-hidden="true" />
-      <p class="m-0">{{ textoVazio }}</p>
-    </div>
-    <div v-else class="c2-cards">
-      <div
-        v-for="row in linhas"
-        :key="row.conversation_id"
-        class="c2-item"
-        @click="cliqueNoCard(row, $event)"
-      >
-        <P3CardPaciente
-          :row="row"
-          :temperatura="temperaturaDaLinha(row)"
-          :ocupado="ocupadoId === row.conversation_id"
-          :somente-leitura="!ehDeTrabalho(row.fila)"
-          :selecionado="selecionadaId === row.conversation_id"
-          :pilula="pilulaDaLinha(row)"
-          :meta-texto="metaDe(row)"
-          rotulo-principal="Abrir aqui"
-          :menu-itens="menuDe(row)"
-          @responder="event => emit('selecionar', row, event)"
-          @abrir="emit('abrir', row)"
-          @visto="event => emit('visto', row, event)"
-          @copiar="emit('copiar', row)"
-        >
-          <template v-if="row.fila === 'sem_atendimento'" #selo>
-            <span class="p3-pilula p3-pilula-temp p3-quente self-start">
-              <span class="i-lucide-triangle-alert" aria-hidden="true" />
-              Ninguém respondeu
-            </span>
-          </template>
-        </P3CardPaciente>
+    <div class="c2-rolar">
+      <div v-if="carregando" class="c2-cards" aria-busy="true">
+        <SkeletonPiece
+          v-for="i in 4"
+          :key="i"
+          variant="block"
+          class="h-32"
+          :order="i"
+        />
       </div>
+      <div v-else-if="falhou" class="c2-vazio">
+        <p class="m-0">Não consegui carregar esta fila.</p>
+        <button type="button" class="p3-botao" @click="emit('tentar')">
+          <span class="i-lucide-refresh-cw" aria-hidden="true" />
+          Tentar de novo
+        </button>
+      </div>
+      <div v-else-if="!linhas.length" class="c2-vazio">
+        <span class="i-lucide-badge-check text-3xl" aria-hidden="true" />
+        <p class="m-0">{{ textoVazio }}</p>
+      </div>
+      <div v-else class="c2-cards">
+        <div
+          v-for="row in linhas"
+          :key="row.conversation_id"
+          class="c2-item"
+          @click="cliqueNoCard(row, $event)"
+        >
+          <P3CardPaciente
+            :row="row"
+            :temperatura="temperaturaDaLinha(row)"
+            :ocupado="ocupadoId === row.conversation_id"
+            :somente-leitura="!ehDeTrabalho(row.fila)"
+            :selecionado="selecionadaId === row.conversation_id"
+            :pilula="pilulaDaLinha(row)"
+            :meta-texto="metaDe(row)"
+            rotulo-principal="Abrir aqui"
+            :menu-itens="menuDe(row)"
+            @responder="event => emit('selecionar', row, event)"
+            @abrir="emit('abrir', row)"
+            @visto="event => emit('visto', row, event)"
+            @copiar="emit('copiar', row)"
+          >
+            <!-- retorno de 30/11: a pílula vermelha dentro do card verde
+                 confundia; agora é neutra e de alto contraste (escura no
+                 claro, clara no escuro), com ícone de alerta -->
+            <template v-if="row.fila === 'sem_atendimento'" #selo>
+              <span class="c2-alerta self-start">
+                <span class="i-lucide-triangle-alert" aria-hidden="true" />
+                Ninguém respondeu
+              </span>
+            </template>
+          </P3CardPaciente>
+        </div>
 
-      <button
-        v-if="podeMais"
-        type="button"
-        class="p3-botao self-center"
-        :disabled="carregandoMais"
-        @click="emit('mais')"
-      >
-        <span class="i-lucide-chevrons-down" aria-hidden="true" />
-        Carregar mais
-      </button>
+        <button
+          v-if="podeMais"
+          type="button"
+          class="p3-botao self-center"
+          :disabled="carregandoMais"
+          @click="emit('mais')"
+        >
+          <span class="i-lucide-chevrons-down" aria-hidden="true" />
+          Carregar mais
+        </button>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+/* coluna inteira: as chavinhas em cima, os cards rolando embaixo */
+.c2-lista-raiz {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+}
+.c2-lista-raiz > :not(.c2-rolar) {
+  flex: none;
+}
+/* só aqui rola; folga de 4 px para o contorno e a sombra dos cards não
+   cortarem, e a barra fina e discreta (só aparece mais forte no mouse) */
+.c2-rolar {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: -4px -10px -4px -4px;
+  padding: 4px 10px 8px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--p3-azul-rgb) / 0.28) transparent;
+}
+.c2-rolar::-webkit-scrollbar {
+  width: 6px;
+}
+.c2-rolar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.c2-rolar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgb(var(--p3-azul-rgb) / 0.24);
+}
+.c2-rolar:hover::-webkit-scrollbar-thumb {
+  background: rgb(var(--p3-azul-rgb) / 0.45);
+}
+:global(.dark .c2-rolar) {
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+:global(.dark .c2-rolar::-webkit-scrollbar-thumb) {
+  background: rgba(255, 255, 255, 0.18);
+}
+:global(.dark .c2-rolar:hover::-webkit-scrollbar-thumb) {
+  background: rgba(255, 255, 255, 0.36);
+}
+/* "Ninguém respondeu": neutra e forte, não briga com a cor do card */
+.c2-alerta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #fff;
+  background: var(--p3-tinta);
+  box-shadow: 0 4px 10px -6px rgba(11, 26, 64, 0.7);
+}
+:global(.dark .c2-alerta) {
+  color: #0b1a40;
+  background: #f8fafc;
+  box-shadow: none;
+}
 .c2-abas {
   align-self: flex-start;
 }

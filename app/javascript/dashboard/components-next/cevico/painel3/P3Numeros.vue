@@ -4,8 +4,8 @@
 // depois os macroindicadores e a satisfação do pós-operatório. Uma régua de
 // período só manda em tudo ("podemos usar a última que a gente fez") e fica
 // guardada no navegador.
-// Busca: a jornada (sempre), os custos (só quem vê dinheiro; 403 = sem
-// custos, em silêncio), a satisfação e o número de mensagens do WhatsApp.
+// Busca: a jornada (sempre), os custos (só com o nó `cifrao`, item 442;
+// 403 = sem custos, em silêncio), a satisfação e o número de mensagens do WhatsApp.
 // Resposta de um pedido antigo (trocou o período no meio) é jogada fora.
 import { ref, computed, watch } from 'vue';
 import CrmAPI from 'dashboard/api/crm';

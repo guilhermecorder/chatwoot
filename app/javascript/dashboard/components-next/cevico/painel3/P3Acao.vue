@@ -4,7 +4,8 @@
 // CrmAPI.getSchedulingWatch), em cards, do mais quente para o mais frio.
 // Metade esquerda = os cards (abas Em aberto | Vistos e o filtro de
 // temperatura); metade direita = P3Ajuda (termômetro, jogo do dia, dica,
-// gráficos). No celular os cards vêm primeiro.
+// gráficos). No celular os cards vêm primeiro. Cor = ordem de toque
+// (item 442): verde (quente) primeiro, amarelo (morno), vermelho (frio).
 // "Responder aqui" abre o balão da conversa (o mesmo do CRM) com a mensagem
 // sugerida já escrita; nada é enviado sozinho. Respondeu ou marcou visto:
 // o caso sai da lista com uma pipoca de ✅; zerou os quentes, chuva de festa.
@@ -36,6 +37,8 @@ const props = defineProps({
   atendente: { type: String, default: '' },
   source: { type: String, default: 'cevico' },
   homeSemana: { type: Object, default: null },
+  // item 442: painel SIMPLES da equipe (a ajuda mostra só jogo e orientações)
+  enxuto: { type: Boolean, default: false },
 });
 
 const route = useRoute();
@@ -251,7 +254,7 @@ const copiar = async row => {
   <section aria-labelledby="p3-acao-titulo">
     <h2 id="p3-acao-titulo" class="p3-titulo mb-6">
       Quem responder agora
-      <span class="p3-l2">Comece pelos mais quentes.</span>
+      <span class="p3-l2">Comece pelos quentes, os verdes.</span>
     </h2>
 
     <p v-if="erro === 'sem_acesso'" class="p3-vidro p3-vidro-pad p3-sub m-0">
@@ -368,6 +371,7 @@ const copiar = async row => {
         :motivos="motivos"
         :source="source"
         :home-semana="homeSemana"
+        :enxuto="enxuto"
         @filtrar="filtrarPeloTermometro"
       />
     </div>

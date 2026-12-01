@@ -113,6 +113,15 @@ RSpec.describe Crm::AgendaSlots do
       expect(times_on(thursday, doctor: henrique_name)).to include('14:00')
     end
 
+    # 🔒 item 442 (30/11 noite): o Dr. Henrique fechou o Dr. Gustavo num dia e os pacientes
+    # do Gustavo passaram a ocupar a agenda do Henrique. Fechar = parar de agendar, só isso.
+    it 'médico FECHADO no dia continua dono dos pacientes dele (não ocupa a vaga do outro)', :aggregate_failures do
+      configure({ 'blocked_days' => [{ 'date' => thursday.to_s, 'doctor' => gustavo_name }] }, windows: two_doctors)
+      book('14:00', doctor: gustavo_name)
+      expect(times_on(thursday, doctor: gustavo_name)).to be_empty
+      expect(times_on(thursday, doctor: henrique_name)).to include('14:00')
+    end
+
     it 'consulta sem médico no horário dos dois ocupa só o primeiro', :aggregate_failures do
       book('14:00')
       expect(times_on(thursday, doctor: gustavo_name)).not_to include('14:00')

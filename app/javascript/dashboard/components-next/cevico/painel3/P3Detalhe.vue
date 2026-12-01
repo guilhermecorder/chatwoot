@@ -21,6 +21,7 @@ import {
   barrasAgoraAntes,
   semNumeros,
   textoVariacao,
+  GRADIENTE_BARRA,
 } from 'dashboard/helper/cevicoPainel3Funil';
 import P3Anel from './P3Anel.vue';
 
@@ -64,9 +65,10 @@ const degraus = computed(() =>
 );
 
 // ── as séries agora × antes (as mesmas das linhas pequenas dos quadrinhos) ──
+// item 442: barras em gradiente (o kit aceita um gradiente como cor)
 const SERIES_DUO = [
-  { label: 'Agora', color: '#2563eb' },
-  { label: 'Antes', color: '#94a3b8' },
+  { label: 'Agora', color: GRADIENTE_BARRA.azul },
+  { label: 'Antes', color: GRADIENTE_BARRA.cinza },
 ];
 const tileSemBase = computed(
   () =>

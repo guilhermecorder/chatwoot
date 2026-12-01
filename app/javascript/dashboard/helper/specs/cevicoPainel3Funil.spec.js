@@ -16,6 +16,8 @@ import {
   custosPorEtapa,
   semNumeros,
   arcoAnel,
+  arcosDonut,
+  clarear,
   aneisDoBloco,
   barrasAgoraAntes,
   fatiasGasto,
@@ -366,6 +368,35 @@ describe('cevicoPainel3Funil', () => {
     expect(arcoAnel(-5, 10).cheio).toBe(0);
     expect(arcoAnel(null, 10)).toBeNull();
     expect(arcoAnel(50, 0)).toBeNull();
+  });
+
+  it('clareia a cor em direção ao branco e deixa passar o que não é hex', () => {
+    expect(clarear('#2563eb', 0)).toBe('#2563eb');
+    expect(clarear('#2563eb', 1)).toBe('#ffffff');
+    expect(clarear('#000000', 0.5)).toBe('#808080');
+    expect(clarear('var(--x)', 0.5)).toBe('var(--x)');
+  });
+
+  it('desenha as fatias do donut como arcos, com ponto e círculo inteiro', () => {
+    const arcos = arcosDonut([3, 1, 0], { tamanho: 120, espessura: 16 });
+    expect(arcos).toHaveLength(3);
+    expect(arcos[2]).toBeNull();
+    // começa às 12 h (um pouco depois, pela ponta redonda)
+    expect(arcos[0].d.startsWith('M ')).toBe(true);
+    expect(arcos[0].y1).toBeLessThan(60);
+    expect(arcos[0].ponto).toBe(false);
+    // 75% do círculo: arco longo
+    expect(arcos[0].d).toContain(' 0 1 1 ');
+    expect(arcos[1].d).toContain(' 0 0 1 ');
+    // fatia minúscula vira ponto
+    const mini = arcosDonut([500, 1], { tamanho: 120, espessura: 16 });
+    expect(mini[1].ponto).toBe(true);
+    // uma fatia só: o círculo inteiro, em dois meios arcos
+    const so = arcosDonut([0, 7], { tamanho: 100, espessura: 10 });
+    expect(so[0]).toBeNull();
+    expect(so[1].d.match(/A /g)).toHaveLength(2);
+    expect(arcosDonut([], { tamanho: 100, espessura: 10 })).toEqual([]);
+    expect(arcosDonut([1], { tamanho: 10, espessura: 10 })).toEqual([]);
   });
 
   it('monta os três anéis da gaveta do bloco', () => {

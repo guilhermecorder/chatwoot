@@ -12,11 +12,21 @@
 //      de 30/11: "pizza ou donut") e quem agendou nos últimos 7 dias
 //      (IA × equipe, pelo booked_breakdown.by_source do Meu Painel).
 // Princípio dele (30/11): "o mínimo do mínimo de texto possível".
+// 🧭 item 442 (30/11 noite):
+//   • COR = ORDEM DE TOQUE: verde (quente) primeiro, amarelo (morno) depois,
+//     vermelho (frio) por último; os anéis do jogo seguem essa ordem;
+//   • Orientações em GRADE equilibrada: cartões do mesmo tamanho, título
+//     curto + uma linha, o número da ordem (1º, 2º, 3º) como gráfico;
+//   • anéis e donuts com gradiente e vidro (P3Anel, P3Donut);
+//   • `enxuto` = a versão da EQUIPE: só o jogo do dia e as orientações (sem
+//     termômetro e sem os donuts), para a atendente ver só o que fazer.
 import { ref, computed, watch, onMounted } from 'vue';
 import CrmAPI from 'dashboard/api/crm';
-import DonutChart from 'dashboard/components-next/cevico/DonutChart.vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
+import P3Anel from './P3Anel.vue';
+import P3Donut from './P3Donut.vue';
 import {
+  ORDEM_TOQUE,
   ORIENTACAO_TEMP,
   TEMPERATURAS,
   TEMP_INFO,
@@ -40,6 +50,8 @@ const props = defineProps({
   source: { type: String, default: 'cevico' },
   // home de "últimos 7 dias · Agendamento" que o Meu Painel já carregou
   homeSemana: { type: Object, default: null },
+  // versão da equipe: só jogo do dia e orientações
+  enxuto: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['filtrar']);
@@ -89,7 +101,8 @@ const lerQuebra = payload =>
   payload?.booked_breakdown ?? payload?.panel_data?.booked_breakdown ?? null;
 let seq = 0;
 const carregarSemana = async () => {
-  if (props.homeSemana) return;
+  // na versão da equipe o donut não aparece: nem pede ao servidor
+  if (props.homeSemana || props.enxuto) return;
   seq += 1;
   const meu = seq;
   semanaCarregando.value = true;
@@ -112,7 +125,7 @@ const carregarSemana = async () => {
 };
 onMounted(carregarSemana);
 // trocou a fonte, ou o Meu Painel deixou de estar em "7 dias · Agendamento"
-watch(() => [props.source, !!props.homeSemana], carregarSemana);
+watch(() => [props.source, !!props.homeSemana, props.enxuto], carregarSemana);
 
 const quebra = computed(() =>
   props.homeSemana
@@ -136,8 +149,8 @@ const fatias = computed(() => {
 <template>
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
   <aside class="flex flex-col gap-5 min-w-0" aria-label="Ajuda e jogo do dia">
-    <!-- 1. TERMÔMETRO -->
-    <section class="p3-vidro p3a-painel">
+    <!-- 1. TERMÔMETRO (fora da versão da equipe) -->
+    <section v-if="!enxuto" class="p3-vidro p3a-painel">
       <h3 class="p3-h3 m-0">Termômetro</h3>
       <div class="p3-termo">
         <template v-if="totalAbertos">
@@ -179,14 +192,13 @@ const fatias = computed(() => {
     <section class="p3-vidro p3a-painel">
       <h3 class="p3-h3 m-0">Jogo do dia</h3>
       <div class="p3a-jogo">
-        <div
-          class="p3-anel"
-          :style="{ '--p3-p': geral.pct }"
-          role="img"
-          :aria-label="`${geral.pct}% feito hoje`"
-        >
-          <span class="p3a-anel-num">{{ geral.pct }}%</span>
-        </div>
+        <P3Anel
+          class="p3a-jogo-geral"
+          :pct="geral.pct"
+          :tamanho="104"
+          :espessura="11"
+          descricao="Feito hoje"
+        />
         <div class="p3a-jogo-temps" role="group" aria-label="Por temperatura">
           <button
             v-for="t in TEMPERATURAS"
@@ -199,13 +211,15 @@ const fatias = computed(() => {
             :aria-label="rotuloJogo(t)"
             @click="emit('filtrar', t)"
           >
-            <span
-              class="p3-anel p3-anel-p p3-anel-temp"
-              :style="{ '--p3-p': daTemp(t).pct }"
-              aria-hidden="true"
+            <P3Anel
+              :pct="daTemp(t).pct"
+              tom="temp"
+              :tamanho="60"
+              :espessura="7"
+              decorativo
             >
               <span :class="TEMP_INFO[t].icone" class="p3a-ic text-lg" />
-            </span>
+            </P3Anel>
             <span class="p3a-jogo-conta" aria-hidden="true">
               {{ daTemp(t).feitos }} de {{ casosDe(daTemp(t)) }}
             </span>
@@ -220,18 +234,18 @@ const fatias = computed(() => {
       </p>
     </section>
 
-    <!-- 3. ORIENTAÇÕES (sempre pelo menos duas) -->
-    <section class="p3-vidro p3a-painel">
+    <!-- 3. ORIENTAÇÕES: grade de cartões do mesmo tamanho (item 442) -->
+    <section class="p3-vidro p3a-painel p3a-orient-painel">
       <h3 class="p3-h3 m-0">Orientações</h3>
       <div class="p3a-orients">
-        <div class="p3a-orient">
-          <p class="p3a-orient-tit">
+        <div class="p3a-orient p3a-orient-largo p3a-orient-como">
+          <span class="p3a-orient-tit">
             <span
               class="i-lucide-message-circle p3a-orient-ic"
               aria-hidden="true"
             />
             Como responder
-          </p>
+          </span>
           <ol class="p3a-passos">
             <li v-for="(p, i) in PASSOS" :key="p.texto">
               <span class="p3a-passo-bola" aria-hidden="true">
@@ -241,62 +255,69 @@ const fatias = computed(() => {
               {{ p.texto }}
             </li>
           </ol>
+          <span class="p3a-orient-sub">Nada sai sozinho.</span>
         </div>
 
-        <div class="p3a-orient">
-          <p class="p3a-orient-tit">
-            <span
-              class="i-lucide-thermometer p3a-orient-ic"
-              aria-hidden="true"
-            />
-            Por temperatura
-          </p>
-          <ul class="p3a-temps">
-            <li v-for="t in TEMPERATURAS" :key="t" :class="TEMP_INFO[t].classe">
-              <span class="p3-conta p3-conta-p" aria-hidden="true">
-                <span :class="TEMP_INFO[t].icone" />
-              </span>
-              <span class="min-w-0">
-                <b>{{ TEMP_INFO[t].rotulo }}:</b>
-                {{ ORIENTACAO_TEMP[t] }}
-              </span>
-            </li>
-          </ul>
-        </div>
+        <!-- a ordem de toque: verde 1º, amarelo 2º, vermelho 3º (cada uma
+             com número, ícone e palavra; tocar filtra os cards) -->
+        <button
+          v-for="t in TEMPERATURAS"
+          :key="t"
+          type="button"
+          class="p3a-orient p3a-orient-temp"
+          :class="TEMP_INFO[t].classe"
+          :aria-pressed="filtro === t"
+          :aria-label="`${ORDEM_TOQUE[t].ordem}º: ${ORDEM_TOQUE[t].titulo}. ${ORIENTACAO_TEMP[t]}. ${contagem[t] || 0} em aberto.`"
+          @click="emit('filtrar', t)"
+        >
+          <span class="p3a-ordem" aria-hidden="true">
+            <span class="p3-conta p3-conta-p">
+              <span :class="TEMP_INFO[t].icone" />
+            </span>
+            <b class="p3a-ordem-n">{{ ORDEM_TOQUE[t].ordem }}º</b>
+            <span class="p3a-ordem-qtd">{{ contagem[t] || 0 }}</span>
+          </span>
+          <span class="p3a-orient-tit" aria-hidden="true">
+            {{ ORDEM_TOQUE[t].titulo }}
+          </span>
+          <span class="p3a-orient-sub" aria-hidden="true">
+            {{ ORIENTACAO_TEMP[t] }}
+          </span>
+        </button>
 
         <div
-          class="p3a-orient p3a-orient-caso"
+          class="p3a-orient p3a-orient-largo p3a-orient-caso"
           :class="foco ? TEMP_INFO[tempFoco].classe : ''"
           aria-live="polite"
         >
-          <p class="p3a-orient-tit">
+          <span class="p3a-orient-tit">
             <span class="i-lucide-lightbulb p3a-orient-ic" aria-hidden="true" />
             Para este caso
-          </p>
+          </span>
           <template v-if="foco">
             <span class="p3-pilula p3-pilula-temp self-start">
               <span :class="TEMP_INFO[tempFoco].icone" aria-hidden="true" />
               {{ rotuloCurto(foco) }}
             </span>
-            <p class="p3a-orient-linha">{{ dicaCurta(foco) }}</p>
+            <span class="p3a-orient-linha">{{ dicaCurta(foco) }}</span>
           </template>
-          <p v-else class="p3a-orient-linha p3a-orient-vazio">
-            Passe o mouse ou toque num card.
-          </p>
+          <span v-else class="p3a-orient-linha p3a-orient-vazio">
+            Toque num card.
+          </span>
         </div>
       </div>
     </section>
 
     <!-- 4. DOIS DONUTS lado a lado (empilhados no celular) -->
-    <section class="p3-vidro p3a-painel p3a-graf">
+    <section v-if="!enxuto" class="p3-vidro p3a-painel p3a-graf">
       <div class="p3a-graf-grade">
         <div class="p3a-graf-col">
           <h3 class="p3-h3 m-0">Motivos em aberto</h3>
-          <DonutChart
+          <P3Donut
             v-if="fatiasMotivos.length"
             :slices="fatiasMotivos"
             :size="128"
-            :thickness="18"
+            :thickness="16"
             unit="em aberto"
           />
           <p v-else class="p3-sub m-0">Ninguém em aberto.</p>
@@ -311,11 +332,11 @@ const fatias = computed(() => {
           <p v-else-if="semanaFalhou && !quebra" class="p3-sub m-0">
             Não consegui carregar.
           </p>
-          <DonutChart
+          <P3Donut
             v-else
             :slices="fatias"
             :size="128"
-            :thickness="18"
+            :thickness="16"
             unit="agendamentos"
             empty-text="Nenhum agendamento"
           />
@@ -348,12 +369,6 @@ const fatias = computed(() => {
 }
 .p3a-ic {
   color: var(--p3-t-letra);
-}
-.p3a-anel-num {
-  font-size: 1.35rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
 }
 
 /* ── jogo do dia: anel grande + três pequenos (quebram para baixo no celular) ── */
@@ -399,11 +414,52 @@ const fatias = computed(() => {
   color: var(--p3-tinta);
 }
 
-/* ── orientações: cartõezinhos lado a lado, empilhados em tela estreita ── */
+/* ── orientações: GRADE equilibrada (item 442) ──
+   celular: uma coluna; painel médio: 6 colunas = "Como responder" e "Para
+   este caso" com metade cada, os três da ordem de toque com um terço cada
+   (nada de buraco); painel largo: os cinco lado a lado. */
+.p3a-orient-painel {
+  container-type: inline-size;
+}
 .p3a-orients {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
+}
+.p3a-orient-como {
+  order: 1;
+}
+.p3a-orient-caso {
+  order: 2;
+}
+.p3a-orient-temp {
+  order: 3;
+}
+@container (min-width: 420px) {
+  .p3a-orients {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .p3a-orient-largo {
+    grid-column: span 3;
+  }
+  .p3a-orient-temp {
+    grid-column: span 2;
+  }
+}
+@container (min-width: 860px) {
+  .p3a-orients {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .p3a-orient-largo,
+  .p3a-orient-temp {
+    grid-column: auto;
+  }
+  .p3a-orient-temp {
+    order: 2;
+  }
+  .p3a-orient-caso {
+    order: 3;
+  }
 }
 .p3a-orient {
   display: flex;
@@ -412,13 +468,62 @@ const fatias = computed(() => {
   min-width: 0;
   padding: 14px;
   border-radius: 18px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
   background: rgb(var(--p3-azul-rgb) / 0.05);
   border: 1px solid rgb(var(--p3-azul-rgb) / 0.14);
 }
-/* "para este caso" ocupa a linha inteira e ganha a cor da temperatura */
-.p3a-orient-caso {
-  grid-column: 1 / -1;
+/* os três da ordem de toque: véu e fio na cor da temperatura */
+.p3a-orient-temp {
+  gap: 6px;
+  cursor: pointer;
+  background: linear-gradient(
+    160deg,
+    rgb(var(--p3-t-rgb) / 0.12),
+    rgb(var(--p3-t-rgb) / 0.03) 70%
+  );
+  border-color: rgb(var(--p3-t-borda) / 0.45);
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
+.p3a-orient-temp:hover {
+  transform: translateY(-2px);
+  border-color: rgb(var(--p3-t-borda) / 0.85);
+}
+.p3a-orient-temp[aria-pressed='true'] {
+  border-color: rgb(var(--p3-t-borda) / 1);
+  box-shadow: 0 0 0 3px rgb(var(--p3-t-rgb) / 0.18);
+}
+.p3a-ordem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.p3a-ordem-n {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3-t-letra);
+}
+/* quantos em aberto nessa temperatura: pílula discreta no canto */
+.p3a-ordem-qtd {
+  margin-left: auto;
+  min-width: 26px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3-t-letra);
+  background: rgb(var(--p3-t-rgb) / 0.14);
+}
+/* "para este caso" ganha a cor da temperatura do card em foco */
 .p3a-orient-caso:is(.p3-quente, .p3-morno, .p3-frio) {
   background: rgb(var(--p3-t-rgb) / 0.08);
   border-color: rgb(var(--p3-t-borda) / 0.5);
@@ -433,6 +538,13 @@ const fatias = computed(() => {
   line-height: 1.25;
   color: var(--p3-tinta);
 }
+.p3a-orient-sub {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--p3-tinta-2);
+}
 .p3a-orient-ic {
   flex: none;
   font-size: 1.05rem;
@@ -442,6 +554,7 @@ const fatias = computed(() => {
   color: var(--p3-t-letra);
 }
 .p3a-orient-linha {
+  display: block;
   margin: 0;
   font-size: 0.86rem;
   font-weight: 600;
@@ -494,25 +607,6 @@ const fatias = computed(() => {
   color: #fff;
   background: linear-gradient(135deg, #1d4ed8, #3b82f6);
 }
-.p3a-temps {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.p3a-temps li {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 0.8rem;
-  line-height: 1.35;
-}
-.p3a-temps b {
-  color: var(--p3-t-letra);
-}
-
 /* ── os dois donuts: lado a lado quando o painel tem largura ── */
 .p3a-graf {
   container-type: inline-size;
@@ -534,8 +628,12 @@ const fatias = computed(() => {
   min-width: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .p3a-jogo-temp {
+  .p3a-jogo-temp,
+  .p3a-orient-temp {
     transition: none;
+  }
+  .p3a-orient-temp:hover {
+    transform: none;
   }
 }
 </style>

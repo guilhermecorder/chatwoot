@@ -295,3 +295,35 @@
   text-overflow: clip;
   line-height: 1.2;
 }
+
+/* ── 🔒 item 442: médico FECHADO no dia — o bloco fica, apagado e tracejado,
+   só com os pacientes já marcados (ninguém novo entra) ── */
+.cv-page.cv-agenda .ag3-bloco.ag3-bloco-fechado {
+  border-style: dashed;
+  opacity: 0.82;
+}
+.cv-page.cv-agenda .ag3-bloco.ag3-bloco-fechado::after { opacity: 0.35; }
+.cv-page.cv-agenda .ag3-chip-fechado {
+  --cv-rgb: 100 116 139;
+  --cv-deep: #475569;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+.dark .cv-page.cv-agenda .ag3-chip-fechado { --cv-deep: #cbd5e1; }
+.cv-page.cv-agenda .ag3-fechado-aviso {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--cv-tinta-2, #475569);
+  background: rgba(100, 116, 139, 0.1);
+}
+.dark .cv-page.cv-agenda .ag3-fechado-aviso {
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.12);
+}

@@ -717,14 +717,26 @@ const adjustOptions = win => {
         ? `Reabrir ${name} neste dia`
         : `Fechar ${name} neste dia`,
       hint: doctorClosed
-        ? 'Volta para a grade e a IA volta a oferecer'
-        : 'Some da grade e a IA não oferece horário dele hoje',
+        ? 'Volta a receber agendamentos (IA e equipe)'
+        : 'Para de agendar para ele hoje; quem já está marcado continua com ele',
       danger: !doctorClosed,
       run: () => {
         adjustMenu.value = null;
         toggleBlockDay(cursor.value, doctorDayPart(win));
       },
     },
+    // 🔁 item 442: fechar este médico e abrir OUTRO no lugar, num passo só
+    ...(otherDoctors(win.doctor).length
+      ? [
+          {
+            key: 'trocar',
+            icon: 'i-lucide-arrow-left-right',
+            label: `Passar o dia de ${name} para outro médico`,
+            hint: `Fecha ${name} para novos (os pacientes dele ficam com ele) e abre a agenda de outro médico no lugar`,
+            run: () => openSwap(win),
+          },
+        ]
+      : []),
     {
       key: 'dia',
       icon: dayClosed ? 'i-lucide-lock-open' : 'i-lucide-calendar-off',
@@ -785,6 +797,21 @@ const openDayAdjust = (win, dateEditable) => {
     dateEditable,
   };
 };
+// 🔁 item 442 (ele: "o ideal seria só fechar a agenda do Gustavo para não agendar
+// mais para ele e abrir uma agenda nova prioritária para o Henrique"): os médicos
+// que podem assumir o dia (com agenda aberta no sistema, menos o próprio)
+const otherDoctors = doctor =>
+  DOCTORS.map(d => d.name).filter(n => n !== doctor && !isDoctorClosed(n));
+const openSwap = win => {
+  adjustMenu.value = null;
+  dayAdjust.value = {
+    doctor: otherDoctors(win.doctor)[0],
+    unit: win.unit,
+    date: dateKey(cursor.value),
+    dateEditable: false,
+    swapFrom: win.doctor,
+  };
+};
 
 // janelas de um dia no trilho ativo: consultas/exames = médicos (com o
 // filtro de unidade/médico); cirurgias = sala cirúrgica; teleconsultas = nenhuma
@@ -810,6 +837,32 @@ const windowsForDay = day =>
   rawWindowsForDay(day).filter(
     w => !isWindowBlocked(blockedDayList.value, dateKey(day), w)
   );
+// 🔒 item 442 (30/11 noite, o Dr. Henrique fechou o Dr. Gustavo no dia 3 e os
+// pacientes do Gustavo "foram para o Henrique"): fechar um MÉDICO no dia é parar de
+// agendar para ele, não apagar a agenda dele. No modo Bloco do médico o bloco dele
+// continua aparecendo, com cadeado e só com os pacientes já marcados (sem horário
+// livre); a IA e a equipe não marcam mais ali. Fechar a UNIDADE ou o dia inteiro
+// segue como antes (some tudo).
+const doctorClosedOn = (day, w) =>
+  Boolean(w.doctor) &&
+  partialBlocksOn(blockedDayList.value, dateKey(day)).some(
+    b => b.doctor === w.doctor && (!b.unit || b.unit === w.unit)
+  ) &&
+  !partialBlocksOn(blockedDayList.value, dateKey(day)).some(
+    b => !b.doctor && b.unit === w.unit
+  );
+const blockWindowsForDay = day => {
+  const open = windowsForDay(day);
+  const closed = rawWindowsForDay(day)
+    .filter(w => doctorClosedOn(day, w))
+    .map(w => ({ ...w, fechado: true }));
+  if (!closed.length) return open;
+  return [...open, ...closed].sort(
+    (a, b) =>
+      String(a.unit).localeCompare(String(b.unit)) ||
+      toMin(a.start) - toMin(b.start)
+  );
+};
 // 🩺 item 441 (30/11, "são agendas independentes"): as faixas de médico do dia
 // SEM os filtros da tela (unidade/médico) e sem as fechadas — é com elas que se
 // decide de quem é cada horário quando dois médicos atendem juntos na unidade.
@@ -828,9 +881,9 @@ const ownerWins = key => {
   if (!ownerMemo.map.has(key))
     ownerMemo.map.set(
       key,
-      dayWindows(windows.value, parseDayKey(key)).filter(
-        w => w.doctor && !isWindowBlocked(blockedDayList.value, key, w)
-      )
+      // 🔒 item 442: o médico FECHADO no dia continua dono dos pacientes dele
+      // (antes ele saía da conta e o outro médico da unidade "herdava" todos)
+      dayWindows(windows.value, parseDayKey(key)).filter(w => w.doctor)
     );
   return ownerMemo.map.get(key);
 };
@@ -1131,7 +1184,7 @@ const taskAtSlot = (day, win, slot) => tasksAtSlotAll(day, win, slot)[0];
 // em nenhum bloco de nenhuma faixa (ex.: 10:30 numa faixa 08:30–10:00) aparece
 // no fim do bloco do médico dele — ou, sem médico igual, na faixa mais próxima.
 const outsideTasksByWin = day => {
-  const wins = windowsForDay(day).flatMap(gridsOf);
+  const wins = blockWindowsForDay(day).flatMap(gridsOf);
   const placed = new Set();
   wins.forEach(w =>
     slotsFor(w).forEach(slot =>
@@ -4860,14 +4913,15 @@ class="text-xs"/></span>
                 v-if="
                   dayPanelMode === 'bloco' &&
                   !isDayBlocked(cursor) &&
-                  windowsForDay(cursor).length
+                  blockWindowsForDay(cursor).length
                 "
                 class="space-y-3"
               >
                 <div
-                  v-for="win in windowsForDay(cursor)"
-                  :key="(win.doctor || win.unit) + win.start"
+                  v-for="win in blockWindowsForDay(cursor)"
+                  :key="(win.doctor || win.unit) + win.start + (win.fechado ? '-f' : '')"
                   class="cv-sub p-4 ag3-bloco"
+                  :class="win.fechado ? 'ag3-bloco-fechado' : ''"
                   :style="winVars(win)"
                 >
                   <div class="flex items-center gap-2 flex-wrap mb-3 ag3-bloco-topo">
@@ -4897,6 +4951,12 @@ class="text-xs"/></span>
                       :title="piecesTitle(win)"
                       ><template v-if="win.turno">{{ win.turno }} · </template>{{ win.start }}–{{ win.end }}<template v-if="gridsOf(win).length === 1 && !gridsOf(win)[0].lane"> · {{ win.block }} min</template></span>
                     <span
+                      v-if="win.fechado"
+                      class="cv-chip ag3-chip-fechado"
+                      title="Fechado neste dia: ninguém marca mais com este médico; os pacientes já marcados continuam com ele"
+                      ><span class="i-lucide-lock text-[10px]" /> fechado para
+                      novos</span>
+                    <span
                       v-if="isSoloWindow(win)"
                       class="cv-chip cv-slate"
                       title="Faixa SEM ENCAIXE: agenda única, um paciente por horário de qualquer tipo (avaliação, retorno ou pós-op)"
@@ -4907,7 +4967,7 @@ class="text-xs"/></span>
                       title="Faixa reservada: a IA não oferece consulta nova aqui e a equipe é avisada ao marcar outro tipo"
                       >só {{ reservedLabelOf(win) }}</span>
                     <span
-                      v-if="!gridsOf(win)[0].lane"
+                      v-if="!gridsOf(win)[0].lane && !win.fechado"
                       class="text-[10px] px-2 py-0.5 rounded-full font-bold text-white ml-auto"
                       :style="{
                         backgroundColor: occColor(
@@ -4923,7 +4983,7 @@ class="text-xs"/></span>
                     <div
                       v-if="win.doctor && canEdit('agenda.bloqueios')"
                       class="ag3-bloco-acoes"
-                      :class="gridsOf(win)[0].lane ? 'ml-auto' : ''"
+                      :class="gridsOf(win)[0].lane || win.fechado ? 'ml-auto' : ''"
                     >
                       <button
                         class="cv-btn cv-btn-sm"
@@ -4946,6 +5006,11 @@ class="text-xs"/></span>
                       <span class="i-lucide-lock text-[10px]" /> fechar dia
                     </button>
                   </div>
+                  <p v-if="win.fechado" class="ag3-fechado-aviso">
+                    <span class="i-lucide-lock text-xs shrink-0" />
+                    Ninguém novo entra. Quem já estava marcado continua com
+                    {{ doctorShort(win.doctor) }}.
+                  </p>
                   <!-- 🗂️ agendas independentes (28/11): uma grade por agenda — avaliação
                        (15 min) e retorno + pós-op (10 min); faixa sem encaixe = grade única -->
                   <template v-for="lw in gridsOf(win)" :key="gridKey(lw)">
@@ -4967,6 +5032,7 @@ class="text-xs"/></span>
                         laneTitle(lw)
                       }}</span>
                       <span
+                        v-if="!lw.fechado"
                         class="text-[10px] px-2 py-0.5 rounded-full font-bold text-white ml-auto"
                         :style="{
                           backgroundColor: occColor(winOccupancy(cursor, lw).pct),
@@ -4978,7 +5044,7 @@ class="text-xs"/></span>
                     </div>
                     <!-- ⏱️ item 367: avaliações em cada hora × o teto (hora cheia em vermelho) -->
                     <div
-                      v-if="countsHourly(lw)"
+                      v-if="countsHourly(lw) && !lw.fechado"
                       class="flex flex-wrap gap-1.5 mb-2"
                     >
                       <span
@@ -5050,7 +5116,7 @@ class="text-xs"/></span>
                               <span class="truncate">{{ displayName(st) }}</span>
                             </button>
                             <button
-                              v-if="si === 0"
+                              v-if="si === 0 && !lw.fechado"
                               class="cv-ag-corner"
                               :title="
                                 isSoloWindow(lw)
@@ -5063,6 +5129,7 @@ class="text-xs"/></span>
                             </button>
                           </span>
                         </template>
+                        <template v-else-if="lw.fechado" />
                         <button
                           v-else-if="isBlocked(cursor, lw, slot)"
                           v-cv-menu="() => slotMenu(cursor, lw, slot)"
@@ -5183,8 +5250,10 @@ class="text-xs"/></span>
               </CvFloatPop>
               <AgendaDayAdjust
                 v-if="dayAdjust"
-                :key="`${dayAdjust.doctor}|${dayAdjust.unit}|${dayAdjust.date}|${dayAdjust.dateEditable}`"
+                :key="`${dayAdjust.doctor}|${dayAdjust.unit}|${dayAdjust.date}|${dayAdjust.dateEditable}|${dayAdjust.swapFrom || ''}`"
                 :doctor="dayAdjust.doctor"
+                :swap-from="dayAdjust.swapFrom || ''"
+                :doctor-options="dayAdjust.swapFrom ? otherDoctors(dayAdjust.swapFrom) : []"
                 :unit="dayAdjust.unit"
                 :date="dayAdjust.date"
                 :date-editable="dayAdjust.dateEditable"

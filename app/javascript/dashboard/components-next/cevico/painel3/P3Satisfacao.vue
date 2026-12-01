@@ -17,6 +17,7 @@ import {
   barrasFaixas,
   semNumeros,
   variacaoPontos,
+  GRADIENTE_BARRA,
 } from 'dashboard/helper/cevicoPainel3Funil';
 import P3Anel from './P3Anel.vue';
 
@@ -41,7 +42,8 @@ const pct = computed(() => {
   return v === null || v === undefined ? null : Number(v);
 });
 const barras = computed(() => barrasFaixas(props.dados?.faixas));
-const SERIE_FAIXA = [{ label: 'Respostas', color: '#2563eb' }];
+// item 442: barra em gradiente (o kit aceita um gradiente como cor)
+const SERIE_FAIXA = [{ label: 'Respostas', color: GRADIENTE_BARRA.azul }];
 const anterior = computed(() => {
   const a = props.dados?.anterior;
   return a && Number(a.total) > 0 ? a.satisfacao_pct : null;

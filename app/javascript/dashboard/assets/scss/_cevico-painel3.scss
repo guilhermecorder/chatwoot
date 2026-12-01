@@ -8,10 +8,12 @@
 // Regras da casa que este arquivo obedece:
 //  • vidro CRISTALINO: miolo BRANCO no claro e PRETO no escuro, brilho só
 //    na borda; cor só no fio, no ícone e nas pílulas (feedback 19–20/09);
-//  • quente / morno / frio = VERMELHO / amarelo / azul (retorno dele de
-//    30/11: "vermelho, amarelo e azul"; era laranja). Vermelho × amarelo ×
-//    azul não é o par que o Dr. Henrique confunde (vermelho × verde) e a
-//    temperatura vai SEMPRE com ícone + palavra, nunca só a cor;
+//  • COR = ORDEM DE TOQUE (item 442, 30/11 noite, ele: "o verde é o que ela
+//    precisa tocar primeiro, o amarelo é menos e o vermelho o menos
+//    prioritário"): quente / morno / frio = VERDE / amarelo / VERMELHO
+//    (era vermelho / amarelo / azul). O verde puxa para o AZUL (teal) para
+//    não virar o par vermelho × verde que o Dr. Henrique confunde, e a
+//    cor vai SEMPRE com ícone + palavra, nunca sozinha;
 //  • título em duas cores, uma frase por linha (30/10);
 //  • nada de `truncate` em nome ou número; número encolhe com o cartão (cqi).
 // ══════════════════════════════════════════════════════════════════════
@@ -51,12 +53,13 @@
 /* ── temperatura: a MESMA peça fica quente, morna ou fria ── */
 /* --p3-t-borda = a cor do CONTORNO e dos anéis (retorno dele de 30/11): no
    claro o amarelo fecha um pouco (#d4a50c) para o fio aparecer no branco */
-.cv-page.p3 .p3-quente { --p3-t: #dc2626; --p3-t-rgb: 220 38 38; --p3-t-letra: #b91c1c; --p3-t-borda: 220 38 38; }
+.cv-page.p3 .p3-quente { --p3-t: #0d9488; --p3-t-rgb: 13 148 136; --p3-t-letra: #0f766e; --p3-t-borda: 13 148 136; }
 .cv-page.p3 .p3-morno  { --p3-t: #e8be16; --p3-t-rgb: 232 190 22; --p3-t-letra: #8a6a00; --p3-t-borda: 212 165 12; }
-.cv-page.p3 .p3-frio   { --p3-t: #1d4ed8; --p3-t-rgb: 29 78 216; --p3-t-letra: #1e40af; --p3-t-borda: 29 78 216; }
-.dark .cv-page.p3 .p3-quente { --p3-t-letra: #fca5a5; --p3-t-borda: 239 68 68; }
+.cv-page.p3 .p3-frio   { --p3-t: #dc2626; --p3-t-rgb: 220 38 38; --p3-t-letra: #b91c1c; --p3-t-borda: 220 38 38; }
+.dark .cv-page.p3 .p3-quente { --p3-t: #14b8a6; --p3-t-rgb: 20 184 166; --p3-t-letra: #5eead4; --p3-t-borda: 20 184 166; }
 .dark .cv-page.p3 .p3-morno  { --p3-t-letra: #fde68a; --p3-t-borda: 232 190 22; }
-.dark .cv-page.p3 .p3-frio   { --p3-t-letra: #93c5fd; --p3-t-borda: 59 130 246; }
+.dark .cv-page.p3 .p3-frio   { --p3-t-letra: #fca5a5; --p3-t-borda: 239 68 68; }
+/* verde = toque primeiro · amarelo = depois · vermelho = por último (item 442) */
 /* quem resolve: a IA (azul) ou uma pessoa (roxo) — vai na pílula do motivo */
 .cv-page.p3 .p3-ia    { --p3-m: #2563eb; --p3-m-rgb: 37 99 235; --p3-m-letra: #1e40af; }
 .cv-page.p3 .p3-gente { --p3-m: #7e22ce; --p3-m-rgb: 126 34 206; --p3-m-letra: #6b21a8; }
@@ -538,3 +541,19 @@
   .cv-page.p3 .p3-botao:hover,
   .cv-page.p3 button.p3-etapa:hover { transform: none; }
 }
+
+/* ── item 442 (30/11 noite) ──────────────────────────────────────────── */
+/* "Ver como a equipe" (só o administrador vê): ligado, a chavinha acende
+   como pílula branca no vidro de contraste do cabeçalho */
+.cv-page.p3 .p3-vidro-fundo .p3-botao.p3a-equipe[aria-pressed='true'] {
+  color: #0b1a40;
+  background: #fff;
+  border-color: #fff;
+}
+/* orientações: os três cartões da ORDEM DE TOQUE (verde 1º, amarelo 2º,
+   vermelho 3º) mantêm a cor da temperatura também no escuro */
+.dark .cv-page.p3 .p3a-orient.p3a-orient-temp {
+  background: linear-gradient(160deg, rgb(var(--p3-t-rgb) / 0.18), rgb(var(--p3-t-rgb) / 0.05) 70%);
+  border-color: rgb(var(--p3-t-borda) / 0.55);
+}
+.dark .cv-page.p3 .p3a-orient.p3a-orient-temp[aria-pressed='true'] { border-color: rgb(var(--p3-t-borda) / 1); }

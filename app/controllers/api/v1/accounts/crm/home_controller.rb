@@ -352,14 +352,15 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
   def hidden_money_keys
     hidden = []
     hidden += Crm::KpiBagService::REVENUE_KEYS unless can_see_revenue?
-    hidden += Crm::KpiBagService::WA_COST_KEYS unless cevico_can?('relatorios.gasto_whatsapp', :view)
+    # 💲 item 442: sem "Valores em dinheiro (R$)" na tela Acessos, nenhum cifrão sai daqui
+    hidden += Crm::KpiBagService::WA_COST_KEYS unless cevico_can?('relatorios.gasto_whatsapp', :view) && cevico_can?('cifrao', :view)
     hidden
   end
 
   # quem pode ver dinheiro no Meu Painel (faturamento do cesto e o R$ das
   # cirurgias fechadas do "Meu desempenho")
   def can_see_revenue?
-    cevico_can?('financeiro', :edit)
+    cevico_can?('financeiro', :edit) && cevico_can?('cifrao', :view)
   end
 
   # ligação perdida / "não vou": aparece na hora e some quando alguém retornou

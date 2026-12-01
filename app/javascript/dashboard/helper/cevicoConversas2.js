@@ -60,10 +60,19 @@ export const filaPorChave = (filas, key) =>
 // ── O MAPA (o desenho dele: três etapas, e o que houve com cada um) ──────
 // Em cada linha: de qual fila e sub-fila sai o número. Os títulos dos grupos
 // dizem QUEM cuida (gente, IA, já resolvido).
+// Retorno de 30/11 ("as cores são uma ferramenta de orientação"): cada grupo
+// leva um TOM que diz onde ela toca primeiro:
+//   verde    = precisa de gente (toque primeiro)
+//   ia       = a IA está cuidando (outra cor, apagado: não precisa tocar)
+//   vermelho = a IA resolveu (por último)
+//   marca    = quem agendou (azul da marca, só leitura)
+// `depois: true` = linha de follow-up que talvez peça um olhar depois (fio
+// amarelo à esquerda).
 const LINHAS_CONVERSA = [
   {
     key: 'gente',
     titulo: 'Precisa de gente',
+    tom: 'verde',
     linhas: [
       {
         fila: 'sem_atendimento',
@@ -76,6 +85,7 @@ const LINHAS_CONVERSA = [
   {
     key: 'ia',
     titulo: 'A IA está cuidando',
+    tom: 'ia',
     linhas: [
       {
         fila: 'ia_cuidando',
@@ -100,18 +110,21 @@ const LINHAS_CONVERSA = [
         sub: 'adiou',
         rotulo: 'Pediu um tempo',
         icone: 'i-lucide-hourglass',
+        depois: true,
       },
       {
         fila: 'follow_up',
         sub: 'salvou_contato',
         rotulo: 'Salvou o contato',
         icone: 'i-lucide-bookmark',
+        depois: true,
       },
     ],
   },
   {
     key: 'resolveu',
     titulo: 'A IA resolveu',
+    tom: 'vermelho',
     linhas: [
       {
         fila: 'encerrada',
@@ -132,6 +145,7 @@ const LINHAS_AGENDOU = [
   {
     key: 'agendou',
     titulo: 'Quem agendou',
+    tom: 'marca',
     linhas: [
       {
         fila: 'agendou',

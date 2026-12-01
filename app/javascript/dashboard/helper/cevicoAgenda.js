@@ -614,8 +614,17 @@ export const slotDoctors = (dayWins, unit, minutes) => {
 export const ownsSlot = (task, win, dayWins) => {
   if (!win?.doctor || !task?.unit) return true;
   const docs = slotDoctors(dayWins, task.unit, taskMinutes(task));
-  // fora de qualquer faixa: pesa na unidade inteira, como sempre
-  if (!docs.length) return true;
+  // fora de qualquer faixa: pesa na unidade inteira, como sempre — MENOS quando o
+  // médico gravado tem faixa nesta unidade no dia (item 442: o paciente das 10:30
+  // do Dr. Gustavo, com a faixa dele até 10:30, é dele, não do médico da tarde)
+  if (!docs.length) {
+    const dayDocs = (dayWins || [])
+      .filter(w => w.doctor && !w.exam && w.unit === task.unit)
+      .map(w => w.doctor);
+    if (task.doctor && dayDocs.includes(task.doctor))
+      return win.doctor === task.doctor;
+    return true;
+  }
   // um médico só naquele minuto: é dele, seja qual for o nome gravado, e NÃO entra
   // na conta da hora de outro médico da unidade que ainda não começou a atender
   if (docs.length === 1) return win.doctor === docs[0];

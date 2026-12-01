@@ -10,11 +10,13 @@
 //      no miolo; "Quanto custou cada" = barras curtas com o valor na ponta.
 // Quem não vê dinheiro (ou o Financeiro não respondeu) não vê a zona 3: as
 // outras duas ocupam a largura, sem cadeado nem aviso. Embaixo, a satisfação
-// do pós-operatório. Estilo em _cevico-painel3-graficos.scss (p3g-*).
+// do pós-operatório.
+// 💎 item 442: barras em gradiente, donut com gradiente e vidro (P3Donut).
+// A zona 3 é o ÚNICO lugar do Painel 3 com valor em R$ (GET
+// crm/acquisition_cost): só aparece com o nó `cifrao` (podeVerDinheiro). Estilo em _cevico-painel3-graficos.scss (p3g-*).
 import { computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
-import DonutChart from 'dashboard/components-next/cevico/DonutChart.vue';
 import HBars from 'dashboard/components-next/cevico/HBars.vue';
 import {
   montarMacro,
@@ -25,8 +27,10 @@ import {
   fatiasGasto,
   barrasCusto,
   semNumeros,
+  GRADIENTE_BARRA,
 } from 'dashboard/helper/cevicoPainel3Funil';
 import P3Anel from './P3Anel.vue';
+import P3Donut from './P3Donut.vue';
 import P3Satisfacao from './P3Satisfacao.vue';
 
 const props = defineProps({
@@ -46,11 +50,13 @@ const TITULO_CUSTOS = {
   porEtapa: 'Quanto custou cada',
 };
 const SERIES_DUO = [
-  { label: 'Agora', color: '#2563eb' },
-  { label: 'Antes', color: '#94a3b8' },
+  { label: 'Agora', color: GRADIENTE_BARRA.azul },
+  { label: 'Antes', color: GRADIENTE_BARRA.cinza },
 ];
 const dinheiro = v => formatarDinheiro(v);
-const SERIE_CUSTO = [{ label: 'Custo', color: '#2563eb', format: dinheiro }];
+const SERIE_CUSTO = [
+  { label: 'Custo', color: GRADIENTE_BARRA.azul, format: dinheiro },
+];
 
 const linhas = computed(() =>
   montarMacro(props.journey).map(m => {
@@ -143,7 +149,7 @@ const linhas = computed(() =>
           <h4 class="p3-rotulo p3g-h4">{{ m.custosTitulo }}</h4>
           <template v-if="m.custosDados">
             <div v-if="m.custos === 'gasto'" class="p3g-gasto">
-              <DonutChart
+              <P3Donut
                 :slices="m.fatias"
                 :size="140"
                 :thickness="16"

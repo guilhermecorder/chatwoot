@@ -433,6 +433,94 @@ export const arcoAnel = (pct, raio) => {
   return { total, cheio: Math.round(total * parte * 100) / 100 };
 };
 
+// ── gráficos com GRADIENTE e VIDRO (item 442, ele: "a mesma intenção de
+// gradiente, de glass, desses gráficos que a gente está usando no resto") ──
+
+// clareia um #rrggbb em direção ao branco (0 = igual, 1 = branco): o tom
+// claro do começo do gradiente de cada fatia
+export const clarear = (hex, quanto = 0.45) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return hex;
+  const t = Math.min(1, Math.max(0, num(quanto) ?? 0));
+  const canal = i => {
+    const c = parseInt(m[1].slice(i, i + 2), 16);
+    return Math.round(c + (255 - c) * t)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${canal(0)}${canal(2)}${canal(4)}`;
+};
+
+// as barras do kit (HBars) aceitam um gradiente CSS como cor da série
+export const GRADIENTE_BARRA = {
+  azul: 'linear-gradient(90deg, #93c5fd, #2563eb)',
+  cinza: 'linear-gradient(90deg, #e2e8f0, #94a3b8)',
+};
+
+// as fatias do donut como ARCOS de ponta redonda, começando às 12 h e
+// andando no sentido do relógio, com uma folga entre elas. Cada fatia
+// devolve o caminho (d) e a direção do seu gradiente (x1,y1 → x2,y2: do tom
+// claro no começo ao tom forte no fim). Fatia pequena demais para a ponta
+// redonda vira um ponto. Uma fatia só = o círculo inteiro.
+export const arcosDonut = (valores, { tamanho, espessura, folga = 3 }) => {
+  const vals = (valores || []).map(v => Math.max(0, num(v) ?? 0));
+  const total = vals.reduce((s, v) => s + v, 0);
+  const t = num(tamanho);
+  const e = num(espessura);
+  if (!total || !t || !e || t <= e) return [];
+  const c = t / 2;
+  const r = (t - e) / 2;
+  const r2 = v => Math.round(v * 100) / 100;
+  const ponto = a => [r2(c + r * Math.cos(a)), r2(c + r * Math.sin(a))];
+  const inicio = -Math.PI / 2;
+  const positivos = vals.filter(v => v > 0).length;
+  if (positivos === 1) {
+    const topo = ponto(inicio);
+    const base = ponto(inicio + Math.PI);
+    return vals.map(v =>
+      v > 0
+        ? {
+            d: `M ${topo[0]} ${topo[1]} A ${r2(r)} ${r2(r)} 0 1 1 ${base[0]} ${base[1]} A ${r2(r)} ${r2(r)} 0 1 1 ${topo[0]} ${topo[1]}`,
+            x1: r2(c + r),
+            y1: r2(c - r),
+            x2: r2(c - r),
+            y2: r2(c + r),
+            ponto: false,
+          }
+        : null
+    );
+  }
+  // a ponta redonda passa e/2 do fim do arco: corta isso + meia folga
+  const corte = (e / 2 + num(folga) / 2) / r;
+  let andado = 0;
+  return vals.map(v => {
+    if (v <= 0) return null;
+    const a0 = inicio + (andado / total) * 2 * Math.PI;
+    andado += v;
+    const a1 = inicio + (andado / total) * 2 * Math.PI;
+    let de = a0 + corte;
+    let ate = a1 - corte;
+    const ehPonto = ate - de <= 0.002;
+    if (ehPonto) {
+      const meio = (a0 + a1) / 2;
+      de = meio - 0.001;
+      ate = meio + 0.001;
+    }
+    const p0 = ponto(de);
+    const p1 = ponto(ate);
+    // arco longo: o gradiente vai até o lado oposto do começo
+    const fimGrad = ate - de > Math.PI ? ponto(de + Math.PI) : p1;
+    return {
+      d: `M ${p0[0]} ${p0[1]} A ${r2(r)} ${r2(r)} 0 ${ate - de > Math.PI ? 1 : 0} 1 ${p1[0]} ${p1[1]}`,
+      x1: p0[0],
+      y1: p0[1],
+      x2: fimGrad[0],
+      y2: fimGrad[1],
+      ponto: ehPonto,
+    };
+  });
+};
+
 // os anéis da gaveta do bloco: a taxa grande e os dois passos
 export const aneisDoBloco = bloco =>
   bloco

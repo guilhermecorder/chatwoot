@@ -5,9 +5,14 @@
 // embaixo e a seta com a palavra (subiu / caiu) para antes. Sem base = só o
 // trilho e uma palavra calma no miolo. O DonutChart do kit reparte um todo em
 // fatias; aqui é uma taxa sozinha (que pode passar de 100%), por isso a peça.
+// 💎 item 442 (ele: "a mesma intenção de gradiente, de glass"): o traço é um
+// GRADIENTE do tom claro para o tom forte, o trilho é translúcido, o anel
+// tem um brilho suave da própria cor e o miolo é um disco de VIDRO.
+//   tom 'azul' = a cor da marca; tom 'temp' = a cor da temperatura do pai
+//   (.p3-quente verde · .p3-morno amarelo · .p3-frio vermelho).
 // Vale dentro do `.p3` e na gaveta levada ao <body>: o estilo mora em
 // _cevico-painel3-graficos.scss (classes p3g-anel*).
-import { computed } from 'vue';
+import { computed, useId } from 'vue';
 import {
   arcoAnel,
   formatarTaxa,
@@ -27,7 +32,17 @@ const props = defineProps({
   vazio: { type: String, default: 'Sem base' },
   // { sentido, pct | pontos } (variacao/variacaoPontos) ou null
   variacao: { type: Object, default: null },
+  // 'azul' (marca) | 'temp' (a cor da temperatura do elemento pai)
+  tom: { type: String, default: 'azul' },
+  // texto para o leitor de tela quando não há rótulo visível
+  descricao: { type: String, default: '' },
+  // dentro de um botão que já diz tudo: o anel é só enfeite
+  decorativo: { type: Boolean, default: false },
 });
+
+// id único do gradiente por anel (vários anéis na mesma tela)
+// (só letras, números e hífen: o id vai dentro de um url(#…))
+const idGrad = `p3g-anel-${String(useId() || Math.random().toString(36).slice(2, 8)).replace(/[^\w-]/g, '')}`;
 
 const meio = computed(() => props.tamanho / 2);
 const raio = computed(() => (props.tamanho - props.espessura) / 2);
@@ -37,7 +52,7 @@ const tv = computed(() =>
 );
 const aria = computed(() =>
   [
-    props.rotulo,
+    props.rotulo || props.descricao,
     props.pct === null ? props.vazio : formatarTaxa(props.pct),
     tv.value?.texto,
   ]
@@ -50,16 +65,34 @@ const aria = computed(() =>
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
   <figure
     class="p3g-anel"
-    :class="{ 'p3g-anel-sem': pct === null }"
-    :style="{ '--p3g-anel-tam': `${tamanho}px` }"
+    :class="[{ 'p3g-anel-sem': pct === null }, `p3g-tom-${tom}`]"
+    :style="{
+      '--p3g-anel-tam': `${tamanho}px`,
+      '--p3g-anel-esp': `${espessura}px`,
+    }"
   >
-    <div class="p3g-anel-roda" role="img" :aria-label="aria">
+    <div
+      class="p3g-anel-roda"
+      :role="decorativo ? undefined : 'img'"
+      :aria-label="decorativo ? undefined : aria"
+      :aria-hidden="decorativo ? 'true' : undefined"
+    >
+      <!-- o miolo de vidro, atrás do número -->
+      <span class="p3g-anel-vidro" aria-hidden="true" />
       <svg
         :width="tamanho"
         :height="tamanho"
         :viewBox="`0 0 ${tamanho} ${tamanho}`"
         aria-hidden="true"
       >
+        <defs>
+          <!-- o anel começa às 12 h (girado -90°): o tom claro fica no começo
+               do traço e o forte perto do fim -->
+          <linearGradient :id="idGrad" x1="1" y1="1" x2="0" y2="0">
+            <stop offset="0%" class="p3g-stop-clara" />
+            <stop offset="100%" class="p3g-stop-forte" />
+          </linearGradient>
+        </defs>
         <circle
           class="p3g-anel-trilho"
           :cx="meio"
@@ -75,6 +108,7 @@ const aria = computed(() =>
           :cy="meio"
           :r="raio"
           fill="none"
+          :stroke="`url(#${idGrad})`"
           :stroke-width="espessura"
           stroke-linecap="round"
           :stroke-dasharray="`${arco.cheio} ${arco.total}`"
@@ -82,9 +116,13 @@ const aria = computed(() =>
         />
       </svg>
       <span class="p3g-anel-miolo" aria-hidden="true">
-        <b v-if="pct !== null" class="p3g-anel-num">{{ formatarTaxa(pct) }}</b>
-        <span v-else class="p3g-anel-vazio">{{ vazio }}</span>
-        <small v-if="sub" class="p3g-anel-sub">{{ sub }}</small>
+        <slot>
+          <b v-if="pct !== null" class="p3g-anel-num">
+            {{ formatarTaxa(pct) }}
+          </b>
+          <span v-else class="p3g-anel-vazio">{{ vazio }}</span>
+          <small v-if="sub" class="p3g-anel-sub">{{ sub }}</small>
+        </slot>
       </span>
     </div>
     <figcaption v-if="rotulo || tv" class="p3g-anel-pe">

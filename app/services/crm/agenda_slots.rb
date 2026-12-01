@@ -312,17 +312,20 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     list.select { |m, doc| counts_for?(ctx, day, win, m, doc) }
   end
 
-  # médicos (distintos, na ordem das faixas) com faixa aberta neste minuto da unidade
+  # médicos (distintos, na ordem das faixas) com faixa neste minuto da unidade
+  # 🔒 item 442: o médico FECHADO no dia continua dono dos pacientes dele (fechar é
+  # parar de agendar, não passar os pacientes para o outro médico da unidade); a oferta
+  # de horário livre continua saindo só das faixas abertas (`window_blocked?` em day_slots)
   def owners_at(ctx, day, unit, minute)
-    open_windows_of_day(ctx, day)
+    all_windows_of_day(ctx, day)
       .select { |w| w['unit'] == unit && minute >= hm_to_min(w['start']) && minute < hm_to_min(w['end']) }
-      .map { |w| w['doctor'] }.uniq
+      .pluck('doctor').uniq
   end
 
-  # faixas efetivas do dia sem as fechadas (item 267), calculadas uma vez por dia
-  def open_windows_of_day(ctx, day)
+  # faixas efetivas do dia COM as fechadas (só para saber de quem é cada paciente)
+  def all_windows_of_day(ctx, day)
     day = day.to_date
-    (ctx[:day_windows] ||= {})[day.to_s] ||= windows_on(ctx, day).reject { |w| window_blocked?(ctx, day, w) }
+    (ctx[:all_day_windows] ||= {})[day.to_s] ||= windows_on(ctx, day)
   end
 
   # a faixa na grade deste tipo: sem encaixe = agenda única (bloco da própria faixa)

@@ -123,6 +123,21 @@ describe('cevicoConversas2', () => {
         'Conversa encerrada',
       ]);
     });
+    it('dá a cor de orientação de cada grupo: verde, IA e vermelho', () => {
+      expect(gruposDaEtapa(ETAPA_NOVO).map(g => g.tom)).toEqual([
+        'verde',
+        'ia',
+        'vermelho',
+      ]);
+      expect(gruposDaEtapa(ETAPA_AGENDOU).map(g => g.tom)).toEqual(['marca']);
+    });
+    it('marca para olhar depois só "Pediu um tempo" e "Salvou o contato"', () => {
+      const depois = gruposDaEtapa(ETAPA_NOVO)
+        .flatMap(g => g.linhas)
+        .filter(l => l.depois)
+        .map(l => l.rotulo);
+      expect(depois).toEqual(['Pediu um tempo', 'Salvou o contato']);
+    });
     it('tira o total da fila ou da sub-fila e mantém a linha com zero', () => {
       const linhas = gruposDaEtapa(ETAPA_NOVO).flatMap(g => g.linhas);
       const porRotulo = Object.fromEntries(
