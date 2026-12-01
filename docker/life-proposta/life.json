@@ -113,10 +113,16 @@
     "validade_motivo": "O preço acompanha o dólar e pode mudar depois dessa data.",
     "aviso_inicial_titulo": "Este é um orçamento inicial",
     "aviso_inicial": [
-      "Ele foi feito pela sua conta de luz, antes da visita técnica.",
-      "Na visita, a gente confere o telhado, a sombra e o padrão da CPFL.",
+      "Ele foi feito pela sua conta de luz, antes da vistoria técnica. O orçamento final sai depois dela.",
+      "Na vistoria, a gente confere o telhado, a sombra e o padrão da CPFL.",
       "Na maioria das vezes, o orçamento se mantém. Às vezes precisa de um ajuste, como trocar para microinversor ou pôr mais placas por causa de sombra.",
       "Se mudar alguma coisa, a gente te mostra antes de fechar."
+    ],
+    "aviso_placa_titulo": "E a marca da placa?",
+    "aviso_placa": [
+      "A placa deste orçamento é um dos modelos que a gente usa. Com ela, montamos a proposta com um preço médio justo.",
+      "Na instalação, a placa pode ser de outra marca. Todas têm a mesma garantia e a mesma chancela da Life.",
+      "A marca é escolhida pelo que tem em estoque, para o seu sistema não ficar meses esperando. A gente preza pela agilidade."
     ],
     "prazo_instalacao": "Prazo de instalação: de 25 a 40 dias, contados depois da visita técnica e da assinatura do contrato. Ele depende da chegada do equipamento e da liberação da {distribuidora}.",
     "pergunta_final": "É possível para você fazer esse investimento?",

@@ -283,6 +283,21 @@
   <p class="rot">Antes de fechar</p>
   <h1>{{textos.aviso_inicial_titulo}}</h1>
   {{#cada textos.aviso_inicial}}<p class="inicial-p">{{.}}</p>{{/cada}}
+  {{#se textos.aviso_placa}}<a class="gancho" href="#placa"><span>E a marca da placa?</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6.5l6 6 6-6M6 12.5l6 6 6-6"/></svg></a>{{/se}}
+  {{#nao textos.aviso_placa}}<a class="gancho volta" href="#indice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17.5l6-6 6 6M6 11.5l6-6 6 6"/></svg><span>Voltar ao índice</span></a>{{/nao}}
+  <!--pe-->
+</section>
+{{/se}}
+
+<!-- 19. A MARCA DA PLACA (01/12, Guilherme: "a placa apresentada no orçamento é um dos modelos que a gente usa…
+     pode ser que seja outra marca, mas todas têm a mesma garantia, a mesma chancela da Life… é uma questão de
+     disponibilidade de estoque… a gente preza sempre pela agilidade") -->
+{{#se textos.aviso_placa}}
+<section class="tela clara inicial" id="placa">
+  <span class="ico amarelo grande">{{{f.icones.check}}}</span>
+  <p class="rot">Antes de fechar</p>
+  <h1>{{textos.aviso_placa_titulo}}</h1>
+  {{#cada textos.aviso_placa}}<p class="inicial-p">{{.}}</p>{{/cada}}
   <a class="gancho volta" href="#indice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17.5l6-6 6 6M6 11.5l6-6 6 6"/></svg><span>Voltar ao índice</span></a>
   <!--pe-->
 </section>
