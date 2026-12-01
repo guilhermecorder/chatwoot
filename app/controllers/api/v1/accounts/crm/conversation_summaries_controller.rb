@@ -139,7 +139,10 @@ class Api::V1::Accounts::Crm::ConversationSummariesController < Api::V1::Account
         Crm::AiBlock.block!(contact, user: Current.user, reason: params[:reason], obs: params[:obs], conversation: @conversation)
       end
     elsif Crm::AiBlock.blocked?(contact)
-      return render json: { error: 'Só um administrador tira o bloqueio "IA desligada de vez".' }, status: :forbidden unless ai_block_admin?
+      unless ai_block_admin?
+        return render json: { error: 'Só um administrador (ou quem ele liberou em Acessos) tira o bloqueio "IA desligada de vez".' },
+                      status: :forbidden
+      end
 
       Crm::AiBlock.unblock!(contact, user: Current.user, conversation: @conversation)
     end
@@ -149,8 +152,12 @@ class Api::V1::Accounts::Crm::ConversationSummariesController < Api::V1::Account
 
   private
 
+  # 🔓 item 444 (01/12, ele: "preciso que a Vaneide tenha autorização de ativar a IA"):
+  # administrador OU quem tem "Religar a IA desligada de vez" marcado na tela Acessos
   def ai_block_admin?
-    Current.account_user&.administrator? == true
+    return true if Current.account_user&.administrator? == true
+
+    Cevico::Access.for(Current.account, Current.user, account_user: Current.account_user).can?('conversas.religar_ia', 'edit')
   end
 
   def ai_block_json

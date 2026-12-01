@@ -208,7 +208,7 @@ const send = async wantBlocked => {
               v-if="!block.can_unblock"
               class="text-[11.5px] text-n-slate-10 mt-3 text-right"
             >
-              🔒 Só um administrador tira este bloqueio.
+              🔒 Só um administrador (ou quem ele liberou) tira este bloqueio.
             </p>
           </template>
 

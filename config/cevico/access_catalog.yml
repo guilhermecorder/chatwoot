@@ -40,6 +40,15 @@
   hint: "ver = lê as conversas das caixas em que está; editar = responde {{paciente_plural}}"
   levels: [view, edit]
   default: edit
+  children:
+    # 🔓 item 444 (01/12, ele: "preciso que a Vaneide tenha autorização de ativar a IA"):
+    # tirar o botão vermelho "IA desligada de vez" (antes só administrador)
+    - key: religar_ia
+      label: Religar a IA desligada de vez
+      hint: "editar = pode tirar o bloqueio vermelho \"IA desligada de vez\" de um {{paciente}} (marque aqui de propósito)"
+      levels: [edit]
+      default: none
+      explicit: true
 
 - key: chamadas
   label: Chamadas (ligações pelo WhatsApp)

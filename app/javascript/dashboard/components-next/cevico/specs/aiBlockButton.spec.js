@@ -96,7 +96,7 @@ describe('AiBlockButton', () => {
     await w.find('[data-test="ai-block-button"]').trigger('click');
     const pop = document.querySelector('[data-test="ai-block-pop"]');
     expect(pop.textContent).toContain('Vaneide');
-    expect(pop.textContent).toContain('Só um administrador tira este bloqueio');
+    expect(pop.textContent).toContain('Só um administrador (ou quem ele liberou) tira este bloqueio');
     expect(pop.querySelector('[data-test="ai-block-unblock"]')).toBeNull();
     w.unmount();
   });

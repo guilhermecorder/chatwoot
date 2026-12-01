@@ -62,6 +62,16 @@ RSpec.describe 'CRM conversation_summary — ai_block', type: :request do
     expect(conversation.messages.where(message_type: :activity).last.content).to include('IA LIGADA DE NOVO').and include('Guilherme')
   end
 
+  # 🔓 item 444: o admin libera uma atendente em Acessos ("Religar a IA desligada de vez")
+  it 'atendente com a liberação "Religar a IA desligada de vez" tira o bloqueio', :aggregate_failures do
+    block!(agent_user)
+    CrmSetting.find_by(account: account).update!(agent_permissions: { 'tree' => { agent_user.id.to_s => { 'conversas.religar_ia' => 'edit' } } })
+    unblock!(agent_user)
+    expect(response).to have_http_status(:success)
+    expect(response.parsed_body.dig('responder', 'block')).to include('blocked' => false, 'can_unblock' => true)
+    expect(Crm::AiBlock.blocked?(contact.reload)).to be(false)
+  end
+
   it 'com a IA desligada de vez a chavinha da conversa não religa' do
     block!(agent_user)
     post "#{base}/toggle_responder", params: { conversation_id: conversation.display_id, paused: false },

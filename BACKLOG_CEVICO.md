@@ -10418,3 +10418,8 @@ Worktree `~/cevico-wt/followup-teto-440` (ramo `feat/followup-teto-440`). Feito 
 - Jornada (`Crm::JourneyService`, cache v443): `etapas_avaliacao` (confirmaram_av, compareceram_av, faltaram_av — primeira consulta pela data da consulta), `avaliacoes` (taxas sobre as mesmas avaliações) e `tempo_ate_agendar` (mediana, média, faixas, quando chegou, média por dia). A Jornada do painel clássico não muda.
 - Meu Painel 3: bloco 2 = Agendaram / Confirmaram / Compareceram / Faltaram (avaliação), cartão azul = comparecimento; gavetas `GAVETA_P3`; gráfico ao lado do número; `tetoDoEixo` + `CompareLine` `axisHeadroom`; P3Macro com 2º cartão (só com `cifrao`); Painel 3 sempre na lente CEVICO.
 **Sem migration.** **Reversão:** imagem anterior (`:c1cefbc`).
+
+## 444 — Liberar quem pode religar a "IA desligada de vez" (01/12/2026)
+**Pedido (Guilherme, 01/12):** "preciso que a Vaneide tenha autorização de ativar a IA… como é que eu faço essa liberação para ela?" (print: "Só um administrador tira este bloqueio").
+- Nó novo `conversas.religar_ia` ("Religar a IA desligada de vez", só editar, `explicit`, padrão desligado) em `config/cevico/access_catalog.yml`. `ConversationSummariesController#ai_block_admin?` = administrador OU quem tem o nó; a tela já obedecia ao `can_unblock` do servidor.
+**Sem migration.** **Reversão:** imagem anterior.
