@@ -28,7 +28,9 @@ class Crm::TeamResponse::RequestReasons
     { display_id: conv&.display_id, name: conv&.contact&.name, etapa: stage,
       etapa_key: Crm::TeamResponse::ConversationMap.key_for(stage),
       sugestao: (conv&.additional_attributes || {})['cevico_sugestao_resposta'].presence,
-      cliente_esperando: last.present? && last.to_s == 'incoming' }
+      cliente_esperando: last.present? && last.to_s == 'incoming',
+      # 30/11 (Meu Painel 3 da LIFE): o balão da conversa abre direto no card
+      contact_id: conv&.contact_id, inbox_id: conv&.inbox_id, channel_type: conv&.inbox&.channel_type }
   end
 
   private
@@ -49,7 +51,7 @@ class Crm::TeamResponse::RequestReasons
   end
 
   def conversations
-    @conversations ||= Conversation.where(id: @cids).includes(:contact).index_by(&:id)
+    @conversations ||= Conversation.where(id: @cids).includes(:contact, :inbox).index_by(&:id)
   end
 
   def stages

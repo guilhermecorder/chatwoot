@@ -3991,4 +3991,361 @@ const TXT = {
   width: 16px;
   height: 16px;
 }
+/* ══ 30/11 (noite) · o design do MEU PAINEL 3 da CEVICO (item 438) no Gerador
+   (Guilherme: "traz o design… meu painel e gerador de propostas"). A sala com três
+   luzes paradas atrás do vidro, o vidro líquido (miolo branco, fio de luz que pega a
+   cor da seção), títulos em tinta marinho, botões em pílula, o resumo do orçamento no
+   vidro de CONTRASTE (marinho → royal, como os números do cabeçalho do Painel 3) e os
+   cartões de orçamento como os cards de ação. Vem por último para valer sobre tudo. */
+.cot {
+  --p3-tinta: #0b1a40;
+  --p3-tinta-2: #475569;
+  --p3-azul-rgb: 37 99 235;
+  background-color: #eff3fb;
+  background-image: radial-gradient(
+      900px 520px at 6% -8%,
+      rgba(37, 99, 235, 0.2),
+      rgba(37, 99, 235, 0) 62%
+    ),
+    radial-gradient(
+      760px 480px at 98% 2%,
+      rgba(14, 165, 233, 0.16),
+      rgba(14, 165, 233, 0) 60%
+    ),
+    radial-gradient(
+      860px 560px at 72% 106%,
+      rgba(232, 190, 22, 0.13),
+      rgba(232, 190, 22, 0) 62%
+    );
+  background-repeat: no-repeat;
+}
+.dark .cot {
+  --p3-tinta: #f8fafc;
+  --p3-tinta-2: #a8b3c7;
+  background-color: #060a17;
+  background-image: radial-gradient(
+      900px 520px at 6% -8%,
+      rgba(37, 99, 235, 0.34),
+      rgba(37, 99, 235, 0) 62%
+    ),
+    radial-gradient(
+      760px 480px at 98% 2%,
+      rgba(14, 165, 233, 0.22),
+      rgba(14, 165, 233, 0) 60%
+    ),
+    radial-gradient(
+      860px 560px at 72% 106%,
+      rgba(232, 190, 22, 0.1),
+      rgba(232, 190, 22, 0) 62%
+    );
+}
+.cot-top {
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(26px) saturate(1.7);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: 0 12px 30px -26px rgba(11, 26, 64, 0.5);
+}
+.dark .cot-top {
+  background: rgba(9, 12, 24, 0.7);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+/* o vidro líquido de cada seção (e do kit do portal) */
+.cot-sec,
+.cot :deep(.km) {
+  position: relative;
+  border-radius: 28px;
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.84),
+    rgba(255, 255, 255, 0.64) 55%,
+    rgba(255, 255, 255, 0.76)
+  );
+  backdrop-filter: blur(26px) saturate(1.7);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 0 26px rgba(255, 255, 255, 0.18),
+    0 1px 1px rgba(11, 26, 64, 0.04),
+    0 24px 46px -28px rgba(11, 26, 64, 0.36);
+}
+.cot-sec::before,
+.cot :deep(.km)::before {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.95),
+    rgba(255, 255, 255, 0.15) 32%,
+    color-mix(in srgb, var(--c, #2563eb) 34%, transparent) 64%,
+    rgba(255, 255, 255, 0.8)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+  opacity: 1;
+}
+.dark .cot-sec,
+.dark .cot :deep(.km) {
+  background: linear-gradient(
+    155deg,
+    rgba(9, 12, 24, 0.78),
+    rgba(9, 12, 24, 0.62) 55%,
+    rgba(9, 12, 24, 0.72)
+  );
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 24px 46px -28px rgba(0, 0, 0, 0.8);
+}
+
+/* títulos em tinta marinho, o número da etapa no quadradinho azul */
+.cot-title {
+  color: var(--p3-tinta);
+  font-size: clamp(1.25rem, 1.05rem + 0.7vw, 1.6rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+}
+.cot-sub {
+  color: var(--p3-tinta-2);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.cot-n {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+  box-shadow: 0 8px 16px -10px rgb(37 99 235 / 0.9);
+  vertical-align: 0.15em;
+}
+.cot-lab {
+  color: var(--p3-tinta-2);
+  font-weight: 700;
+}
+
+/* campos: branco nítido, foco em anel azul */
+.cot-input,
+.cot-search {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgb(37 99 235 / 0.18);
+  box-shadow: inset 0 1px 2px rgba(11, 26, 64, 0.06);
+}
+.cot-input:focus,
+.cot-search:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgb(37 99 235 / 0.16);
+}
+.cot-search input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.dark .cot-input,
+.dark .cot-search {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* blocos de número: como as etapas do Painel 3 */
+.cot-tile {
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgb(37 99 235 / 0.14);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.dark .cot-tile {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+}
+
+/* chavinhas (abas, ordem, etapas do topo): pílula de vidro, a escolhida em branco */
+.cot-seg,
+.cot-steps {
+  padding: 4px;
+  gap: 4px;
+  border-radius: 9999px;
+  background: rgb(37 99 235 / 0.08);
+  border: 1px solid rgb(37 99 235 / 0.16);
+  box-shadow: none;
+}
+.cot-seg > button {
+  border-radius: 9999px;
+  font-weight: 700;
+  color: var(--p3-tinta-2);
+}
+.cot-seg > button.is-on,
+.cot-step.is-now {
+  color: var(--p3-tinta);
+  background: #fff;
+  border-color: transparent;
+  box-shadow:
+    0 1px 2px rgba(11, 26, 64, 0.12),
+    0 6px 12px -8px rgba(11, 26, 64, 0.4);
+}
+.cot-step {
+  border-radius: 9999px;
+}
+.dark .cot-seg,
+.dark .cot-steps {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.dark .cot-seg > button.is-on,
+.dark .cot-step.is-now {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: none;
+}
+
+/* botões: o principal em pílula azul, os outros em pílula de vidro */
+.cot-btn {
+  border-radius: 9999px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 10px 20px -10px rgb(37 99 235 / 0.8);
+}
+.cot-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1e40af, #2563eb);
+}
+.cot-btn2,
+.cot-ghost,
+.cot-more {
+  border-radius: 9999px;
+  font-weight: 700;
+  color: var(--p3-tinta);
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgb(37 99 235 / 0.24);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.cot-btn2:hover:not(:disabled),
+.cot-ghost:hover,
+.cot-more:hover {
+  background: rgb(37 99 235 / 0.12);
+}
+.dark .cot-btn2,
+.dark .cot-ghost,
+.dark .cot-more {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: none;
+}
+
+/* o RESUMO do orçamento no vidro de contraste (marinho → royal) */
+.cot-sum {
+  color: #fff;
+  border-radius: 28px;
+  background: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.1),
+      rgba(255, 255, 255, 0.02) 55%,
+      rgba(255, 255, 255, 0.06)
+    ),
+    linear-gradient(128deg, #0b1a40 0%, #173a9e 46%, #1d4ed8 78%, #2563eb 100%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -16px 36px rgba(255, 255, 255, 0.05),
+    0 28px 50px -28px rgba(11, 26, 64, 0.7);
+}
+.dark .cot-sum {
+  background: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.1),
+      rgba(255, 255, 255, 0.02) 55%,
+      rgba(255, 255, 255, 0.06)
+    ),
+    linear-gradient(128deg, #0b1a40 0%, #173a9e 46%, #1d4ed8 78%, #2563eb 100%);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.cot-sum::before {
+  display: none;
+}
+.cot-sum .text-n-slate-12,
+.cot-sum .cot-big {
+  color: #fff;
+}
+.cot-sum .text-n-slate-11,
+.cot-sum .cot-lab {
+  color: rgba(255, 255, 255, 0.8);
+}
+.cot-sum .text-n-teal-11 {
+  color: #6ee7b7;
+}
+.cot-sum .text-n-ruby-11 {
+  color: #fda4af;
+}
+.cot-sum-total {
+  border-top-color: rgba(255, 255, 255, 0.2);
+}
+.cot-sum-list > div {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.cot-sum .cot-btn {
+  color: #0b1a40;
+  background: #fff;
+  box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.6);
+}
+.cot-sum .cot-btn:hover:not(:disabled) {
+  background: #e0ecff;
+}
+
+/* os cartões de orçamento: como os cards de ação do Painel 3 */
+.cot :deep(.qc) {
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px color-mix(in srgb, var(--s, #2563eb) 22%, transparent),
+    0 12px 24px -18px rgba(11, 26, 64, 0.45);
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.cot :deep(.qc:hover) {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px color-mix(in srgb, var(--s, #2563eb) 45%, transparent),
+    0 18px 28px -18px color-mix(in srgb, var(--s, #2563eb) 60%, transparent);
+}
+.dark .cot :deep(.qc) {
+  background: rgba(7, 9, 18, 0.86);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cot :deep(.qc),
+  .cot :deep(.qc:hover) {
+    transition: none;
+    transform: none;
+  }
+}
 </style>

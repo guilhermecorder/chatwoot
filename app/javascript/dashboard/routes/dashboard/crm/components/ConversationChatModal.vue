@@ -28,6 +28,9 @@ const props = defineProps({
   contact: { type: Object, required: true }, // card do CRM (contact_json)
   pipelineId: { type: Number, default: null },
   stages: { type: Array, default: () => [] }, // colunas do funil (mover card)
+  // 🧊 Meu Painel 3 (item 438 da CEVICO; LIFE 30/11): resposta sugerida que já
+  // abre ESCRITA na caixa de resposta. Só preenche; quem envia é sempre a pessoa.
+  rascunho: { type: String, default: '' },
 });
 
 const emit = defineEmits(['close', 'replied', 'resolved', 'conversationStarted']);
@@ -144,7 +147,8 @@ const isLoading = ref(true);
 const isLoadingMore = ref(false);
 const hasMore = ref(false);
 const isSending = ref(false);
-const replyText = ref('');
+// o balão abre vazio; com `rascunho`, abre com a sugestão escrita
+const replyText = ref(props.rascunho || '');
 const messagesEl = ref(null);
 
 // status da conversa (open/resolved/pending/snoozed)

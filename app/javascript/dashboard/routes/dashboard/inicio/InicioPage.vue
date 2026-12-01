@@ -60,6 +60,8 @@ import TaskPriorityList from 'dashboard/components-next/cevico/TaskPriorityList.
 import QuoteJourneyStrip from 'dashboard/components-next/cevico/QuoteJourneyStrip.vue';
 import FollowupStrip from 'dashboard/components-next/cevico/FollowupStrip.vue';
 import SalesEconomicsStrip from 'dashboard/components-next/cevico/SalesEconomicsStrip.vue';
+// ☀️🧊 30/11 (LIFE): o Meu Painel 3 da CEVICO (item 438) trazido para a LIFE
+import L3Painel from 'dashboard/components-next/cevico/painel3life/L3Painel.vue';
 import {
   mergeLayout,
   place as placeBlock,
@@ -150,6 +152,20 @@ watch(
   },
   { immediate: true }
 );
+// ☀️🧊 30/11/2026 (LIFE, Guilherme: "pegue o layout design do meu painel da Clínica CEVICO e traga aqui
+// para o meu painel da Life… primeiro o meu painel"): fora da clínica o PADRÃO é o Painel 3 (cabeçalho com
+// elogio e números de hoje, quem responder agora em cards, a jornada em 3 blocos). A chavinha "Novo | 3" do
+// cabeçalho volta para o Meu Painel de antes; a escolha fica por pessoa, numa chave própria da LIFE.
+const estiloLife = ref(uiSettings.value?.life_home_estilo || 'v3');
+const estiloV3 = computed(() => !isClinic.value && estiloLife.value === 'v3');
+const PAINEL3_TXT = {
+  botao: 'Painel 3',
+  dica: 'Painel 3, na ponta dos dedos',
+};
+const setEstiloLife = key => {
+  estiloLife.value = key;
+  updateUISettings({ life_home_estilo: key });
+};
 const sourceParams = () => ({ source: sourceLens.value });
 
 // ── Painéis por pessoa: mesmo layout, indicadores e cores da função ──
@@ -5286,7 +5302,7 @@ onUnmounted(() => {
 <template>
   <div
     class="cv-page h-full w-full overflow-y-auto bg-n-surface-1"
-    :class="estiloClassico ? '' : 'cvg-arejado'"
+    :class="[estiloClassico ? '' : 'cvg-arejado', estiloV3 ? 'p3' : '']"
     :style="cvVars"
   >
     <!-- 28/09 (pedido: "no desktop quero poder usar todo esse espaço para
@@ -5298,7 +5314,15 @@ onUnmounted(() => {
            d'água. A cor continua sendo a do painel escolhido. -->
       <!-- 🧭 item 336 (guia arejado): fundo CHAPADO na cor do dia (os 60%),
            um brilho só, sem o degradê — o olho CEVICO continua -->
+      <!-- ☀️🧊 30/11 (LIFE): MEU PAINEL 3 no lugar do cabeçalho, da Jornada, do Radar e da vitrine -->
+      <L3Painel
+        v-if="estiloV3 && !organizeMode"
+        :nome="firstName"
+        :estilo="estiloLife"
+        @trocar-estilo="setEstiloLife"
+      />
       <div
+        v-else
         class="cevico-hero rounded-3xl p-6 sm:p-8 text-white mb-6 relative overflow-hidden transition-all"
         :class="estiloClassico ? 'shadow-lg' : 'cvg-cab-inicio'"
         :style="{ background: estiloClassico ? pagePalette.hero : 'var(--cv)' }"
@@ -5378,6 +5402,17 @@ onUnmounted(() => {
                   Novo
                 </button>
               </span>
+              <!-- ☀️🧊 30/11 (LIFE): volta para o Painel 3 -->
+              <button
+                v-if="!isClinic"
+                type="button"
+                class="cevico-hero-chip cevico-hero-chip-btn"
+                :title="PAINEL3_TXT.dica"
+                @click="setEstiloLife('v3')"
+              >
+                <span class="i-lucide-sparkles text-xs" />
+                {{ PAINEL3_TXT.botao }}
+              </button>
               <!-- 🧑‍🤝‍🧑 painel por pessoa: o admin edita nome/pessoas daqui -->
               <button
                 v-if="isAdmin && currentPanel.variant"
@@ -5484,7 +5519,7 @@ onUnmounted(() => {
            conversas, aí você já pode colocar os outros indicadores"): Jornada → Radar logo abaixo do cabeçalho,
            em vidro líquido (cv-liquid); a vitrine e o resto vêm depois -->
       <div
-        v-if="!organizeMode && !estiloClassico && tasksByHeat"
+        v-if="!organizeMode && !estiloClassico && !estiloV3 && tasksByHeat"
         class="cvg-arejado-jornada cv-liquid"
       >
         <QuoteJourneyStrip />
@@ -5492,7 +5527,10 @@ onUnmounted(() => {
       </div>
 
       <!-- 🧭 item 336: VITRINE GIRATÓRIA (frase do dia + equipe), some no modo edição -->
-      <div v-if="!organizeMode && !estiloClassico" class="cvg-arejado-vitrine">
+      <div
+        v-if="!organizeMode && !estiloClassico && !estiloV3"
+        class="cvg-arejado-vitrine"
+      >
         <CvVitrine :paineis="vitrinePaineis" lembrar="cevico:vitrine:inicio" />
       </div>
 

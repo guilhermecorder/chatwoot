@@ -1,8 +1,13 @@
-// 🧭 FRASES DO DIA da Vitrine (item 336): filósofos, pensadores e cinema
-// (pedido dele, 12/10 noite: "tirar as bíblicas por enquanto"). Uma por dia,
-// a mesma para todo mundo (escolha pelo dia do ano). Para trocar, edite
-// aqui; `fonte` aparece pequeno abaixo da frase.
-export const FRASES = [
+// 🧭 FRASES DO DIA (item 336): uma por dia, a mesma para todo mundo (escolha
+// pelo dia do ano). Para trocar, edite aqui; `fonte` aparece pequeno abaixo.
+// Dois tipos:
+//   • 'filosofia': filósofos, pensadores e cinema. É a ÚNICA que a Vitrine
+//     do estilo Novo mostra (12/10 noite: "tirar as bíblicas por enquanto");
+//     fraseDoDia(date) sem o tipo continua devolvendo só estas.
+//   • 'biblia' (item 438, 30/11): versículos curtos de ânimo, na tradução
+//     Almeida Revista e Corrigida (domínio público), para o Meu Painel 3,
+//     onde cada pessoa escolhe "Filosofia | Bíblia". `fonte` = a referência.
+const FILOSOFIA = [
   {
     texto:
       'Não é porque as coisas são difíceis que não ousamos; é porque não ousamos que elas são difíceis.',
@@ -232,9 +237,220 @@ export const FRASES = [
   },
 ];
 
-// dia do ano → a mesma frase para todo mundo, o dia inteiro
-export const fraseDoDia = (date = new Date()) => {
+// Almeida Revista e Corrigida. Só versículos conferidos palavra por palavra;
+// melhor poucos certos do que um texto inventado.
+const BIBLIA = [
+  {
+    texto: 'Posso todas as coisas naquele que me fortalece.',
+    fonte: 'Filipenses 4:13',
+  },
+  { texto: 'O Senhor é o meu pastor; nada me faltará.', fonte: 'Salmos 23:1' },
+  {
+    texto:
+      'Não to mandei eu? Esforça-te e tem bom ânimo; não temas, nem te espantes, porque o Senhor, teu Deus, é contigo, por onde quer que andares.',
+    fonte: 'Josué 1:9',
+  },
+  {
+    texto:
+      'Não temas, porque eu sou contigo; não te assombres, porque eu sou teu Deus; eu te esforço, e te ajudo, e te sustento com a destra da minha justiça.',
+    fonte: 'Isaías 41:10',
+  },
+  {
+    texto:
+      'E sabemos que todas as coisas contribuem juntamente para o bem daqueles que amam a Deus, daqueles que são chamados por seu decreto.',
+    fonte: 'Romanos 8:28',
+  },
+  {
+    texto:
+      'Que diremos, pois, a estas coisas? Se Deus é por nós, quem será contra nós?',
+    fonte: 'Romanos 8:31',
+  },
+  {
+    texto:
+      'Deus é o nosso refúgio e fortaleza, socorro bem presente na angústia.',
+    fonte: 'Salmos 46:1',
+  },
+  {
+    texto:
+      'Confia no Senhor de todo o teu coração e não te estribes no teu próprio entendimento.',
+    fonte: 'Provérbios 3:5',
+  },
+  {
+    texto:
+      'Confia ao Senhor as tuas obras, e teus pensamentos serão estabelecidos.',
+    fonte: 'Provérbios 16:3',
+  },
+  {
+    texto: 'Entrega o teu caminho ao Senhor; confia nele, e ele tudo fará.',
+    fonte: 'Salmos 37:5',
+  },
+  {
+    texto:
+      'Vinde a mim, todos os que estais cansados e oprimidos, e eu vos aliviarei.',
+    fonte: 'Mateus 11:28',
+  },
+  {
+    texto: 'Este é o dia que fez o Senhor; regozijemo-nos e alegremo-nos nele.',
+    fonte: 'Salmos 118:24',
+  },
+  {
+    texto:
+      'As misericórdias do Senhor são a causa de não sermos consumidos, porque as suas misericórdias não têm fim; novas são cada manhã; grande é a tua fidelidade.',
+    fonte: 'Lamentações 3:22-23',
+  },
+  {
+    texto:
+      'Porque eu bem sei os pensamentos que penso de vós, diz o Senhor; pensamentos de paz e não de mal, para vos dar o fim que esperais.',
+    fonte: 'Jeremias 29:11',
+  },
+  {
+    texto:
+      'Levantarei os meus olhos para os montes, de onde vem o meu socorro. O meu socorro vem do Senhor, que fez o céu e a terra.',
+    fonte: 'Salmos 121:1-2',
+  },
+  {
+    texto:
+      'Mas os que esperam no Senhor renovarão as suas forças e subirão com asas como águias; correrão e não se cansarão; caminharão e não se fatigarão.',
+    fonte: 'Isaías 40:31',
+  },
+  {
+    texto:
+      'Porque Deus não nos deu o espírito de temor, mas de fortaleza, e de amor, e de moderação.',
+    fonte: '2 Timóteo 1:7',
+  },
+  {
+    texto:
+      'Vós sois a luz do mundo; não se pode esconder uma cidade edificada sobre um monte.',
+    fonte: 'Mateus 5:14',
+  },
+  {
+    texto:
+      'Pedi, e dar-se-vos-á; buscai e encontrareis; batei, e abrir-se-vos-á.',
+    fonte: 'Mateus 7:7',
+  },
+  {
+    texto:
+      'E não nos cansemos de fazer o bem, porque a seu tempo ceifaremos, se não houvermos desfalecido.',
+    fonte: 'Gálatas 6:9',
+  },
+  {
+    texto:
+      'O Senhor é a minha luz e a minha salvação; a quem temerei? O Senhor é a força da minha vida; de quem me recearei?',
+    fonte: 'Salmos 27:1',
+  },
+  {
+    texto:
+      'Não estejais inquietos por coisa alguma; antes, as vossas petições sejam em tudo conhecidas diante de Deus, pela oração e súplica, com ação de graças.',
+    fonte: 'Filipenses 4:6',
+  },
+  {
+    texto:
+      'E a paz de Deus, que excede todo o entendimento, guardará o vosso coração e os vossos sentimentos em Cristo Jesus.',
+    fonte: 'Filipenses 4:7',
+  },
+  {
+    texto:
+      'Ora, a fé é o firme fundamento das coisas que se esperam e a prova das coisas que se não veem.',
+    fonte: 'Hebreus 11:1',
+  },
+  {
+    texto:
+      'Tudo tem o seu tempo determinado, e há tempo para todo o propósito debaixo do céu.',
+    fonte: 'Eclesiastes 3:1',
+  },
+  {
+    texto:
+      'O coração alegre serve de bom remédio, mas o espírito abatido virá a secar os ossos.',
+    fonte: 'Provérbios 17:22',
+  },
+  {
+    texto: 'Os que semeiam em lágrimas segarão com alegria.',
+    fonte: 'Salmos 126:5',
+  },
+  {
+    texto:
+      'Torre forte é o nome do Senhor; para ela correrá o justo e estará em alto refúgio.',
+    fonte: 'Provérbios 18:10',
+  },
+  {
+    texto:
+      'Deixo-vos a paz, a minha paz vos dou; não vo-la dou como o mundo a dá. Não se turbe o vosso coração, nem se atemorize.',
+    fonte: 'João 14:27',
+  },
+  {
+    texto:
+      'Tenho-vos dito isso, para que em mim tenhais paz; no mundo tereis aflições, mas tende bom ânimo; eu venci o mundo.',
+    fonte: 'João 16:33',
+  },
+  {
+    texto:
+      'Não vos inquieteis, pois, pelo dia de amanhã, porque o dia de amanhã cuidará de si mesmo. Basta a cada dia o seu mal.',
+    fonte: 'Mateus 6:34',
+  },
+  {
+    texto:
+      'Provai e vede que o Senhor é bom; bem-aventurado o homem que nele confia.',
+    fonte: 'Salmos 34:8',
+  },
+  {
+    texto:
+      'Sobre tudo o que se deve guardar, guarda o teu coração, porque dele procedem as saídas da vida.',
+    fonte: 'Provérbios 4:23',
+  },
+  {
+    texto:
+      'Esforçai-vos e animai-vos; não temais, nem vos espanteis diante deles, porque o Senhor, teu Deus, é o que vai contigo; não te deixará, nem te desamparará.',
+    fonte: 'Deuteronômio 31:6',
+  },
+  {
+    texto:
+      'Lança o teu cuidado sobre o Senhor, e ele te susterá; nunca permitirá que o justo seja abalado.',
+    fonte: 'Salmos 55:22',
+  },
+  {
+    texto:
+      'Assim resplandeça a vossa luz diante dos homens, para que vejam as vossas boas obras e glorifiquem o vosso Pai, que está nos céus.',
+    fonte: 'Mateus 5:16',
+  },
+  {
+    texto: 'Todas as vossas coisas sejam feitas com caridade.',
+    fonte: '1 Coríntios 16:14',
+  },
+  {
+    texto:
+      'A resposta branda desvia o furor, mas a palavra dura suscita a ira.',
+    fonte: 'Provérbios 15:1',
+  },
+  {
+    texto:
+      'Deleita-te também no Senhor, e ele te concederá o que deseja o teu coração.',
+    fonte: 'Salmos 37:4',
+  },
+  { texto: 'Porque para Deus nada é impossível.', fonte: 'Lucas 1:37' },
+];
+
+export const TIPOS_FRASE = ['filosofia', 'biblia'];
+
+export const FRASES = [
+  ...FILOSOFIA.map(frase => ({ ...frase, tipo: 'filosofia' })),
+  ...BIBLIA.map(frase => ({ ...frase, tipo: 'biblia' })),
+];
+
+// tipo desconhecido cai na filosofia (o padrão de sempre)
+export const frasesDe = (tipo = 'filosofia') => {
+  const certo = TIPOS_FRASE.includes(tipo) ? tipo : 'filosofia';
+  return FRASES.filter(frase => frase.tipo === certo);
+};
+
+// dia do ano → a mesma frase para todo mundo, o dia inteiro.
+// `passo` anda para a próxima ("Mais uma" do Meu Painel 3; só na sessão).
+export const fraseDoDia = (
+  date = new Date(),
+  tipo = 'filosofia',
+  passo = 0
+) => {
+  const lista = frasesDe(tipo);
   const inicio = new Date(date.getFullYear(), 0, 0);
   const dia = Math.floor((date - inicio) / 86400000);
-  return FRASES[dia % FRASES.length];
+  return lista[(dia + passo) % lista.length];
 };

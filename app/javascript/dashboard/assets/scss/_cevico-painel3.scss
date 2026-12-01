@@ -1,0 +1,559 @@
+// ══════════════════════════════════════════════════════════════════════
+// 🧊 MEU PAINEL 3 (item 438, 30/11/2026) — "vidro líquido", limpo e na
+// ponta dos dedos. Pedido dele: ambiente de AÇÃO em cards, cabeçalho
+// enxuto (contatos · agendamentos · conversão + frase), indicadores da
+// jornada em 3 blocos e macroindicadores. Tudo vive sob `.cv-page.p3`
+// (a raiz do InicioPage ganha `p3` quando o estilo é o 3).
+//
+// Regras da casa que este arquivo obedece:
+//  • vidro CRISTALINO: miolo BRANCO no claro e PRETO no escuro, brilho só
+//    na borda; cor só no fio, no ícone e nas pílulas (feedback 19–20/09);
+//  • COR = ORDEM DE TOQUE (item 442, 30/11 noite, ele: "o verde é o que ela
+//    precisa tocar primeiro, o amarelo é menos e o vermelho o menos
+//    prioritário"): quente / morno / frio = VERDE / amarelo / VERMELHO
+//    (era vermelho / amarelo / azul). O verde puxa para o AZUL (teal) para
+//    não virar o par vermelho × verde que o Dr. Henrique confunde, e a
+//    cor vai SEMPRE com ícone + palavra, nunca sozinha;
+//  • título em duas cores, uma frase por linha (30/10);
+//  • nada de `truncate` em nome ou número; número encolhe com o cartão (cqi).
+// ══════════════════════════════════════════════════════════════════════
+
+/* ── a sala: três luzes paradas atrás do vidro (o conteúdo rola por cima) ── */
+.cv-page.p3 {
+  --p3-tinta: #0b1a40;
+  --p3-tinta-2: #475569;
+  --p3-azul: #2563eb;
+  --p3-azul-rgb: 37 99 235;
+  background-color: #eff3fb;
+  background-image:
+    radial-gradient(900px 520px at 6% -8%, rgba(37, 99, 235, 0.2), rgba(37, 99, 235, 0) 62%),
+    radial-gradient(760px 480px at 98% 2%, rgba(14, 165, 233, 0.16), rgba(14, 165, 233, 0) 60%),
+    radial-gradient(860px 560px at 72% 106%, rgba(232, 190, 22, 0.13), rgba(232, 190, 22, 0) 62%);
+  background-repeat: no-repeat;
+}
+.dark .cv-page.p3 {
+  --p3-tinta: #f8fafc;
+  --p3-tinta-2: #a8b3c7;
+  background-color: #060a17;
+  background-image:
+    radial-gradient(900px 520px at 6% -8%, rgba(37, 99, 235, 0.34), rgba(37, 99, 235, 0) 62%),
+    radial-gradient(760px 480px at 98% 2%, rgba(14, 165, 233, 0.22), rgba(14, 165, 233, 0) 60%),
+    radial-gradient(860px 560px at 72% 106%, rgba(232, 190, 22, 0.1), rgba(232, 190, 22, 0) 62%);
+}
+.cv-page.p3 .p3-raiz {
+  color: var(--p3-tinta);
+  container-type: inline-size;
+  container-name: p3;
+}
+.cv-page.p3 .p3-raiz :focus-visible {
+  outline: 2px solid var(--p3-azul);
+  outline-offset: 2px;
+}
+
+/* ── temperatura: a MESMA peça fica quente, morna ou fria ── */
+/* --p3-t-borda = a cor do CONTORNO e dos anéis (retorno dele de 30/11): no
+   claro o amarelo fecha um pouco (#d4a50c) para o fio aparecer no branco */
+.cv-page.p3 .p3-quente { --p3-t: #0d9488; --p3-t-rgb: 13 148 136; --p3-t-letra: #0f766e; --p3-t-borda: 13 148 136; }
+.cv-page.p3 .p3-morno  { --p3-t: #e8be16; --p3-t-rgb: 232 190 22; --p3-t-letra: #8a6a00; --p3-t-borda: 212 165 12; }
+.cv-page.p3 .p3-frio   { --p3-t: #dc2626; --p3-t-rgb: 220 38 38; --p3-t-letra: #b91c1c; --p3-t-borda: 220 38 38; }
+.dark .cv-page.p3 .p3-quente { --p3-t: #14b8a6; --p3-t-rgb: 20 184 166; --p3-t-letra: #5eead4; --p3-t-borda: 20 184 166; }
+.dark .cv-page.p3 .p3-morno  { --p3-t-letra: #fde68a; --p3-t-borda: 232 190 22; }
+.dark .cv-page.p3 .p3-frio   { --p3-t-letra: #fca5a5; --p3-t-borda: 239 68 68; }
+/* verde = toque primeiro · amarelo = depois · vermelho = por último (item 442) */
+/* quem resolve: a IA (azul) ou uma pessoa (roxo) — vai na pílula do motivo */
+.cv-page.p3 .p3-ia    { --p3-m: #2563eb; --p3-m-rgb: 37 99 235; --p3-m-letra: #1e40af; }
+.cv-page.p3 .p3-gente { --p3-m: #7e22ce; --p3-m-rgb: 126 34 206; --p3-m-letra: #6b21a8; }
+.dark .cv-page.p3 .p3-ia    { --p3-m-letra: #bfdbfe; }
+.dark .cv-page.p3 .p3-gente { --p3-m-letra: #e9d5ff; }
+
+/* ── VIDRO: a peça-mãe. Miolo branco/preto, desfoque forte, fio de luz ── */
+.cv-page.p3 .p3-vidro {
+  position: relative;
+  border-radius: 28px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.64) 55%, rgba(255, 255, 255, 0.76));
+  backdrop-filter: blur(26px) saturate(1.7);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 0 26px rgba(255, 255, 255, 0.18),
+    0 1px 1px rgba(11, 26, 64, 0.04),
+    0 24px 46px -28px rgba(11, 26, 64, 0.36);
+}
+/* a borda "molhada": um fio que pega luz em cima e um reflexo azul embaixo */
+.cv-page.p3 .p3-vidro::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.15) 32%, rgb(var(--p3-azul-rgb) / 0.28) 64%, rgba(255, 255, 255, 0.8));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+.dark .cv-page.p3 .p3-vidro {
+  background: linear-gradient(155deg, rgba(9, 12, 24, 0.78), rgba(9, 12, 24, 0.62) 55%, rgba(9, 12, 24, 0.72));
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 26px rgba(255, 255, 255, 0.03),
+    0 24px 46px -28px rgba(0, 0, 0, 0.8);
+}
+.dark .cv-page.p3 .p3-vidro::before {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.04) 32%, rgb(var(--p3-azul-rgb) / 0.4) 64%, rgba(255, 255, 255, 0.3));
+}
+.cv-page.p3 .p3-vidro-pad { padding: 24px; }
+@media (min-width: 640px) {
+  .cv-page.p3 .p3-vidro-pad { padding: 36px; }
+}
+
+/* vidro de CONTRASTE (o lado dos números no cabeçalho): marinho → royal */
+.cv-page.p3 .p3-vidro.p3-vidro-fundo,
+.dark .cv-page.p3 .p3-vidro.p3-vidro-fundo {
+  color: #fff;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.06)),
+    linear-gradient(128deg, #0b1a40 0%, #173a9e 46%, #1d4ed8 78%, #2563eb 100%);
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -16px 36px rgba(255, 255, 255, 0.05),
+    0 28px 50px -28px rgba(11, 26, 64, 0.7);
+}
+/* o número dentro do vidro de contraste: uma lente clara */
+.cv-page.p3 .p3-lente {
+  border-radius: 20px;
+  padding: 16px 18px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  container-type: inline-size;
+}
+.cv-page.p3 button.p3-lente { text-align: left; cursor: pointer; transition: background 0.15s ease, transform 0.15s ease; }
+.cv-page.p3 button.p3-lente:hover { background: rgba(255, 255, 255, 0.2); transform: translateY(-1px); }
+
+/* ── TÍTULOS: duas cores, uma frase por linha ── */
+.cv-page.p3 .p3-titulo {
+  font-size: clamp(1.5rem, 1.1rem + 1.5vw, 2.3rem);
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.022em;
+  color: #0b1a40;
+  text-wrap: balance;
+}
+.cv-page.p3 .p3-titulo .p3-l2 {
+  display: block;
+  font-size: 0.84em;
+  background: linear-gradient(95deg, #1d4ed8, #2563eb 55%, #0ea5e9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.dark .cv-page.p3 .p3-titulo,
+.cv-page.p3 .p3-vidro-fundo .p3-titulo { color: #fff; }
+.dark .cv-page.p3 .p3-titulo .p3-l2,
+.cv-page.p3 .p3-vidro-fundo .p3-titulo .p3-l2 {
+  background: linear-gradient(95deg, #bae6fd, #7dd3fc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.cv-page.p3 .p3-sub { font-size: 0.95rem; line-height: 1.5; color: var(--p3-tinta-2); }
+.cv-page.p3 .p3-vidro-fundo .p3-sub { color: rgba(255, 255, 255, 0.82); }
+.cv-page.p3 .p3-h3 { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.012em; color: var(--p3-tinta); }
+.cv-page.p3 .p3-rotulo { font-size: 0.78rem; font-weight: 600; color: var(--p3-tinta-2); }
+.cv-page.p3 .p3-vidro-fundo .p3-rotulo { color: rgba(255, 255, 255, 0.82); }
+
+/* ── NÚMERO: encolhe com o cartão, nunca corta ── */
+.cv-page.p3 .p3-cq { container-type: inline-size; }
+.cv-page.p3 .p3-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  white-space: nowrap;
+  font-size: clamp(1.5rem, 17cqi, 2.6rem);
+}
+.cv-page.p3 .p3-num-g { font-size: clamp(2rem, 24cqi, 3.6rem); }
+.cv-page.p3 .p3-num-p { font-size: clamp(1.05rem, 11cqi, 1.5rem); }
+/* quando ainda não dá para calcular (base zero): uma frase calma no lugar do número */
+.cv-page.p3 .p3-sem-base { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; opacity: 0.85; }
+
+/* ── grades: metade × metade no computador, empilhado no celular ── */
+.cv-page.p3 .p3-secao { margin-bottom: 40px; }
+.cv-page.p3 .p3-duo { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+/* pela largura do PAINEL (não da janela): com o menu lateral aberto a área útil encolhe */
+@container p3 (min-width: 920px) {
+  .cv-page.p3 .p3-duo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .cv-page.p3 .p3-duo-3-2 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+.cv-page.p3 .p3-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 204px), 1fr)); align-content: start; }
+.cv-page.p3 .p3-quatro { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cv-page.p3 .p3-tres { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr)); }
+
+/* ── CARD DO PACIENTE: conta de temperatura + nome + pílula + 3 botões ── */
+.cv-page.p3 .p3-cartao {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px rgb(var(--p3-t-rgb, 37 99 235) / 0.14),
+    0 12px 24px -18px rgba(11, 26, 64, 0.45);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.cv-page.p3 .p3-cartao:hover,
+.cv-page.p3 .p3-cartao:focus-within {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px rgb(var(--p3-t-rgb, 37 99 235) / 0.4),
+    0 18px 28px -18px rgb(var(--p3-t-rgb, 37 99 235) / 0.55);
+}
+.dark .cv-page.p3 .p3-cartao {
+  background: rgba(7, 9, 18, 0.86);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 1px rgb(var(--p3-t-rgb, 37 99 235) / 0.3),
+    0 12px 24px -18px rgba(0, 0, 0, 0.8);
+}
+/* contorno pela temperatura (retorno dele de 30/11: "uma cor um pouco mais
+   contrastante de cada card, talvez um contorno: vermelho, amarelo e azul").
+   Fio de 2px na cor, um véu leve da cor só no topo (o miolo continua branco
+   no claro e preto no escuro) e sombra colorida ao passar o mouse. Card sem
+   temperatura (Conversas 2.0, só leitura) fica como antes. */
+.cv-page.p3 .p3-cartao:is(.p3-quente, .p3-morno, .p3-frio) {
+  padding: 13px;
+  border: 2px solid rgb(var(--p3-t-borda) / 0.7);
+  background:
+    linear-gradient(180deg, rgb(var(--p3-t-rgb) / 0.1), rgb(var(--p3-t-rgb) / 0) 64px),
+    rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 12px 24px -18px rgba(11, 26, 64, 0.45);
+}
+.cv-page.p3 .p3-cartao:is(.p3-quente, .p3-morno, .p3-frio):hover,
+.cv-page.p3 .p3-cartao:is(.p3-quente, .p3-morno, .p3-frio):focus-within {
+  border-color: rgb(var(--p3-t-borda) / 0.95);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 18px 30px -16px rgb(var(--p3-t-borda) / 0.6);
+}
+.dark .cv-page.p3 .p3-cartao:is(.p3-quente, .p3-morno, .p3-frio) {
+  border-color: rgb(var(--p3-t-borda) / 0.75);
+  background:
+    linear-gradient(180deg, rgb(var(--p3-t-rgb) / 0.14), rgb(var(--p3-t-rgb) / 0) 64px),
+    rgba(7, 9, 18, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 24px -18px rgba(0, 0, 0, 0.8);
+}
+.dark .cv-page.p3 .p3-cartao:is(.p3-quente, .p3-morno, .p3-frio):hover,
+.dark .cv-page.p3 .p3-cartao:is(.p3-quente, .p3-morno, .p3-frio):focus-within {
+  border-color: rgb(var(--p3-t-borda) / 1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 18px 30px -16px rgb(var(--p3-t-borda) / 0.55);
+}
+/* o card já visto fica com o fio mais fraco */
+.cv-page.p3 .p3-cartao.p3-cartao-visto:is(.p3-quente, .p3-morno, .p3-frio) { border-color: rgb(var(--p3-t-borda) / 0.3); }
+.cv-page.p3 .p3-cartao-visto { opacity: 0.72; }
+.cv-page.p3 .p3-cartao-nome { font-size: 0.95rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.cv-page.p3 .p3-cartao-meta { font-size: 0.72rem; color: var(--p3-tinta-2); line-height: 1.3; }
+/* a "conta" de temperatura: quadradinho com o ícone (chama, sol, floco) */
+.cv-page.p3 .p3-conta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  color: var(--p3-t-letra);
+  background: rgb(var(--p3-t-rgb) / 0.15);
+  border: 1px solid rgb(var(--p3-t-rgb) / 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.cv-page.p3 .p3-conta-p { width: 26px; height: 26px; border-radius: 9px; }
+.dark .cv-page.p3 .p3-conta { background: rgb(var(--p3-t-rgb) / 0.24); box-shadow: none; }
+
+/* ── PÍLULAS: o estágio em poucas palavras ── */
+.cv-page.p3 .p3-pilula {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--p3-m-letra, var(--p3-t-letra));
+  background: rgb(var(--p3-m-rgb, var(--p3-t-rgb)) / 0.12);
+  border: 1px solid rgb(var(--p3-m-rgb, var(--p3-t-rgb)) / 0.32);
+}
+.cv-page.p3 .p3-pilula-temp {
+  color: var(--p3-t-letra);
+  background: rgb(var(--p3-t-rgb) / 0.14);
+  border-color: rgb(var(--p3-t-rgb) / 0.4);
+}
+.dark .cv-page.p3 .p3-pilula { background: rgb(var(--p3-m-rgb, var(--p3-t-rgb)) / 0.24); }
+.dark .cv-page.p3 .p3-pilula-temp { background: rgb(var(--p3-t-rgb) / 0.24); }
+
+/* ── BOTÕES redondos do card (balão, ir à conversa, visto) ── */
+.cv-page.p3 .p3-botao {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--p3-tinta);
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgb(var(--p3-azul-rgb) / 0.24);
+  box-shadow: inset 0 1px 0 #fff;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.cv-page.p3 .p3-botao:hover { background: rgb(var(--p3-azul-rgb) / 0.12); transform: translateY(-1px); }
+.cv-page.p3 .p3-botao:disabled { opacity: 0.5; cursor: default; transform: none; }
+.cv-page.p3 .p3-botao-principal {
+  color: #fff;
+  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 16px -8px rgb(var(--p3-azul-rgb) / 0.8);
+}
+.cv-page.p3 .p3-botao-principal:hover { background: linear-gradient(135deg, #1e40af, #2563eb); }
+.dark .cv-page.p3 .p3-botao:not(.p3-botao-principal) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: none;
+}
+.cv-page.p3 .p3-vidro-fundo .p3-botao:not(.p3-botao-principal) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* ── chavinha de vidro (Filosofia | Bíblia · Quentes | Mornos | Frios) ── */
+.cv-page.p3 .p3-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgb(var(--p3-azul-rgb) / 0.08);
+  border: 1px solid rgb(var(--p3-azul-rgb) / 0.16);
+}
+.cv-page.p3 .p3-seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--p3-tinta-2);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.cv-page.p3 .p3-seg-item:hover { color: var(--p3-tinta); }
+.cv-page.p3 .p3-seg-item[aria-pressed='true'],
+.cv-page.p3 .p3-seg-item.p3-seg-on {
+  color: var(--p3-tinta);
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(11, 26, 64, 0.12), 0 6px 12px -8px rgba(11, 26, 64, 0.4);
+}
+.dark .cv-page.p3 .p3-seg { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.12); }
+.dark .cv-page.p3 .p3-seg-item[aria-pressed='true'],
+.dark .cv-page.p3 .p3-seg-item.p3-seg-on { color: #fff; background: rgba(255, 255, 255, 0.16); box-shadow: none; }
+.cv-page.p3 .p3-vidro-fundo .p3-seg { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.22); }
+.cv-page.p3 .p3-vidro-fundo .p3-seg-item { color: rgba(255, 255, 255, 0.8); }
+.cv-page.p3 .p3-vidro-fundo .p3-seg-item[aria-pressed='true'] { color: #0b1a40; background: #fff; }
+
+/* ── TERMÔMETRO: a régua quente → morno → frio (cada trecho é um botão) ── */
+.cv-page.p3 .p3-termo { display: flex; gap: 4px; height: 18px; }
+.cv-page.p3 .p3-termo-trecho {
+  min-width: 18px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgb(var(--p3-t-rgb) / 0.86), var(--p3-t));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 6px 12px -8px rgb(var(--p3-t-rgb) / 0.9);
+  cursor: pointer;
+  transition: flex-grow 0.35s ease, opacity 0.15s ease;
+}
+.cv-page.p3 .p3-termo-trecho.p3-apagado { opacity: 0.28; }
+.cv-page.p3 .p3-termo-vazio { flex: 1; border-radius: 9999px; background: rgb(var(--p3-azul-rgb) / 0.1); }
+
+/* ── ANEL do jogo: quanto do dia já foi resolvido (--p3-p de 0 a 100) ── */
+.cv-page.p3 .p3-anel {
+  --p3-p: 0;
+  position: relative;
+  flex: none;
+  width: 96px;
+  height: 96px;
+  border-radius: 9999px;
+  background: conic-gradient(var(--p3-anel-cor, #2563eb) calc(var(--p3-p) * 1%), rgb(var(--p3-azul-rgb) / 0.13) 0);
+  display: grid;
+  place-items: center;
+}
+.cv-page.p3 .p3-anel::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border-radius: inherit;
+  background: #fff;
+  box-shadow: inset 0 1px 3px rgba(11, 26, 64, 0.12);
+}
+.dark .cv-page.p3 .p3-anel::before { background: #0a0e1c; }
+.cv-page.p3 .p3-anel > * { position: relative; }
+/* anel pequeno de uma temperatura (jogo do dia de TODOS, retorno dele de 30/11) */
+.cv-page.p3 .p3-anel-p { width: 56px; height: 56px; }
+.cv-page.p3 .p3-anel-p::before { inset: 7px; }
+.cv-page.p3 .p3-anel-temp {
+  background: conic-gradient(rgb(var(--p3-t-borda)) calc(var(--p3-p) * 1%), rgb(var(--p3-t-rgb) / 0.16) 0);
+}
+
+/* ── BLOCO DE FUNIL (Indicadores): 4 etapas + o cartão das conversões ── */
+.cv-page.p3 .p3-etapa {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 20px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgb(var(--p3-azul-rgb) / 0.14);
+  box-shadow: inset 0 1px 0 #fff;
+  container-type: inline-size;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.cv-page.p3 button.p3-etapa { cursor: pointer; }
+.cv-page.p3 button.p3-etapa:hover { transform: translateY(-2px); border-color: rgb(var(--p3-azul-rgb) / 0.45); }
+.cv-page.p3 .p3-etapa-on { border-color: var(--p3-azul); box-shadow: inset 0 1px 0 #fff, 0 0 0 3px rgb(var(--p3-azul-rgb) / 0.14); }
+.dark .cv-page.p3 .p3-etapa { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.12); box-shadow: none; }
+.cv-page.p3 .p3-etapa-n {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+}
+.cv-page.p3 .p3-conv {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 24px;
+  color: #fff;
+  background: linear-gradient(150deg, #0b1a40, #1d4ed8 70%, #2563eb);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 22px 36px -24px rgba(11, 26, 64, 0.8);
+  container-type: inline-size;
+}
+.cv-page.p3 .p3-conv-linha {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 0.8rem;
+}
+.cv-page.p3 .p3-conv-linha strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* variação contra o período anterior: seta + palavra, azul sobe / laranja desce */
+.cv-page.p3 .p3-var { display: inline-flex; align-items: center; gap: 3px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.cv-page.p3 .p3-var-sobe { color: #1d4ed8; }
+.cv-page.p3 .p3-var-desce { color: #c2410c; }
+.cv-page.p3 .p3-var-igual { color: var(--p3-tinta-2); }
+.dark .cv-page.p3 .p3-var-sobe,
+.cv-page.p3 .p3-conv .p3-var-sobe { color: #bae6fd; }
+.dark .cv-page.p3 .p3-var-desce,
+.cv-page.p3 .p3-conv .p3-var-desce { color: #fdba74; }
+
+/* ── linha simples de lista (macroindicadores, custos, faixas do NPS) ── */
+.cv-page.p3 .p3-linha {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgb(var(--p3-azul-rgb) / 0.1);
+  font-size: 0.88rem;
+}
+.cv-page.p3 .p3-linha:last-child { border-bottom: 0; }
+.cv-page.p3 .p3-linha strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cv-page.p3 .p3-barra { height: 10px; border-radius: 9999px; background: rgb(var(--p3-azul-rgb) / 0.1); overflow: hidden; }
+.cv-page.p3 .p3-barra > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #1d4ed8, #38bdf8); transition: width 0.4s ease; }
+
+/* ── dica curtinha da coluna de ajuda ── */
+.cv-page.p3 .p3-dica {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgb(var(--p3-t-rgb, var(--p3-azul-rgb)) / 0.08);
+  border: 1px solid rgb(var(--p3-t-rgb, var(--p3-azul-rgb)) / 0.22);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+/* cartõezinhos de orientação da coluna de ajuda (P3Ajuda): no escuro o miolo
+   fica quase preto; o "para este caso" mantém a cor da temperatura */
+.dark .cv-page.p3 .p3a-orient { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.12); }
+.dark .cv-page.p3 .p3a-orient-caso:is(.p3-quente, .p3-morno, .p3-frio) { background: rgb(var(--p3-t-rgb) / 0.12); border-color: rgb(var(--p3-t-borda) / 0.6); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-page.p3 .p3-cartao,
+  .cv-page.p3 .p3-botao,
+  .cv-page.p3 .p3-etapa,
+  .cv-page.p3 .p3-lente,
+  .cv-page.p3 .p3-termo-trecho,
+  .cv-page.p3 .p3-barra > span { transition: none; }
+  .cv-page.p3 .p3-cartao:hover,
+  .cv-page.p3 .p3-botao:hover,
+  .cv-page.p3 button.p3-etapa:hover { transform: none; }
+}
+
+/* ── item 442 (30/11 noite) ──────────────────────────────────────────── */
+/* "Ver como a equipe" (só o administrador vê): ligado, a chavinha acende
+   como pílula branca no vidro de contraste do cabeçalho */
+.cv-page.p3 .p3-vidro-fundo .p3-botao.p3a-equipe[aria-pressed='true'] {
+  color: #0b1a40;
+  background: #fff;
+  border-color: #fff;
+}
+/* orientações: os três cartões da ORDEM DE TOQUE (verde 1º, amarelo 2º,
+   vermelho 3º) mantêm a cor da temperatura também no escuro */
+.dark .cv-page.p3 .p3a-orient.p3a-orient-temp {
+  background: linear-gradient(160deg, rgb(var(--p3-t-rgb) / 0.18), rgb(var(--p3-t-rgb) / 0.05) 70%);
+  border-color: rgb(var(--p3-t-borda) / 0.55);
+}
+.dark .cv-page.p3 .p3a-orient.p3a-orient-temp[aria-pressed='true'] { border-color: rgb(var(--p3-t-borda) / 1); }
