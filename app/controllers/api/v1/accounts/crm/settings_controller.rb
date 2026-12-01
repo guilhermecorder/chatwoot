@@ -7,7 +7,7 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
   # 🍎🍊 paletas do Meu Painel (rodada 162): iMac G3 + frutas da Apple; e os
   # blocos da tela que aceitam paleta própria — só chaves conhecidas entram
   PALETTE_KEYS = %w[bondi blueberry strawberry lime tangerine grape graphite
-                    laranja limao melancia uva kiwi coco pessego cereja abacate mirtilo].freeze
+                    laranja limao melancia uva kiwi coco pessego cereja abacate mirtilo life].freeze
   # escopos de paleta dos Relatórios/Dashboards (rodada 163) — além dos painéis
   REPORT_PALETTE_SCOPES = %w[report:crm report:campanhas report:funil report:medicos report:agentes
                              report:agenda report:meta report:google report:whatsapp report:etiquetas

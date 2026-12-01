@@ -28,6 +28,12 @@ RSpec.describe 'CRM settings — paletas por tela', type: :request do
     expect(saved).not_to have_key('report:x') # fixo sem paleta válida = cor do dia sem bloco = nada a guardar
   end
 
+  # 🟠⚫ 01/12: a paleta da LIFE (carvão e laranja) entra na lista do servidor
+  it 'aceita a paleta life fixa para todas as telas' do
+    saved = save('*' => { mode: 'fixed', key: 'life' })
+    expect(saved['*']).to eq('mode' => 'fixed', 'key' => 'life', 'blocks' => {})
+  end
+
   it 'mescla tela a tela e null apaga só aquela tela', :aggregate_failures do
     save('report:segmentacao' => { mode: 'fixed', key: 'lime' }, '*' => { mode: 'salad' })
     saved = save('report:segmentacao' => nil)
