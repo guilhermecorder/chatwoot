@@ -465,6 +465,7 @@ const DEFAULT_MENU_ORDER = [
   'Business',
   'Negocios',
   'Inicio',
+  'Inicio Aquisicao', // 🧭 item 446
   'CRM',
   'Reports',
   'Strategy',
@@ -497,6 +498,7 @@ const DEFAULT_MENU_ORDER = [
 // Agenda | Metas | Respostas prontas — depois os extras/concedidos.
 const AGENT_MENU_ORDER = [
   'Inicio',
+  'Inicio Aquisicao', // 🧭 item 446
   'CRM',
   'Conversation',
   'Cevico Conversas2',
@@ -629,6 +631,7 @@ const MENU_LAYOUT = [
   { solo: 'Business' }, // 👑 27/09: a mesa do dono, acima de tudo (só admin)
   { solo: 'Negocios' }, // 🏢 21/10: os negócios do dono (só MEUS_NEGOCIOS_DONOS)
   { solo: 'Inicio' }, // como está meu dia?
+  { solo: 'Inicio Aquisicao' }, // 🧭 item 446: de onde vem cada pessoa?
   {
     name: 'group:atendimento', // quem eu atendo agora?
     // 23/09: laranja (o verde ficava repetido 3x com Conversas e Chamadas)
@@ -876,6 +879,7 @@ const MENU_CATEGORY = {
   Business: 'amarelo',
   Negocios: 'amarelo',
   Inicio: 'amarelo',
+  'Inicio Aquisicao': 'amarelo',
   'group:atendimento': 'azul',
   CRM: 'azul',
   Tasks: 'azul',
@@ -1171,6 +1175,14 @@ const menuItems = computed(() => {
       to: accountScopedRoute('inicio_home'),
       getterKeys: { count: 'crm/getRadarAlertCount' },
       countVariant: 'radar', // verde dopamine, igual ao badge — pulsando
+    },
+    // 🧭 item 446: Meu Painel · Aquisição — de onde vem cada pessoa, quanto
+    // custou e quanto voltou (administrador ou nó inicio.aquisicao)
+    {
+      name: 'Inicio Aquisicao',
+      label: 'Painel Aquisição',
+      icon: 'i-lucide-target',
+      to: accountScopedRoute('inicio_aquisicao'),
     },
     // CRM em primeiro — é o hub de atendimento
     {

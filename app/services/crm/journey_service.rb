@@ -140,6 +140,12 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
     }
   end
 
+  # 🧭 item 446: os MESMOS acontecimentos de uma etapa (ou desvio), com QUEM ao lado da
+  # data — [[contact_id, data], …], uma linha por unidade contada (a origem em todos os indicadores)
+  def events(key, since = @since, until_at = @until_at)
+    events_for(key, since, until_at)
+  end
+
   private
 
   attr_reader :account, :lens
@@ -252,33 +258,37 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
   end
 
   # ── os acontecimentos de cada etapa: uma data por unidade contada ─────────
-  def times_for(key, since, until_at) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity
+  def times_for(key, since, until_at)
+    events_for(key, since, until_at).map(&:last)
+  end
+
+  def events_for(key, since, until_at) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity
     case key
     when 'chegaram'
-      Crm::LeadsUniverse.scope(account, since, until_at, lens: lens).pluck('contacts.created_at')
+      Crm::LeadsUniverse.scope(account, since, until_at, lens: lens).pluck('contacts.id', 'contacts.created_at')
     when 'conversaram'
-      lens.inboxes(account.conversations.where(created_at: since..until_at)).pluck('conversations.created_at')
+      lens.inboxes(account.conversations.where(created_at: since..until_at)).pluck('conversations.contact_id', 'conversations.created_at')
     when 'orcamento' then first_entry_per_person(budget_logs(since, until_at))
     when 'agendaram'
       first_entry_per_person(Crm::BookingRate.entries(account, since, until_at, lens: lens).joins(crm_contact: :contact))
-    when 'confirmaram' then consultas_todas.where(confirmed_at: since..until_at).pluck(:confirmed_at)
-    when 'compareceram' then consultas_do(since, until_at).where(attendance: 'attended').pluck(:due_at)
+    when 'confirmaram' then consultas_todas.where(confirmed_at: since..until_at).pluck(:contact_id, :confirmed_at)
+    when 'compareceram' then consultas_do(since, until_at).where(attendance: 'attended').pluck(:contact_id, :due_at)
     when 'indicacoes'
-      consultas_do(since, until_at).where(attendance: 'attended', surgery_indication: 'indicated').pluck(:due_at)
-    when 'fecharam' then fecharam_scope(since, until_at).pluck(:created_at)
+      consultas_do(since, until_at).where(attendance: 'attended', surgery_indication: 'indicated').pluck(:contact_id, :due_at)
+    when 'fecharam' then fecharam_scope(since, until_at).pluck(:contact_id, :created_at)
     when 'operaram' then first_entry_per_person(surgery_done_logs(since, until_at))
-    when 'pos_op' then consultas_do(since, until_at).where(modality: 'pos_op').pluck(:due_at)
-    when *EVALUATION_STEPS.map(&:first) then evaluation_times(key, since, until_at)
-    else detour_times(key, since, until_at)
+    when 'pos_op' then consultas_do(since, until_at).where(modality: 'pos_op').pluck(:contact_id, :due_at)
+    when *EVALUATION_STEPS.map(&:first) then evaluation_events(key, since, until_at)
+    else detour_events(key, since, until_at)
     end
   end
 
-  def detour_times(key, since, until_at)
+  def detour_events(key, since, until_at)
     case key
-    when 'marcadas' then marcadas_na_agenda(since, until_at).pluck(:created_at)
-    when 'faltas' then consultas_do(since, until_at).where(attendance: 'missed').pluck(:due_at)
-    when 'reagendamentos' then rescheduled_times(since, until_at)
-    when 'cancelamentos' then consultas_todas.where(canceled_at: since..until_at).pluck(:canceled_at)
+    when 'marcadas' then marcadas_na_agenda(since, until_at).pluck(:contact_id, :created_at)
+    when 'faltas' then consultas_do(since, until_at).where(attendance: 'missed').pluck(:contact_id, :due_at)
+    when 'reagendamentos' then rescheduled_events(since, until_at)
+    when 'cancelamentos' then consultas_todas.where(canceled_at: since..until_at).pluck(:contact_id, :canceled_at)
     else []
     end
   end
@@ -291,9 +301,9 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
   end
 
   # a 1ª remarcação de cada consulta dentro do período (carimbo próprio, nunca o updated_at)
-  def rescheduled_times(since, until_at)
-    consultas_todas.where(RESCHEDULED_SQL, s: since, u: until_at).select(:id, :comments, :rescheduled_count).map do |task|
-      task.rescheduled_times.select { |at| at.between?(since, until_at) }.min || since
+  def rescheduled_events(since, until_at)
+    consultas_todas.where(RESCHEDULED_SQL, s: since, u: until_at).select(:id, :contact_id, :comments, :rescheduled_count).map do |task|
+      [task.contact_id, task.rescheduled_times.select { |at| at.between?(since, until_at) }.min || since]
     end
   end
 
@@ -301,7 +311,7 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
   def first_entry_per_person(logs)
     logs.joins(:crm_contact).reorder('crm_contact_stage_logs.entered_at')
         .pluck('crm_contacts.contact_id', 'crm_contact_stage_logs.entered_at')
-        .uniq(&:first).map(&:last)
+        .uniq(&:first)
   end
 
   def budget_logs(since, until_at)
@@ -343,14 +353,14 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
     consultas_do(since, until_at).primeira_consulta.where("tasks.title IS NULL OR tasks.title NOT LIKE '⚠️%'")
   end
 
-  def evaluation_times(key, since, until_at)
+  def evaluation_events(key, since, until_at)
     scope = avaliacoes_do(since, until_at)
     scope = case key
             when 'confirmaram_av' then scope.where.not(confirmed_at: nil)
             when 'compareceram_av' then scope.where(attendance: 'attended')
             else scope.where(attendance: 'missed')
             end
-    scope.pluck(:due_at)
+    scope.pluck(:contact_id, :due_at)
   end
 
   # as MESMAS avaliações do período — as taxas nunca passam de 100%

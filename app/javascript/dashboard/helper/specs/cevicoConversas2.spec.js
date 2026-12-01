@@ -159,9 +159,9 @@ describe('cevicoConversas2', () => {
     });
     it('dá a cor de orientação de cada grupo: verde, IA e vermelho', () => {
       expect(gruposDaEtapa(ETAPA_NOVO).map(g => g.tom)).toEqual([
-        'verde',
+        'quente',
         'ia',
-        'vermelho',
+        'frio',
       ]);
       expect(gruposDaEtapa(ETAPA_AGENDOU).map(g => g.tom)).toEqual(['marca']);
     });

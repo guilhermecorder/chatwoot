@@ -1,6 +1,10 @@
 # 📋 TRIAGEM (item 439): a LINHA da tela para cada conversa devolvida.
 # Só aqui o sistema lê nome, caixa e o trecho da última mensagem, e só das
 # linhas que vão para a tela (no máximo 200 por pedido), em 4 consultas.
+# 🧭 item 445 (01/12, ele: "preciso do bonequinho, das informações, do
+# ambiente do CRM que a pessoa tá, o estágio"): cada linha leva também o funil
+# e a coluna do CRM (o card mais recente, a regra da casa) e quem é o
+# responsável pela conversa (nome e foto), em mais 3 consultas pequenas.
 class Crm::Triage::RowBuilder
   SNIPPET_CHARS = 140
   ATTACHMENT_WORDS = {
@@ -18,6 +22,7 @@ class Crm::Triage::RowBuilder
     return [] if @items.empty?
 
     load_lookups
+    load_crm_lookups
     @items.map { |item| row(item) }
   end
 
@@ -38,6 +43,27 @@ class Crm::Triage::RowBuilder
     end
   end
 
+  # coluna e funil do CRM (pelo stage_id que a triagem já leu) + responsável
+  def load_crm_lookups
+    stage_ids = @items.filter_map { |i| i.fact.stage_id }.uniq
+    @stages = Crm::Stage.joins(:pipeline).where(id: stage_ids)
+                        .pluck(:id, :name, :color, 'crm_pipelines.name')
+                        .to_h { |id, name, color, funil| [id, { etapa: name, cor: color, funil: funil }] }
+    @assignees = assignee_lookup
+  end
+
+  def assignee_lookup
+    assignees = Conversation.where(id: @items.map { |i| i.fact.id }).where.not(assignee_id: nil).pluck(:id, :assignee_id).to_h
+    users = User.where(id: assignees.values.uniq).includes(avatar_attachment: :blob).index_by(&:id)
+    assignees.transform_values { |user_id| person_json(users[user_id]) }
+  end
+
+  def person_json(user)
+    return nil if user.nil?
+
+    { id: user.id, nome: user.available_name.presence || user.name, foto: user.avatar_url.presence }
+  end
+
   def row(item) # rubocop:disable Metrics/AbcSize
     fact = item.fact
     inbox_name, channel_type = @inboxes[fact.inbox_id]
@@ -52,7 +78,8 @@ class Crm::Triage::RowBuilder
       quem_falou: item.quem_falou, ultima_msg: snippet(fact.last_public_id),
       ultima_at: iso([fact.last_in_at, fact.last_out_at].compact.max),
       teve_pessoa: fact.teve_pessoa == true, ia_ativa: item.ia_ativa == true, caso_vigia: item.caso_vigia == true,
-      proximo_toque: iso(item.proximo_toque), visto_por: item.visto_por, visto_at: item.visto_at
+      proximo_toque: iso(item.proximo_toque), visto_por: item.visto_por, visto_at: item.visto_at,
+      crm: @stages[fact.stage_id], responsavel: @assignees[fact.id]
     }
   end
 

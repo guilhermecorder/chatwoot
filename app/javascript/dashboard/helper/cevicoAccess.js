@@ -15,6 +15,7 @@ export const LEVEL_RANK = { none: 0, view: 1, edit: 2 };
 
 export const ROUTE_NODES = {
   inicio_home: 'inicio',
+  inicio_aquisicao: 'inicio.aquisicao', // 🧭 item 446: Meu Painel · Aquisição
   crm_board: 'crm',
   crm_journey: 'crm.jornada',
   crm_calls: 'chamadas',
@@ -84,6 +85,7 @@ export const ROUTE_NODES = {
 export const MENU_NODES = {
   Business: 'empresario',
   Inicio: 'inicio',
+  'Inicio Aquisicao': 'inicio.aquisicao', // 🧭 item 446
   CRM: 'crm',
   Conversation: 'conversas',
   'Cevico Conversas2': 'conversas', // ✨ item 439

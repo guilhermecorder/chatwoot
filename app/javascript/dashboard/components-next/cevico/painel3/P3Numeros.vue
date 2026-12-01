@@ -7,6 +7,9 @@
 // Busca: a jornada (sempre), os custos (só com o nó `cifrao`, item 442;
 // 403 = sem custos, em silêncio), a satisfação e o número de mensagens do WhatsApp.
 // Resposta de um pedido antigo (trocou o período no meio) é jogada fora.
+// 🧭 item 446: e o "De onde vieram" de todas as gavetas (crm/acquisition/
+// origin, mesmos parâmetros da jornada). Só na lente CEVICO (o endpoint conta
+// só a CEVICO); falhou ou 403 = a seção some das gavetas, em silêncio.
 import { ref, computed, watch } from 'vue';
 import CrmAPI from 'dashboard/api/crm';
 import PeriodRuler from 'dashboard/components-next/cevico/PeriodRuler.vue';
@@ -68,6 +71,8 @@ const custoCarregando = ref(false);
 const satisfacao = ref(null);
 const satisfacaoCarregando = ref(false);
 const mensagensWa = ref(null);
+const origem = ref(null);
+const origemCarregando = ref(false);
 
 let seq = 0;
 const carregar = () => {
@@ -94,6 +99,27 @@ const carregar = () => {
     .finally(() => {
       if (atual()) carregando.value = false;
     });
+
+  // 🧭 item 446: de onde vieram as pessoas de cada etapa
+  origem.value = null;
+  const pedirOrigem = CrmAPI.getAcquisitionOrigin;
+  const querOrigem =
+    (!props.source || props.source === 'cevico') &&
+    typeof pedirOrigem === 'function';
+  origemCarregando.value = querOrigem;
+  if (querOrigem) {
+    Promise.resolve()
+      .then(() => pedirOrigem.call(CrmAPI, comBase))
+      .then(({ data }) => {
+        if (atual()) origem.value = data?.etapas ? data : null;
+      })
+      .catch(() => {
+        // 404/403/falha: a seção não aparece
+      })
+      .finally(() => {
+        if (atual()) origemCarregando.value = false;
+      });
+  }
 
   // custos: o Financeiro não olha a fonte (é o gasto da CEVICO)
   custo.value = null;
@@ -210,6 +236,8 @@ const fonteCevico = computed(() => !props.source || props.source === 'cevico');
           :bloco="b"
           :journey="journey"
           :rodape="b.key === 'aquisicao' ? rodapeWa : ''"
+          :origem="origem"
+          :origem-carregando="origemCarregando"
         />
       </div>
 

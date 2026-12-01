@@ -440,4 +440,23 @@ RSpec.describe Crm::Triage do
       expect(triage.rows(fila: 'follow_up', sub: 'sem_resposta')[:total]).to eq(1)
     end
   end
+
+  # 🧭 item 445: a linha leva a coluna do CRM e o responsável pela conversa
+  describe 'coluna do CRM e responsável na linha' do
+    it 'traz funil, coluna e cor do card e o nome de quem cuida', :aggregate_failures do
+      contact = new_contact('Bia Lima')
+      Crm::Contact.create!(contact: contact, pipeline: pipeline, stage: orcamento)
+      conversation = talk([[:in, 'Oi, quero saber o valor', 30]], contact: contact)
+      conversation.update!(assignee: user)
+      row = row_of(conversation)
+      expect(row[:crm]).to eq(etapa: 'Envio de Orçamento', funil: 'Funil CEVICO', cor: orcamento.color)
+      expect(row[:responsavel]).to include(id: user.id, nome: user.available_name)
+    end
+
+    it 'sem card e sem responsável: os dois vêm vazios', :aggregate_failures do
+      row = row_of(talk([[:in, 'Oi', 30]]))
+      expect(row[:crm]).to be_nil
+      expect(row[:responsavel]).to be_nil
+    end
+  end
 end

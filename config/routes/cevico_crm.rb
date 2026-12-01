@@ -439,6 +439,12 @@ namespace :crm do
     # 🎂 item 331: aniversário da pessoa logada
     post :birthday
   end
+  # 🧭 item 446: origem em todos os indicadores + Meu Painel · Aquisição (campanhas e R$)
+  resource :acquisition, only: [], controller: 'acquisition' do
+    get :origin
+    get :board
+    get :detail
+  end
   resource :campaigns_dashboard, only: [:show], controller: 'campaigns_dashboards'
   resource :automations_dashboard, only: [:show], controller: 'automations_dashboards'
   resource :doctors_dashboard, only: [:show], controller: 'doctors_dashboards' do

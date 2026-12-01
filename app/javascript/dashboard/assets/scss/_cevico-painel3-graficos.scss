@@ -92,6 +92,13 @@
   .p3g-tom-temp .p3g-anel-trilho {
     stroke: rgb(var(--p3g-cor-rgb) / 0.16);
   }
+  /* 🟢 item 447 (01/12, ele: "o jogo do dia você pode deixar um verde
+     WhatsApp, bem verde de positivo"): o anel grande do Jogo do dia */
+  .p3g-tom-verde {
+    --p3g-cor: #1ebe5d;
+    --p3g-cor-clara: #86efac;
+    --p3g-cor-rgb: 30 190 93;
+  }
   .p3g-anel-miolo {
     position: absolute;
     inset: 0;
@@ -202,6 +209,11 @@
     --p3g-cor: rgb(var(--p3-t-borda, 96 165 250));
     --p3g-cor-clara: color-mix(in srgb, var(--p3-t, #60a5fa) 60%, #fff);
     --p3g-cor-rgb: var(--p3-t-rgb, 96 165 250);
+  }
+  .p3g-tom-verde {
+    --p3g-cor: #25d366;
+    --p3g-cor-clara: #86efac;
+    --p3g-cor-rgb: 37 211 102;
   }
   .p3g-anel-trilho {
     stroke: rgb(var(--p3g-cor-rgb) / 0.18);

@@ -19,18 +19,24 @@ export const TEMPERATURAS = ['quente', 'morno', 'frio'];
 // (i-lucide-gem): o alvo e as faíscas já são da IA na Conversas 2.0.
 // `vazio` = a frase da lista sem ninguém (concorda em gênero: "Nenhuma
 // oportunidade aqui.").
+// 🔥 item 445 (01/12/2026, ele: "vamos manter o padrão. O foguinho é o
+// quente, o gelinho é o frio. O frio eu deixaria até um cinza… e alguma
+// outra coisa amarela [para o morno]… o sol não é uma boa… tipo um
+// chazinho, xicrinha"): volta o QUENTE com foguinho vermelho, morno com
+// xícara amarela e frio com gelinho cinza. Vale para o Painel 3 e a
+// Conversas 2.0 (a ordem de toque continua: quente → morno → frio).
 export const TEMP_INFO = {
   quente: {
-    rotulo: 'Oportunidade',
-    plural: 'Oportunidades',
-    icone: 'i-lucide-gem',
+    rotulo: 'Quente',
+    plural: 'Quentes',
+    icone: 'i-lucide-flame',
     classe: 'p3-quente',
-    vazio: 'Nenhuma oportunidade aqui.',
+    vazio: 'Nenhum quente aqui.',
   },
   morno: {
     rotulo: 'Morno',
     plural: 'Mornos',
-    icone: 'i-lucide-sun',
+    icone: 'i-lucide-coffee',
     classe: 'p3-morno',
     vazio: 'Nenhum morno aqui.',
   },
@@ -214,7 +220,7 @@ export const ORIENTACAO_TEMP = {
 // = 2º; frio = vermelho = 3º. O número vai junto da cor, do ícone e da
 // palavra (nunca só a cor).
 export const ORDEM_TOQUE = {
-  quente: { ordem: 1, titulo: 'Oportunidades primeiro' },
+  quente: { ordem: 1, titulo: 'Quentes primeiro' },
   morno: { ordem: 2, titulo: 'Mornos depois' },
   frio: { ordem: 3, titulo: 'Frios por último' },
 };

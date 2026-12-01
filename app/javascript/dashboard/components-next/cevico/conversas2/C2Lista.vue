@@ -10,6 +10,7 @@
 import { computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import P3CardPaciente from 'dashboard/components-next/cevico/painel3/P3CardPaciente.vue';
+import C2Crm from 'dashboard/components-next/cevico/conversas2/C2Crm.vue';
 import { TEMPERATURAS, TEMP_INFO } from 'dashboard/helper/cevicoPainel3';
 import {
   FILAS,
@@ -242,11 +243,16 @@ const cliqueNoCard = (row, event) => {
             <!-- retorno de 30/11: a pílula vermelha dentro do card verde
                  confundia; agora é neutra e de alto contraste (escura no
                  claro, clara no escuro), com ícone de alerta -->
-            <template v-if="row.fila === 'sem_atendimento'" #selo>
-              <span class="c2-alerta self-start">
+            <!-- item 445: a coluna do CRM e o responsável, sempre -->
+            <template #selo>
+              <span
+                v-if="row.fila === 'sem_atendimento'"
+                class="c2-alerta self-start"
+              >
                 <span class="i-lucide-triangle-alert" aria-hidden="true" />
                 Ninguém respondeu
               </span>
+              <C2Crm :row="row" />
             </template>
           </P3CardPaciente>
         </div>

@@ -185,7 +185,7 @@ const fatias = computed(() => {
           <b class="tabular-nums">{{ contagem[t] || 0 }}</b>
         </button>
       </div>
-      <p class="p3-sub m-0">Comece pelas oportunidades.</p>
+      <p class="p3-sub m-0">Comece pelos mais quentes.</p>
     </section>
 
     <!-- 2. JOGO DO DIA (todos os casos) -->
@@ -194,6 +194,7 @@ const fatias = computed(() => {
       <div class="p3a-jogo">
         <P3Anel
           class="p3a-jogo-geral"
+          tom="verde"
           :pct="geral.pct"
           :tamanho="104"
           :espessura="11"

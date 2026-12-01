@@ -335,22 +335,19 @@ describe('cevicoPainel3', () => {
     });
   });
 
-  // 💎 item 442: "valeria mais a pena chamar de oportunidade"
-  it('a chave quente aparece como Oportunidade, com joia e sem chama', () => {
+  // 🔥 item 445: "o foguinho é o quente, o gelinho é o frio"
+  it('quente com foguinho, morno com xícara (item 445)', () => {
     expect(TEMP_INFO.quente).toMatchObject({
-      rotulo: 'Oportunidade',
-      plural: 'Oportunidades',
-      icone: 'i-lucide-gem',
+      rotulo: 'Quente',
+      plural: 'Quentes',
+      icone: 'i-lucide-flame',
       classe: 'p3-quente',
-      vazio: 'Nenhuma oportunidade aqui.',
+      vazio: 'Nenhum quente aqui.',
     });
-    expect(ORDEM_TOQUE.quente.titulo).toBe('Oportunidades primeiro');
-    Object.values(TEMP_INFO).forEach(info => {
-      expect(info.icone).not.toBe('i-lucide-flame');
-      expect(`${info.rotulo} ${info.plural} ${info.vazio}`).not.toMatch(
-        /quente/i
-      );
-    });
+    expect(ORDEM_TOQUE.quente.titulo).toBe('Quentes primeiro');
+    // o sol saiu do morno ("o sol não é uma boa… tipo um chazinho")
+    expect(TEMP_INFO.morno.icone).toBe('i-lucide-coffee');
+    expect(TEMP_INFO.frio.icone).toBe('i-lucide-snowflake');
   });
 
   it('ordem de toque: quente 1º, morno 2º, frio 3º, título de até 4 palavras', () => {

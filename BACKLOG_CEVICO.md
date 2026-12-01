@@ -10423,3 +10423,21 @@ Worktree `~/cevico-wt/followup-teto-440` (ramo `feat/followup-teto-440`). Feito 
 **Pedido (Guilherme, 01/12):** "preciso que a Vaneide tenha autorização de ativar a IA… como é que eu faço essa liberação para ela?" (print: "Só um administrador tira este bloqueio").
 - Nó novo `conversas.religar_ia` ("Religar a IA desligada de vez", só editar, `explicit`, padrão desligado) em `config/cevico/access_catalog.yml`. `ConversationSummariesController#ai_block_admin?` = administrador OU quem tem o nó; a tela já obedecia ao `can_unblock` do servidor.
 **Sem migration.** **Reversão:** imagem anterior.
+
+## 445 — Cores no padrão quente/morno/frio, cabeçalho novo da Conversas 2.0 e coluna do CRM + responsável em cada conversa (01/12/2026)
+**Pedido (Guilherme, 01/12):** "vamos manter o padrão. O foguinho é o quente, o gelinho é o frio. O frio eu deixaria até um cinza… o morno… tipo um chazinho, xicrinha"; Conversas 2.0 com "um cabeçalho mais parecido com esse [o do Meu Painel 3]… na esquerda um tipo de informação, na direita outro", "a régua de datas… em cima", "comece primeiro pelos mais quentes", "coloque os números principais e bem pouca informação no cabeçalho"; "preciso do bonequinho, das informações, do ambiente do CRM que a pessoa tá, o estágio".
+- Cores (Painel 3 e Conversas 2.0): QUENTE = foguinho vermelho (`i-lucide-flame`, #dc2626), MORNO = xícara amarela (`i-lucide-coffee`), FRIO = gelinho cinza (`i-lucide-snowflake`, #64748b). Volta o nome "Quente" (sai "Oportunidade"). O mapa "Como a IA organizou": vermelho toque primeiro, amarelo depois, cinza por último.
+- `C2Cabecalho` no molde do `P3Cabecalho`: esquerda azul com título, "Comece pelos mais quentes." e os números de AGORA (quentes · mornos · frios; tocar filtra a lista); direita com a régua de período (vestida de pílula do Painel 3) e 3 números do período (conversas, atendidas, agendaram) para quem tem "Painel completo"; a equipe vê o dia dela (vistos, esperando, sem resposta). A régua saiu de "Os números" e manda de cima.
+- `Crm::Triage::RowBuilder`: cada linha leva `crm` (funil, coluna e cor do card mais recente) e `responsavel` (nome e foto de quem cuida da conversa), +3 consultas pequenas. `C2Crm` mostra isso no card da lista e no topo da conversa.
+**Sem migration.** **Reversão:** imagem anterior.
+
+## 446 — Origem em todas as gavetas do Meu Painel 3 + página nova "Painel Aquisição" (01/12/2026)
+**Pedido (Guilherme, 01/12, com 2 desenhos do iPad):** "a informação sobre a origem precisa estar em todos os indicadores… quem veio de qual caixa de entrada"; para o administrador um "Meu Painel Aquisição" no mesmo design do Painel 3: título + "o que importa observar" (gargalos e oportunidades), "Visão geral" por fonte (resultados da jornada, investimento, ROAS) e "Visão detalhada" por campanha e por anúncio. Decisões dele: origem POR FONTE DE TRÁFEGO (com troca para "por caixa"); fazer tudo de uma vez.
+- Servidor: `Crm::Acquisition::{Fontes,People,Origin,Board,Spend,Detail,MetaDetail,GoogleDetail,OrganicDetail,…}` + `AcquisitionController` (`GET crm/acquisition/{origin,board,detail}`), cache 10 min, só CEVICO. `JourneyService#events` (quem + quando, a mesma régua da jornada; os totais da origem batem com o `valor` da jornada, com spec). `AcquisitionChannel::Result` ganhou `source` e `team_key`. Objetivo da campanha buscado na Meta (cache 24 h). Nó novo `inicio.aquisicao` em Acessos.
+- Fontes: Google anúncio · Meta anúncio · Instagram orgânico · Google orgânico · Outros (TikTok entra como chave nova).
+- Gavetas: `P3Origem` ("De onde vieram", Fonte | Caixa, barras agora × antes e "quem converte mais" por fonte), dados de `getAcquisitionOrigin` junto com a jornada.
+- Página `inicio/aquisicao` ("Painel Aquisição" no menu logo abaixo de Meu Painel): `AqCabecalho`, `AqVisaoGeral`, `AqDetalhe`, `AqCampanhas`, `AqAnuncios` (curva de retenção), `AqTabela`, `AqLinhas`, `AqBarras`; lógica em `helper/cevicoAquisicao.js`.
+**Sem migration.** **Reversão:** imagem anterior.
+
+## (junto) Duração da avaliação: "10 a 15 minutos, é rápida" (01/12/2026)
+A IA dizia "cerca de 30 minutos". Corrigido NA PRODUÇÃO pelo update_ai (Roteiro 2: official_data, objections, stage_atendente_pos) e no padrão do código (`Crm::CevicoScript` v1 e `Crm::CevicoScriptV2`).

@@ -40,7 +40,6 @@ import { frontendURL } from 'dashboard/helper/URLHelper';
 import { copyTextToClipboard } from 'shared/helpers/clipboard';
 import CrmAPI from 'dashboard/api/crm';
 import EmojiFx from 'dashboard/components-next/cevico/EmojiFx.vue';
-import PeriodRuler from 'dashboard/components-next/cevico/PeriodRuler.vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import ConversationChatModal from 'dashboard/routes/dashboard/crm/components/ConversationChatModal.vue';
 import C2Cabecalho from 'dashboard/components-next/cevico/conversas2/C2Cabecalho.vue';
@@ -58,7 +57,6 @@ import {
   ABAS,
   FILAS,
   PERIODO_CHAVE,
-  PERIODO_EXTRAS,
   chaveDoFiltro,
   chaveDoPeriodo,
   contatoDaLinha,
@@ -279,6 +277,17 @@ const usarFiltro = novo => {
   temp.value = 'todos';
 };
 const escolherAba = aba => usarFiltro(filtroDaAba(aba));
+// o toque num número do cabeçalho: volta para "Para você", em aberto, e
+// mostra só aquela temperatura
+const escolherTemp = valor => {
+  const paraVoce = filtroDaAba('para_voce');
+  if (chaveDoFiltro(filtro.value) !== chaveDoFiltro(paraVoce)) {
+    usarFiltro(paraVoce);
+  }
+  vistos.value = false;
+  temp.value = valor;
+  if (valor !== 'todos') irParaLista();
+};
 const escolherLinhaDoMapa = linha => {
   // tocar de novo na mesma linha tira o recorte
   if (mesmaLinha(filtro.value, linha)) {
@@ -309,6 +318,17 @@ const listaTrabalhoSemTemp = computed(() =>
 );
 const contagemTemp = computed(() =>
   listaTrabalhoSemTemp.value.reduce(
+    (acc, row) => {
+      if (TEMPERATURAS.includes(row.temperatura)) acc[row.temperatura] += 1;
+      return acc;
+    },
+    { quente: 0, morno: 0, frio: 0 }
+  )
+);
+// 🔥 item 445: os três números de AGORA no cabeçalho (só os em aberto que
+// esperam você, sem recorte do mapa) e o toque neles filtra a lista
+const contagemAbertosTemp = computed(() =>
+  listaDeTrabalho(rowsTrabalho.value).reduce(
     (acc, row) => {
       if (TEMPERATURAS.includes(row.temperatura)) acc[row.temperatura] += 1;
       return acc;
@@ -505,7 +525,19 @@ const aoEnviarNoBalao = () => {
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
   <div class="cv-page p3 h-full w-full overflow-y-auto">
     <div class="p3-raiz c2-raiz max-w-none mx-auto p-4 sm:p-6 2xl:px-10">
-      <C2Cabecalho class="p3-secao" :triagem="triagem">
+      <C2Cabecalho
+        v-model:periodo="periodo"
+        class="p3-secao"
+        :triagem="triagem"
+        :contagem-temp="contagemAbertosTemp"
+        :temp="trabalho && !vistos ? temp : 'todos'"
+        :painel-completo="mostraNumeros"
+        :numeros="numeros"
+        :num-carregando="numCarregando"
+        :total-abertos="totalAbertos"
+        :total-vistos="totalVistos"
+        @temp="escolherTemp"
+      >
         <div
           v-if="!triagem && carregando"
           class="p3-vidro p3-vidro-pad"
@@ -620,17 +652,13 @@ const aoEnviarNoBalao = () => {
       <!-- os NÚMEROS: uma régua só, logo acima deles; só CEVICO -->
       <template v-if="mostraNumeros">
         <section class="p3-secao" aria-labelledby="c2-numeros-titulo">
-          <div class="c2-numeros-topo">
-            <h2 id="c2-numeros-titulo" class="p3-titulo m-0">
-              Os números
-              <span class="p3-l2">Só da clínica CEVICO.</span>
-            </h2>
-            <PeriodRuler
-              v-model="periodo"
-              :extra-presets="PERIODO_EXTRAS"
-              glass
-            />
-          </div>
+          <!-- item 445: a régua subiu para o cabeçalho e manda aqui também -->
+          <h2 id="c2-numeros-titulo" class="p3-titulo mb-4">
+            Os números
+            <span class="p3-l2"
+              >Só da clínica CEVICO, no período lá de cima.</span
+            >
+          </h2>
           <C2Resumo
             :numeros="numeros"
             :carregando="numCarregando"
@@ -694,19 +722,6 @@ const aoEnviarNoBalao = () => {
 }
 .cv-page.p3 .c2-moldura .p3-vidro {
   border-radius: 22px;
-}
-/* os números: o título e a régua na mesma linha (a régua desce no celular) */
-.c2-numeros-topo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 16px;
-  margin-bottom: 16px;
-}
-.c2-numeros-topo > :last-child {
-  min-width: 0;
-  max-width: 100%;
 }
 /* retorno de 30/11 ("a barra de scroll fica muito longa; dentro dessa coluna
    vai girando" e "não ficar esse espaçamento de baixo"):

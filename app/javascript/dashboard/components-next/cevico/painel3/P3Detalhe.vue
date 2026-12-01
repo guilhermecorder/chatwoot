@@ -16,6 +16,9 @@
 // O painel lateral vive fora do `.p3` (vai para o body): aqui só classes p3n-
 // e p3g- com as variáveis --g-* do guia, que já mudam no escuro (o estilo
 // mora em _cevico-painel3-graficos.scss, sob `.cvg-painel`).
+// 🧭 item 446 (01/12, ele: "a ORIGEM precisa estar em TODOS os
+// indicadores"): toda gaveta ganha o "De onde vieram" (P3Origem): por fonte
+// ou caixa, quantas pessoas e a taxa de cada fonte.
 import { computed, ref, watch } from 'vue';
 import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
 import FunnelSteps from 'dashboard/components-next/cevico/FunnelSteps.vue';
@@ -28,8 +31,13 @@ import {
   textoVariacao,
   GRADIENTE_BARRA,
 } from 'dashboard/helper/cevicoPainel3Funil';
+import {
+  taxasDaGavetaOrigem,
+  taxasDoBlocoOrigem,
+} from 'dashboard/helper/cevicoOrigem';
 import P3Anel from './P3Anel.vue';
 import P3Donut from './P3Donut.vue';
+import P3Origem from './P3Origem.vue';
 
 const props = defineProps({
   journey: { type: Object, default: null },
@@ -39,6 +47,10 @@ const props = defineProps({
   gaveta: { type: Object, default: null },
   // o bloco inteiro de montarBloco() (ou null)
   bloco: { type: Object, default: null },
+  // 🧭 item 446: a chave do bloco do quadrinho aberto e o "origin"
+  blocoKey: { type: String, default: '' },
+  origem: { type: Object, default: null },
+  origemCarregando: { type: Boolean, default: false },
 });
 
 const n = v =>
@@ -126,6 +138,12 @@ const notasAneis = computed(() => {
   return [...proprias, ...periodo];
 });
 
+// 🧭 item 446: as taxas que o "De onde vieram" abre por fonte
+const taxasOrigem = computed(() => {
+  if (props.tile) return taxasDaGavetaOrigem(props.blocoKey, props.tile.chave);
+  return props.bloco ? taxasDoBlocoOrigem(props.bloco.key) : [];
+});
+
 // "Como é contado": fechado por padrão
 const comoAberto = ref(false);
 const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
@@ -172,6 +190,13 @@ const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
           />
         </div>
       </section>
+
+      <P3Origem
+        :origem="origem"
+        :carregando="origemCarregando"
+        :etapa="tile.chave"
+        :taxas="taxasOrigem"
+      />
 
       <section class="p3n-det-sec">
         <h3 class="p3g-h">{{ balde }}: agora × {{ rotuloBase }}</h3>
@@ -342,6 +367,12 @@ const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
           />
         </div>
       </section>
+
+      <P3Origem
+        :origem="origem"
+        :carregando="origemCarregando"
+        :taxas="taxasOrigem"
+      />
 
       <section class="p3n-det-sec">
         <h3 class="p3g-h">{{ balde }}: agora × {{ rotuloBase }}</h3>

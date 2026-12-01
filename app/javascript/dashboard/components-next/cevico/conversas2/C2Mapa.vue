@@ -37,12 +37,12 @@ const GRUPO_ICONE = {
 
 // a legendinha de uma linha no topo do mapa
 const LEGENDA = [
-  { tom: 'verde', icone: 'i-lucide-hand', texto: 'Verde: toque primeiro' },
+  { tom: 'quente', icone: 'i-lucide-flame', texto: 'Vermelho: toque primeiro' },
   { tom: 'amarelo', icone: 'i-lucide-hourglass', texto: 'Amarelo: depois' },
   {
-    tom: 'vermelho',
+    tom: 'frio',
     icone: 'i-lucide-circle-check',
-    texto: 'Vermelho: por último',
+    texto: 'Cinza: por último',
   },
   { tom: 'ia', icone: 'i-lucide-bot', texto: 'IA cuidando' },
 ];
@@ -62,7 +62,7 @@ const colunas = computed(() =>
   <section aria-labelledby="c2-mapa-titulo">
     <h2 id="c2-mapa-titulo" class="p3-titulo mb-3">
       Como a IA organizou
-      <span class="p3-l2">Comece pelo verde.</span>
+      <span class="p3-l2">Comece pelo vermelho.</span>
     </h2>
 
     <ul class="c2-legenda" aria-label="O que cada cor quer dizer">
@@ -136,17 +136,17 @@ const colunas = computed(() =>
 
 <style scoped>
 /* ── as cores de orientação (cada uma com ícone e palavra na tela) ── */
-.c2-tom-verde {
-  --c2-rgb: 13 148 136;
-  --c2-letra: #0f766e;
+.c2-tom-quente {
+  --c2-rgb: 220 38 38;
+  --c2-letra: #b91c1c;
 }
 .c2-tom-amarelo {
   --c2-rgb: 212 165 12;
   --c2-letra: #8a6a00;
 }
-.c2-tom-vermelho {
-  --c2-rgb: 220 38 38;
-  --c2-letra: #b91c1c;
+.c2-tom-frio {
+  --c2-rgb: 100 116 139;
+  --c2-letra: #475569;
 }
 .c2-tom-ia {
   --c2-rgb: 99 102 241;
@@ -156,17 +156,17 @@ const colunas = computed(() =>
   --c2-rgb: 37 99 235;
   --c2-letra: #1e40af;
 }
-:global(.dark .c2-tom-verde) {
-  --c2-rgb: 20 184 166;
-  --c2-letra: #5eead4;
+:global(.dark .c2-tom-quente) {
+  --c2-rgb: 239 68 68;
+  --c2-letra: #fca5a5;
 }
 :global(.dark .c2-tom-amarelo) {
   --c2-rgb: 232 190 22;
   --c2-letra: #fde68a;
 }
-:global(.dark .c2-tom-vermelho) {
-  --c2-rgb: 239 68 68;
-  --c2-letra: #fca5a5;
+:global(.dark .c2-tom-frio) {
+  --c2-rgb: 148 163 184;
+  --c2-letra: #cbd5e1;
 }
 :global(.dark .c2-tom-ia) {
   --c2-rgb: 129 140 248;
@@ -301,10 +301,10 @@ const colunas = computed(() =>
 }
 
 /* VERDE (precisa de gente): o convite para tocar primeiro */
-.c2-tom-verde {
+.c2-tom-quente {
   gap: 6px;
 }
-.c2-tom-verde .c2-linha {
+.c2-tom-quente .c2-linha {
   min-height: 52px;
   padding: 8px 12px;
   border: 1.5px solid rgb(var(--c2-rgb) / 0.55);
@@ -312,13 +312,13 @@ const colunas = computed(() =>
   color: var(--p3-tinta);
   font-weight: 700;
 }
-.c2-tom-verde .c2-linha:hover {
+.c2-tom-quente .c2-linha:hover {
   background: rgb(var(--c2-rgb) / 0.2);
   border-color: rgb(var(--c2-rgb) / 0.9);
   transform: translateY(-1px);
   box-shadow: 0 10px 20px -14px rgb(var(--c2-rgb) / 0.9);
 }
-.c2-tom-verde .c2-linha-ic {
+.c2-tom-quente .c2-linha-ic {
   display: grid;
   place-items: center;
   width: 30px;
@@ -327,13 +327,13 @@ const colunas = computed(() =>
   color: #fff;
   background: rgb(var(--c2-rgb));
 }
-.c2-tom-verde .c2-linha-num {
+.c2-tom-quente .c2-linha-num {
   font-size: 1.6rem;
   font-weight: 800;
   line-height: 1;
   color: var(--c2-letra);
 }
-.c2-tom-verde .c2-linha-zero {
+.c2-tom-quente .c2-linha-zero {
   border-style: dashed;
   background: rgb(var(--c2-rgb) / 0.04);
 }
@@ -357,13 +357,13 @@ const colunas = computed(() =>
 }
 
 /* VERMELHO discreto (a IA resolveu): por último */
-.c2-tom-vermelho .c2-linha {
+.c2-tom-frio .c2-linha {
   background: rgb(var(--c2-rgb) / 0.04);
 }
-.c2-tom-vermelho .c2-linha:hover {
+.c2-tom-frio .c2-linha:hover {
   background: rgb(var(--c2-rgb) / 0.1);
 }
-.c2-tom-vermelho .c2-linha-num {
+.c2-tom-frio .c2-linha-num {
   color: var(--c2-letra);
 }
 
@@ -403,7 +403,7 @@ const colunas = computed(() =>
   .c2-linha {
     transition: none;
   }
-  .c2-tom-verde .c2-linha:hover {
+  .c2-tom-quente .c2-linha:hover {
     transform: none;
   }
 }

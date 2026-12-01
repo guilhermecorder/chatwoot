@@ -179,7 +179,7 @@ const menu = event => ({
       </div>
     </div>
 
-    <div class="flex items-center gap-2 mt-auto">
+    <div class="p3a-acoes flex flex-wrap items-center gap-2 mt-auto">
       <button
         type="button"
         class="p3-botao p3-botao-principal"
@@ -214,6 +214,8 @@ const menu = event => ({
         v-if="temMais"
         type="button"
         class="p3a-mais ml-auto"
+        :aria-label="mais ? 'ver menos' : 'ver mais'"
+        :title="mais ? 'ver menos' : 'ver mais'"
         :aria-expanded="mais"
         :aria-controls="`p3-mais-${row.conversation_id}`"
         @click="alternarMais"
@@ -223,7 +225,7 @@ const menu = event => ({
           :class="mais ? 'p3a-seta-aberta' : ''"
           aria-hidden="true"
         />
-        {{ mais ? 'ver menos' : 'ver mais' }}
+        <span class="p3a-mais-txt">{{ mais ? 'ver menos' : 'ver mais' }}</span>
       </button>
     </div>
 
@@ -243,6 +245,20 @@ const menu = event => ({
 </template>
 
 <style scoped>
+/* retorno de 01/12 (print do card sozinho: o "ver mais" saía da borda): o
+   card mede a própria largura; estreito, o "ver mais" vira só a seta e a
+   linha de botões pode quebrar, nunca vaza */
+.p3-cartao {
+  container-type: inline-size;
+}
+@container (max-width: 250px) {
+  .p3a-mais-txt {
+    display: none;
+  }
+  .p3a-mais {
+    padding: 6px;
+  }
+}
 /* ✨ item 439: o card escolhido (a conversa aberta ao lado) */
 .p3a-escolhido {
   outline: 2px solid var(--p3-azul);

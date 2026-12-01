@@ -16,7 +16,9 @@ class Crm::AcquisitionChannel
   NO_CAMPAIGN = '(campanha não identificada)'.freeze
   TEAM_CAMPAIGN = '(informado pela equipe)'.freeze
 
-  Result = Struct.new(:channel, :detail, :campaign, :ad_id, keyword_init: true)
+  # 🧭 item 446: + source (origem crua da página, page_ads.source) e team_key (o
+  # "como chegou" da equipe, canal_origem) — separam Instagram × Google orgânico
+  Result = Struct.new(:channel, :detail, :campaign, :ad_id, :source, :team_key, keyword_init: true)
 
   def initialize(account)
     @account = account
@@ -48,7 +50,8 @@ class Crm::AcquisitionChannel
 
   def team_touch(team)
     Result.new(channel: Crm::LeadChannel.channel_for(team['key']),
-               detail: "informado pela equipe: #{Crm::LeadChannel.label_for(team['key'])}", campaign: TEAM_CAMPAIGN)
+               detail: "informado pela equipe: #{Crm::LeadChannel.label_for(team['key'])}", campaign: TEAM_CAMPAIGN,
+               team_key: team['key'].to_s)
   end
 
   def meta_touch(meta)
@@ -61,10 +64,10 @@ class Crm::AcquisitionChannel
     source = page['source'].to_s
     campaign = page['campaign'].to_s.strip.presence
     case source
-    when 'google_ads' then Result.new(channel: 'google', detail: 'landing page (Google Ads)', campaign: campaign || NO_CAMPAIGN)
-    when 'meta_ads' then Result.new(channel: 'meta', detail: 'landing page (Meta Ads)', campaign: campaign || NO_CAMPAIGN)
+    when 'google_ads' then Result.new(channel: 'google', detail: 'landing page (Google Ads)', campaign: campaign || NO_CAMPAIGN, source: source)
+    when 'meta_ads' then Result.new(channel: 'meta', detail: 'landing page (Meta Ads)', campaign: campaign || NO_CAMPAIGN, source: source)
     else
-      Result.new(channel: 'organico', detail: Cevico::TrafficSource::SOURCES[source] || source.presence || NO_TRACE)
+      Result.new(channel: 'organico', detail: Cevico::TrafficSource::SOURCES[source] || source.presence || NO_TRACE, source: source)
     end
   end
 

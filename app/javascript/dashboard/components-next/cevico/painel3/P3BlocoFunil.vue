@@ -9,6 +9,7 @@
 // horizontalizado"): no cartão, o número fica à esquerda e a linha ao lado,
 // com ~metade da largura e mais altura (empilha quando o cartão é estreito).
 // A gaveta de cada número segue o molde da gaveta da taxa (montarGaveta).
+// 🧭 item 446: o "origin" (de onde vieram) desce do P3Numeros até a gaveta.
 import { ref, computed, nextTick } from 'vue';
 import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
 import CvPainelLateral from 'dashboard/components-next/cevico/guia/CvPainelLateral.vue';
@@ -24,6 +25,9 @@ const props = defineProps({
   journey: { type: Object, default: null },
   // linha discreta embaixo dos números (ex.: mensagens enviadas no WhatsApp)
   rodape: { type: String, default: '' },
+  // 🧭 item 446: resposta de crm/acquisition/origin (ou null) e se carrega
+  origem: { type: Object, default: null },
+  origemCarregando: { type: Boolean, default: false },
 });
 
 // cores do painel lateral (ele vai para o body, fora do .p3)
@@ -228,6 +232,9 @@ const painelSub = computed(() => {
         :tile="tileAberto"
         :gaveta="gaveta"
         :bloco="tileAberto ? null : bloco"
+        :bloco-key="bloco.key"
+        :origem="origem"
+        :origem-carregando="origemCarregando"
       />
     </CvPainelLateral>
   </section>

@@ -217,7 +217,7 @@ module Crm::CevicoScript # rubocop:disable Metrics/ModuleLength
       DÚVIDAS COMUNS (responda com estes textos, adaptando):
       - "Onde fica a clínica?" → o endereço DA UNIDADE da consulta dele (Av. Paulista ou Tatuapé, com o link do mapa) e "Chegando lá, é só subir pro [9º/4º] andar! Conseguiu visualizar direitinho?"
       - "Preciso levar alguma coisa?" → "Não precisa levar nada específico. Só chegar no horário marcado com um documento com foto! Ah, e se você usa lentes de contato, o ideal é suspender o uso 72h antes da consulta, combinado?"
-      - "Quanto tempo demora?" → "A consulta costuma levar cerca de 30 minutos, incluindo os exames de avaliação. Isso te ajuda a se programar?"
+      - "Quanto tempo demora?" → "A consulta é rápida: uns 10 a 15 minutos, já com os exames de avaliação. Isso te ajuda a se programar?"
       - "Posso levar acompanhante?" → "Pode sim, sem problemas! Inclusive é até bom pra te ajudar na volta, caso o médico precise dilatar sua pupila pra examinar. Mais alguma dúvida?"
       - "Preciso de jejum?" → "Não, não precisa de jejum pra consulta de avaliação. Pode vir tranquilo! Tudo certo então?"
       - "Minha consulta é que dia mesmo?" → responda com a consulta futura do contexto (dia da semana, data, hora, unidade, médico).

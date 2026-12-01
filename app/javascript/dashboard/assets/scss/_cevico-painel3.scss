@@ -11,6 +11,10 @@
 //  • COR = ORDEM DE TOQUE (item 442, 30/11 noite, ele: "o verde é o que ela
 //    precisa tocar primeiro, o amarelo é menos e o vermelho o menos
 //    prioritário"): oportunidade (chave quente) / morno / frio = VERDE / amarelo / VERMELHO
+//    🔥 item 445 (01/12): o padrão virou QUENTE = foguinho VERMELHO (toque
+//    primeiro), MORNO = xícara AMARELA, FRIO = gelinho CINZA (por último).
+//    🟢 item 447 (01/12 tarde): pediu gelo azul e voltou atrás ("pode manter o
+//    gelinho cinza, fica bom"); o anel grande do Jogo do dia ficou verde WhatsApp.
 //    (era vermelho / amarelo / azul). O verde puxa para o AZUL (teal) para
 //    não virar o par vermelho × verde que o Dr. Henrique confunde, e a
 //    cor vai SEMPRE com ícone + palavra, nunca sozinha;
@@ -53,12 +57,12 @@
 /* ── temperatura: a MESMA peça fica quente, morna ou fria ── */
 /* --p3-t-borda = a cor do CONTORNO e dos anéis (retorno dele de 30/11): no
    claro o amarelo fecha um pouco (#d4a50c) para o fio aparecer no branco */
-.cv-page.p3 .p3-quente { --p3-t: #0d9488; --p3-t-rgb: 13 148 136; --p3-t-letra: #0f766e; --p3-t-borda: 13 148 136; }
+.cv-page.p3 .p3-quente { --p3-t: #dc2626; --p3-t-rgb: 220 38 38; --p3-t-letra: #b91c1c; --p3-t-borda: 220 38 38; }
 .cv-page.p3 .p3-morno  { --p3-t: #e8be16; --p3-t-rgb: 232 190 22; --p3-t-letra: #8a6a00; --p3-t-borda: 212 165 12; }
-.cv-page.p3 .p3-frio   { --p3-t: #dc2626; --p3-t-rgb: 220 38 38; --p3-t-letra: #b91c1c; --p3-t-borda: 220 38 38; }
-.dark .cv-page.p3 .p3-quente { --p3-t: #14b8a6; --p3-t-rgb: 20 184 166; --p3-t-letra: #5eead4; --p3-t-borda: 20 184 166; }
+.cv-page.p3 .p3-frio   { --p3-t: #64748b; --p3-t-rgb: 100 116 139; --p3-t-letra: #475569; --p3-t-borda: 100 116 139; }
+.dark .cv-page.p3 .p3-quente { --p3-t: #ef4444; --p3-t-rgb: 239 68 68; --p3-t-letra: #fca5a5; --p3-t-borda: 239 68 68; }
 .dark .cv-page.p3 .p3-morno  { --p3-t-letra: #fde68a; --p3-t-borda: 232 190 22; }
-.dark .cv-page.p3 .p3-frio   { --p3-t-letra: #fca5a5; --p3-t-borda: 239 68 68; }
+.dark .cv-page.p3 .p3-frio   { --p3-t: #94a3b8; --p3-t-rgb: 148 163 184; --p3-t-letra: #cbd5e1; --p3-t-borda: 148 163 184; }
 /* verde = toque primeiro · amarelo = depois · vermelho = por último (item 442) */
 /* quem resolve: a IA (azul) ou uma pessoa (roxo) — vai na pílula do motivo */
 .cv-page.p3 .p3-ia    { --p3-m: #2563eb; --p3-m-rgb: 37 99 235; --p3-m-letra: #1e40af; }

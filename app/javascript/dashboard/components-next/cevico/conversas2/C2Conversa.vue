@@ -36,6 +36,7 @@ import {
 } from 'dashboard/helper/cevicoBubbleThemes';
 import { TEMP_INFO, quemResolve } from 'dashboard/helper/cevicoPainel3';
 import { respostaDela } from 'dashboard/helper/cevicoConversas2';
+import C2Crm from 'dashboard/components-next/cevico/conversas2/C2Crm.vue';
 
 const props = defineProps({
   row: { type: Object, required: true },
@@ -222,6 +223,7 @@ const usarSugestao = async () => {
             />
             {{ pilula }}
           </span>
+          <C2Crm :row="row" />
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2 ml-auto">
           <button

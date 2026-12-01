@@ -1469,6 +1469,23 @@ class CrmAPI extends ApiClient {
     return axios.get(`${this.url}/home/journey`, { params });
   }
 
+  // 🧭 item 446: de ONDE vieram as pessoas de cada etapa da jornada (por
+  // fonte de tráfego e por caixa de entrada), no período da régua
+  getAcquisitionOrigin(params = {}) {
+    return axios.get(`${this.url}/acquisition/origin`, { params });
+  }
+
+  // 🧭 item 446: Meu Painel Aquisição — visão geral por fonte (resultados da
+  // jornada, investimento e retorno)
+  getAcquisitionBoard(params = {}) {
+    return axios.get(`${this.url}/acquisition/board`, { params });
+  }
+
+  // 🧭 item 446: visão detalhada de UMA fonte (campanhas e anúncios)
+  getAcquisitionDetail(params = {}) {
+    return axios.get(`${this.url}/acquisition/detail`, { params });
+  }
+
   // 💙 item 438: satisfação do pós-operatório no período (pela data da resposta)
   getHomeSatisfaction(params = {}) {
     return axios.get(`${this.url}/home/satisfaction`, { params });

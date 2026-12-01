@@ -104,7 +104,7 @@ const LINHAS_CONVERSA = [
   {
     key: 'gente',
     titulo: 'Precisa de gente',
-    tom: 'verde',
+    tom: 'quente',
     linhas: [
       {
         fila: 'sem_atendimento',
@@ -156,7 +156,7 @@ const LINHAS_CONVERSA = [
   {
     key: 'resolveu',
     titulo: 'A IA resolveu',
-    tom: 'vermelho',
+    tom: 'frio',
     linhas: [
       {
         fila: 'encerrada',

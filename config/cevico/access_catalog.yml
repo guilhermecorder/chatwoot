@@ -34,6 +34,14 @@
       levels: [view]
       default: none
       explicit: true
+    # 🧭 item 446 (01/12): a aba "Meu Painel · Aquisição" — campanhas, anúncios,
+    # investimento e retorno (R$) por fonte. Sem esta marcação, só administrador vê.
+    - key: aquisicao
+      label: Meu Painel Aquisição (campanhas e R$)
+      hint: "ver = a aba Aquisição do Meu Painel: resultado por fonte, campanha e anúncio, com investimento e retorno (R$)"
+      levels: [view]
+      default: none
+      explicit: true
 
 - key: conversas
   label: Conversas

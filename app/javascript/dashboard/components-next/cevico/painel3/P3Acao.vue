@@ -254,7 +254,7 @@ const copiar = async row => {
   <section aria-labelledby="p3-acao-titulo">
     <h2 id="p3-acao-titulo" class="p3-titulo mb-6">
       Quem responder agora
-      <span class="p3-l2">Comece pelas oportunidades, as verdes.</span>
+      <span class="p3-l2">Comece pelos mais quentes.</span>
     </h2>
 
     <p v-if="erro === 'sem_acesso'" class="p3-vidro p3-vidro-pad p3-sub m-0">
