@@ -11,6 +11,7 @@ import {
   parseKitText,
   manualOption,
   manualKitProblem,
+  avisoSemKit,
 } from '../proposalBuilder';
 
 const option = (extra = {}) => ({
@@ -234,5 +235,32 @@ describe('proposalBuilder', () => {
         })
       ).toBe('');
     });
+  });
+});
+
+describe('aviso quando nenhum kit veio (01/12)', () => {
+  it('diz que o acesso caiu quando nenhum fornecedor respondeu', () => {
+    const aviso = avisoSemKit([
+      { fornecedor: 'AVT', ok: false, motivo: 'captcha' },
+      { fornecedor: 'Bluesun', ok: false, motivo: 'sessão venceu' },
+    ]);
+    expect(aviso).toMatch(/^O acesso caiu em AVT e Bluesun/);
+    expect(aviso).toMatch(/Acessos dos fornecedores/);
+  });
+
+  it('separa quem está sem acesso de quem respondeu sem kit completo', () => {
+    const aviso = avisoSemKit([
+      { fornecedor: 'AVT', ok: false },
+      { fornecedor: 'Bluesun', ok: true, completas: 0 },
+    ]);
+    expect(aviso).toMatch(
+      /^AVT está sem acesso e Bluesun não trouxe kit completo/
+    );
+  });
+
+  it('com todos respondendo, mantém o aviso de kit incompleto', () => {
+    expect(avisoSemKit([{ fornecedor: 'Bluesun', ok: true }])).toMatch(
+      /^Nenhum fornecedor trouxe um kit completo/
+    );
   });
 });

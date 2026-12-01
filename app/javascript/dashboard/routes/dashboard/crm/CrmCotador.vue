@@ -37,6 +37,7 @@ import {
   quotesFor,
   quotesAverage,
   prefillFromSummary,
+  avisoSemKit,
 } from 'dashboard/helper/proposalBuilder';
 
 const router = useRouter();
@@ -916,10 +917,8 @@ const fazerSozinho = async () => {
     return;
   }
   if (!escolhida.value) {
-    pararAuto(
-      1,
-      'Nenhum fornecedor trouxe um kit completo para este consumo. Escolha uma opção na etapa 3 (ou acrescente uma cotação na mão) e aperte Continuar.'
-    );
+    // 01/12: quando o acesso caiu, o aviso diz qual fornecedor e o que fazer
+    pararAuto(1, avisoSemKit(resultado.value.fornecedores || []));
     return;
   }
   // 3. preço

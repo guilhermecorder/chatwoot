@@ -59,7 +59,7 @@ class Crm::KitQuote::AutoBuild
   def build # rubocop:disable Metrics/AbcSize
     result = Crm::KitQuote::Engine.new(store.config, store.secrets, store).run(kwh_month: kwh, grid: GRID, roof: roof)
     option = best_option(result['opcoes'])
-    return fail_with(:fornecedor_fora, 'nenhum fornecedor trouxe kit completo (kit + estrutura + frete)') unless option
+    return fail_with(:fornecedor_fora, sem_kit(result['fornecedores'])) unless option
 
     quotes = quotes_for(result['medias'], option)
     dre = calculator(quotes, option).result(nil, margin: Crm::KitQuote::Dre::STANDARD_MARGIN)
@@ -101,6 +101,18 @@ class Crm::KitQuote::AutoBuild
 
   def store
     @store ||= Crm::KitQuote::Store.new(@account)
+  end
+
+  # 🔑 01/12/2026 (José Benedito #226): sem kit porque o ACESSO caiu (sessão da Bluesun vencida, captcha da AVT)
+  # não é "kit incompleto". O motivo diz quem ficou sem acesso, para a tarefa da equipe apontar o caminho certo.
+  def sem_kit(lines)
+    fora = Array(lines).reject { |l| l['ok'] }
+    return 'nenhum fornecedor trouxe kit completo (kit + estrutura + frete)' if fora.empty?
+
+    nomes = fora.pluck('fornecedor')
+    quem = nomes.size > 1 ? "#{nomes[0..-2].join(', ')} e #{nomes.last}" : nomes.first
+    motivos = fora.pluck('motivo').compact.join(' | ').truncate(160)
+    "acesso caiu em #{quem}: entrar de novo em Acessos dos fornecedores (#{motivos})"
   end
 
   # 🔌 o que o cliente vai acrescentar, pela tabela aprovada (Crm::KitQuote::Increase); sem aumento, nada

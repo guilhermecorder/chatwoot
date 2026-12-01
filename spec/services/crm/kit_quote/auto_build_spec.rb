@@ -87,6 +87,18 @@ RSpec.describe Crm::KitQuote::AutoBuild do
     expect(described_class.new(account, contact).call.status).to eq(:fornecedor_fora)
   end
 
+  it '01/12: sem kit porque o acesso caiu = o motivo diz qual fornecedor', :aggregate_failures do
+    ficha('conta' => 'R$ 300', 'telhado' => 'cerâmica')
+    allow(engine).to receive(:run).and_return(
+      'opcoes' => [], 'medias' => {},
+      'fornecedores' => [{ 'fornecedor' => 'AVT', 'ok' => false, 'motivo' => 'AVT: captcha' },
+                         { 'fornecedor' => 'Bluesun', 'ok' => false, 'motivo' => 'Bluesun: a sessão de 3 h venceu.' }]
+    )
+    result = described_class.new(account, contact).call
+    expect(result.status).to eq(:fornecedor_fora)
+    expect(result.motivo).to include('acesso caiu em AVT e Bluesun', 'Acessos dos fornecedores', 'sessão de 3 h venceu')
+  end
+
   it 'gerador de PDF com erro não guarda nada' do
     ficha('conta' => 'R$ 300', 'telhado' => 'cerâmica')
     stub_request(:post, 'http://gerador.test:3041/gerar').to_return(status: 500, body: { erro: 'quebrou' }.to_json)

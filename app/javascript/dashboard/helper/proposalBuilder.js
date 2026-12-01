@@ -215,3 +215,24 @@ export const manualKitProblem = kit => {
   if (!(parseMoney(kit.preco) > 0)) return 'Informe o preço do kit.';
   return '';
 };
+
+// 🔑 01/12/2026 (Guilherme, José Benedito #226): "nenhum fornecedor trouxe kit completo" escondia que o ACESSO tinha
+// caído (Bluesun com a sessão vencida, AVT com captcha). O aviso agora diz quem está sem acesso e o que fazer.
+// fornecedores = resultado.fornecedores do Crm::KitQuote::Engine ([{ fornecedor, ok, motivo, completas }]).
+const ACESSO =
+  'Entre de novo em “Acessos dos fornecedores” ou cote no portal e preencha “Kit cotado no portal do fornecedor”. Depois aperte Continuar.';
+const juntar = nomes =>
+  nomes.length > 1
+    ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}`
+    : nomes[0] || '';
+export const avisoSemKit = (fornecedores = []) => {
+  const fora = fornecedores.filter(f => f && f.ok === false);
+  const dentro = fornecedores.filter(f => f && f.ok !== false);
+  if (fora.length && !dentro.length) {
+    return `O acesso caiu em ${juntar(fora.map(f => f.fornecedor))}: por isso não veio nenhum kit. ${ACESSO}`;
+  }
+  if (fora.length) {
+    return `${juntar(fora.map(f => f.fornecedor))} está sem acesso e ${juntar(dentro.map(f => f.fornecedor))} não trouxe kit completo para este consumo. ${ACESSO}`;
+  }
+  return 'Nenhum fornecedor trouxe um kit completo para este consumo. Escolha uma opção na etapa 3 (ou acrescente uma cotação na mão) e aperte Continuar.';
+};
