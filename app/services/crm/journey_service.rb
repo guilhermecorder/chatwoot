@@ -65,6 +65,27 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
   ].freeze
   RESCHEDULED_SQL = Api::V1::Accounts::Crm::AppointmentsController::RESCHEDULED_IN_PERIOD_SQL
 
+  # 🩺 item 443 (30/11, ele: "consulta realizada é o que importa. Eu quero saber a
+  # AVALIAÇÃO. Ponto"): a primeira consulta, contada pela DATA DA CONSULTA. Ficam num
+  # campo à parte (`etapas_avaliacao`) para não mudar a Jornada do painel clássico.
+  EVALUATION_STEPS = [
+    ['confirmaram_av', 'Confirmaram', 'avaliações', 'i-lucide-check-check', nil,
+     'Avaliações (primeira consulta) com data no período em que o paciente respondeu SIM ao lembrete. Canceladas fora.'],
+    ['compareceram_av', 'Compareceram', 'avaliações', 'i-lucide-user-check', nil,
+     'Avaliações (primeira consulta) com data no período marcadas como "Compareceu". Canceladas fora.'],
+    ['faltaram_av', 'Faltaram', 'avaliações', 'i-lucide-user-x', nil,
+     'Avaliações (primeira consulta) com data no período marcadas como "Faltou". Canceladas fora.']
+  ].freeze
+  # tempo entre a pessoa chegar (contato criado) e entrar na coluna de agendamento
+  LAG_BANDS = [
+    ['mesmo_dia', 'No mesmo dia', 0], ['ate_3', '1 a 3 dias', 3], ['ate_7', '4 a 7 dias', 7],
+    ['ate_30', '8 a 30 dias', 30], ['ate_90', '31 a 90 dias', 90], ['mais_90', 'Mais de 90 dias', nil]
+  ].freeze
+  # quando chegou quem agendou no período
+  ARRIVAL_SLOTS = [
+    ['no_periodo', 'Chegou no período'], ['periodo_anterior', 'Chegou no período anterior'], ['antes', 'Chegou antes']
+  ].freeze
+
   # 📅 item 421 (26/11, ele: "uma pré-seleção especial, tipo dias de semana e
   # finais de semana, para poder comparar"): QUAIS DIAS entram na conta.
   #   all      = todos (como sempre foi)
@@ -107,6 +128,15 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
       orcamento_consulta: { agora: budget_to_booking(@since, @until_at),
                             antes: versus? ? nil : budget_to_booking(@compare.since, @compare.until_at) },
       desvios: DETOURS.map { |detour| detour_json(detour, keys, prev_keys) }
+    }.merge(evaluation_json(keys, prev_keys))
+  end
+
+  # 🩺 item 443: a avaliação à parte e o tempo até agendar
+  def evaluation_json(keys, prev_keys)
+    {
+      etapas_avaliacao: EVALUATION_STEPS.map { |step| step_json(step, keys, prev_keys) },
+      avaliacoes: evaluation_totals(@since, @until_at).merge(anterior: versus? ? nil : evaluation_totals(@compare.since, @compare.until_at)),
+      tempo_ate_agendar: booking_lag_json(keys)
     }
   end
 
@@ -238,6 +268,7 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
     when 'fecharam' then fecharam_scope(since, until_at).pluck(:created_at)
     when 'operaram' then first_entry_per_person(surgery_done_logs(since, until_at))
     when 'pos_op' then consultas_do(since, until_at).where(modality: 'pos_op').pluck(:due_at)
+    when *EVALUATION_STEPS.map(&:first) then evaluation_times(key, since, until_at)
     else detour_times(key, since, until_at)
     end
   end
@@ -305,6 +336,81 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
 
   def consultas_do(since, until_at)
     lens.tasks(account.tasks).where(task_type: 'consulta', canceled_at: nil, due_at: since..until_at)
+  end
+
+  # 🩺 item 443: só a primeira consulta (avaliação) com data no período
+  def avaliacoes_do(since, until_at)
+    consultas_do(since, until_at).primeira_consulta.where("tasks.title IS NULL OR tasks.title NOT LIKE '⚠️%'")
+  end
+
+  def evaluation_times(key, since, until_at)
+    scope = avaliacoes_do(since, until_at)
+    scope = case key
+            when 'confirmaram_av' then scope.where.not(confirmed_at: nil)
+            when 'compareceram_av' then scope.where(attendance: 'attended')
+            else scope.where(attendance: 'missed')
+            end
+    scope.pluck(:due_at)
+  end
+
+  # as MESMAS avaliações do período — as taxas nunca passam de 100%
+  def evaluation_totals(since, until_at)
+    rows = avaliacoes_do(since, until_at).pluck(:attendance, :confirmed_at)
+    attended = rows.count { |att, _| att == 'attended' }
+    missed = rows.count { |att, _| att == 'missed' }
+    { total: rows.size, confirmaram: rows.count { |_, conf| conf.present? },
+      compareceram: attended, faltaram: missed, sem_registro: rows.size - attended - missed }
+  end
+
+  # 🩺 item 443 (ele: "o período que a pessoa chegou, a curva média, o tempo médio que
+  # leva para a pessoa agendar com a gente desde que ela chega a primeira vez"): para
+  # quem AGENDOU no período, os dias entre o contato ser criado e a 1ª entrada na
+  # coluna de agendamento no período
+  def booking_lag_pairs(since, until_at)
+    Crm::BookingRate.entries(account, since, until_at, lens: lens).joins(crm_contact: :contact)
+                    .reorder('crm_contact_stage_logs.entered_at')
+                    .pluck('crm_contacts.contact_id', 'crm_contact_stage_logs.entered_at', 'contacts.created_at')
+                    .uniq(&:first).map { |_, booked_at, arrived_at| [booked_at, arrived_at] }
+  end
+
+  def lag_days(booked_at, arrived_at)
+    [((booked_at - arrived_at) / 86_400.0), 0].max
+  end
+
+  def lag_stats(pairs)
+    days = pairs.map { |booked_at, arrived_at| lag_days(booked_at, arrived_at) }.sort
+    return { pessoas: 0, media_dias: nil, mediana_dias: nil } if days.empty?
+
+    mid = days.size / 2
+    median = days.size.odd? ? days[mid] : (days[mid - 1] + days[mid]) / 2.0
+    { pessoas: days.size, media_dias: (days.sum / days.size).round(1), mediana_dias: median.round(1) }
+  end
+
+  def lag_band(booked_at, arrived_at)
+    return 'mesmo_dia' if booked_at.in_time_zone(TZ).to_date == arrived_at.in_time_zone(TZ).to_date
+
+    days = lag_days(booked_at, arrived_at)
+    LAG_BANDS.find { |_, _, limit| limit.nil? || (limit.positive? && days <= limit) }.first
+  end
+
+  def arrival_slot(arrived_at)
+    return 'no_periodo' if arrived_at >= @since
+    return 'periodo_anterior' if !versus? && arrived_at >= @compare.since
+
+    'antes'
+  end
+
+  def booking_lag_json(keys) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    pairs = booking_lag_pairs(@since, @until_at).select { |booked_at, _| keep_day?(booked_at.in_time_zone(TZ).to_date) }
+    bands = pairs.map { |booked_at, arrived_at| lag_band(booked_at, arrived_at) }.tally
+    slots = pairs.map { |_, arrived_at| arrival_slot(arrived_at) }.tally
+    by_bucket = pairs.group_by { |booked_at, _| bucket_of(booked_at) }
+    lag_stats(pairs).merge(
+      anterior: versus? ? nil : lag_stats(booking_lag_pairs(@compare.since, @compare.until_at)),
+      faixas: LAG_BANDS.map { |key, label, _| { key: key, label: label, valor: bands[key].to_i } },
+      chegada: ARRIVAL_SLOTS.map { |key, label| { key: key, label: label, valor: slots[key].to_i } },
+      serie_media: keys.map { |k| by_bucket[k] && lag_stats(by_bucket[k])[:media_dias] }
+    )
   end
 
   def fecharam_scope(since, until_at)

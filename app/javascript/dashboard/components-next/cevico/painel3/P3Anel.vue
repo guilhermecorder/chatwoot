@@ -9,7 +9,7 @@
 // GRADIENTE do tom claro para o tom forte, o trilho é translúcido, o anel
 // tem um brilho suave da própria cor e o miolo é um disco de VIDRO.
 //   tom 'azul' = a cor da marca; tom 'temp' = a cor da temperatura do pai
-//   (.p3-quente verde · .p3-morno amarelo · .p3-frio vermelho).
+//   (.p3-quente = oportunidade, verde · .p3-morno amarelo · .p3-frio vermelho).
 // Vale dentro do `.p3` e na gaveta levada ao <body>: o estilo mora em
 // _cevico-painel3-graficos.scss (classes p3g-anel*).
 import { computed, useId } from 'vue';

@@ -10,7 +10,7 @@
 //    na borda; cor só no fio, no ícone e nas pílulas (feedback 19–20/09);
 //  • COR = ORDEM DE TOQUE (item 442, 30/11 noite, ele: "o verde é o que ela
 //    precisa tocar primeiro, o amarelo é menos e o vermelho o menos
-//    prioritário"): quente / morno / frio = VERDE / amarelo / VERMELHO
+//    prioritário"): oportunidade (chave quente) / morno / frio = VERDE / amarelo / VERMELHO
 //    (era vermelho / amarelo / azul). O verde puxa para o AZUL (teal) para
 //    não virar o par vermelho × verde que o Dr. Henrique confunde, e a
 //    cor vai SEMPRE com ícone + palavra, nunca sozinha;
@@ -271,7 +271,7 @@
 .cv-page.p3 .p3-cartao-visto { opacity: 0.72; }
 .cv-page.p3 .p3-cartao-nome { font-size: 0.95rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .cv-page.p3 .p3-cartao-meta { font-size: 0.72rem; color: var(--p3-tinta-2); line-height: 1.3; }
-/* a "conta" de temperatura: quadradinho com o ícone (chama, sol, floco) */
+/* a "conta" de temperatura: quadradinho com o ícone (joia, sol, floco) */
 .cv-page.p3 .p3-conta {
   flex: none;
   display: inline-flex;
@@ -356,7 +356,7 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
-/* ── chavinha de vidro (Filosofia | Bíblia · Quentes | Mornos | Frios) ── */
+/* ── chavinha de vidro (Filosofia | Bíblia · Oportunidades | Mornos | Frios) ── */
 .cv-page.p3 .p3-seg {
   display: inline-flex;
   flex-wrap: wrap;

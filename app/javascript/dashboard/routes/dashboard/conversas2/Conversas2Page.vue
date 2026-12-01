@@ -5,26 +5,30 @@
 // frio" o que sobra para a Vaneide, e ele quer "saber os números, poder ver,
 // entender como que a IA organizou". Meta na tela: 100% de atendimento, mas
 // não necessariamente 100% de atendimento humano.
-// Quatro faixas, de cima para baixo (ordem nova, retorno de 30/11: "as
-// conversas precisariam ficar no TOPO, especialmente para as meninas"):
-//   1. C2Cabecalho  todo mundo foi atendido? (anel, como foi, agendaram);
+// De cima para baixo (ordem nova, retorno de 30/11: "as conversas
+// precisariam ficar no TOPO, especialmente para as meninas"; ajuste 442,
+// 30/11 noite: "as conversas são as conversas", o período é só dos números):
+//   1. C2Cabecalho  o título (sem período, sem números);
 //   2. trabalho     a lista (C2Lista) e, na tela larga, a conversa inteira
-//                   ao lado (C2Conversa); na tela estreita, o balão. A área
-//                   tem a altura da janela: a lista rola POR DENTRO e a
-//                   conversa termina junto com ela (sem vão embaixo);
-//   3. C2Mapa       Novo contato → Orçamento enviado → Agendou, com as cores
-//                   de orientação (verde primeiro, amarelo depois, vermelho
-//                   por último, IA em outra cor);
-//   4. C2IA         a IA no atendimento: quanto ela cuidou sozinha, se
-//                   acertou, quem agendou e as mensagens da equipe. SÓ para
-//                   quem tem "Painel completo" (nó inicio.indicadores da tela
-//                   Acessos, item 442; o admin tem por padrão);
-//                   a equipe vê o painel limpo.
-// Dados: CrmAPI.getTriage (números + filas de trabalho), getTriageRows (as
-// outras filas, sob demanda) e markTriage (visto / voltar para aberto).
-// Atualiza a cada 60 s com a aba visível e, no máximo a cada 10 s, quando
-// chega conversa ou mensagem pelo websocket. Nunca apaga a lista ao
-// atualizar e mantém a conversa escolhida.
+//                   ao lado (C2Conversa), as duas dentro de UMA moldura de
+//                   vidro ("uma segunda borda para não ficar essas duas
+//                   soltas"); na tela estreita, o balão. A área tem a altura
+//                   da janela: a lista rola POR DENTRO e a conversa termina
+//                   junto com ela (sem vão embaixo). SEM período: o que está
+//                   em cada fila agora;
+//   3. os números   SÓ para quem tem "Painel completo" (nó
+//                   inicio.indicadores da tela Acessos, item 442; o admin tem
+//                   por padrão): UMA régua de período (PeriodRuler, lembrada
+//                   neste navegador) manda no resumo em dois blocos
+//                   (C2Resumo), no mapa (C2Mapa) e na IA no atendimento
+//                   (C2IA). Só CEVICO (o servidor tira o OftalmoFácil).
+//   A equipe vê o painel limpo: a lista e o mapa do que está nas filas agora.
+// Dados: CrmAPI.getTriage() (a lista: filas + filas de trabalho, sem
+// período), getTriage({ parte: 'numeros', …régua }) (os números),
+// getTriageRows (as outras filas, sob demanda) e markTriage (visto / voltar
+// para aberto). A lista atualiza a cada 60 s com a aba visível e, no máximo a
+// cada 10 s, quando chega conversa ou mensagem pelo websocket; os números, a
+// cada 2 min. Nunca apaga a lista ao atualizar e mantém a conversa escolhida.
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useElementSize } from '@vueuse/core';
@@ -36,12 +40,15 @@ import { frontendURL } from 'dashboard/helper/URLHelper';
 import { copyTextToClipboard } from 'shared/helpers/clipboard';
 import CrmAPI from 'dashboard/api/crm';
 import EmojiFx from 'dashboard/components-next/cevico/EmojiFx.vue';
+import PeriodRuler from 'dashboard/components-next/cevico/PeriodRuler.vue';
+import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import ConversationChatModal from 'dashboard/routes/dashboard/crm/components/ConversationChatModal.vue';
 import C2Cabecalho from 'dashboard/components-next/cevico/conversas2/C2Cabecalho.vue';
 import C2IA from 'dashboard/components-next/cevico/conversas2/C2IA.vue';
 import C2Mapa from 'dashboard/components-next/cevico/conversas2/C2Mapa.vue';
 import C2Lista from 'dashboard/components-next/cevico/conversas2/C2Lista.vue';
 import C2Conversa from 'dashboard/components-next/cevico/conversas2/C2Conversa.vue';
+import C2Resumo from 'dashboard/components-next/cevico/conversas2/C2Resumo.vue';
 import {
   TEMPERATURAS,
   rotuloCurto,
@@ -51,7 +58,9 @@ import {
   ABAS,
   FILAS,
   PERIODO_CHAVE,
+  PERIODO_EXTRAS,
   chaveDoFiltro,
+  chaveDoPeriodo,
   contatoDaLinha,
   ehDeTrabalho,
   estaAberta,
@@ -60,11 +69,12 @@ import {
   filtroDaFila,
   filtroDaLinha,
   filtroInicial,
+  lerPeriodoNumeros,
   listaDeTrabalho,
   mesmaLinha,
   numero,
   paramsDaFila,
-  periodoValido,
+  paramsDosNumeros,
   proximaAberta,
   rotuloDoRecorte,
 } from 'dashboard/helper/cevicoConversas2';
@@ -81,17 +91,7 @@ const atendente = computed(
   () => eu.value?.available_name || eu.value?.name || ''
 );
 
-// ── período (lembrado neste navegador) ──
-const lerPeriodo = () => {
-  try {
-    return periodoValido(localStorage.getItem(PERIODO_CHAVE));
-  } catch {
-    return periodoValido('');
-  }
-};
-const periodo = ref(lerPeriodo());
-
-// ── a triagem: números, mapa e as filas de trabalho ──
+// ── a triagem: a LISTA (filas + filas de trabalho), sem período ──
 const triagem = ref(null);
 const carregando = ref(true);
 // '' | 'sem_backend' (404) | 'sem_acesso' (403) | 'falhou' (nada carregado)
@@ -120,7 +120,7 @@ const carregar = async () => {
   const meu = seq;
   ultimaBusca = Date.now();
   try {
-    const { data } = await CrmAPI.getTriage({ preset: periodo.value });
+    const { data } = await CrmAPI.getTriage();
     if (meu !== seq) return;
     triagem.value = data || {};
     erro.value = '';
@@ -146,19 +146,61 @@ const tentarDeNovo = () => {
   carregar();
 };
 
-const trocarPeriodo = key => {
-  if (key === periodo.value) return;
-  periodo.value = periodoValido(key);
+// ── os NÚMEROS: uma régua só (lembrada neste navegador), só para quem tem
+// "Painel completo"; a equipe nem pede ao servidor ──
+const lerPeriodo = () => {
   try {
-    localStorage.setItem(PERIODO_CHAVE, periodo.value);
+    return lerPeriodoNumeros(localStorage.getItem(PERIODO_CHAVE));
   } catch {
-    // sem localStorage (janela anônima): vale só nesta visita
+    return lerPeriodoNumeros('');
   }
-  triagem.value = null;
-  cacheFilas.value = {};
-  carregando.value = true;
-  carregar();
 };
+const periodo = ref(lerPeriodo());
+const numeros = ref(null);
+const numCarregando = ref(false);
+// '' | 'falhou' (nada carregado) | 'sem_backend' (404/403: a faixa some)
+const numErro = ref('');
+let numSeq = 0;
+const carregarNumeros = async () => {
+  if (!painelCompleto.value) return;
+  numSeq += 1;
+  const meu = numSeq;
+  numCarregando.value = true;
+  try {
+    const { data } = await CrmAPI.getTriage(paramsDosNumeros(periodo.value));
+    if (meu !== numSeq) return;
+    numeros.value = data || {};
+    numErro.value = '';
+  } catch (error) {
+    if (meu !== numSeq) return;
+    const status = error?.response?.status;
+    if (status === 404 || status === 403) numErro.value = 'sem_backend';
+    // falhou numa atualização: seguem os últimos números bons
+    else if (!numeros.value) numErro.value = 'falhou';
+  } finally {
+    if (meu === numSeq) numCarregando.value = false;
+  }
+};
+const tentarNumeros = () => {
+  numErro.value = '';
+  carregarNumeros();
+};
+watch(
+  () => chaveDoPeriodo(periodo.value),
+  () => {
+    try {
+      localStorage.setItem(PERIODO_CHAVE, JSON.stringify(periodo.value));
+    } catch {
+      // sem localStorage (janela anônima): vale só nesta visita
+    }
+    // período novo: os números antigos saem (não misturar períodos)
+    numeros.value = null;
+    carregarNumeros();
+  }
+);
+watch(painelCompleto, sim => {
+  if (sim && !numeros.value) carregarNumeros();
+});
 
 // ── atualização: 60 s com a aba visível; websocket no máximo a cada 10 s ──
 const visivel = () => document.visibilityState === 'visible';
@@ -179,21 +221,38 @@ const aoVoltarParaAba = () => {
   if (visivel() && Date.now() - ultimaBusca > 60000) carregar();
 };
 useEmitter('fetch_conversation_stats', aoEvento);
+let relogioNumeros = null;
 onMounted(() => {
   carregar();
+  carregarNumeros();
   relogio = setInterval(() => {
     if (visivel()) carregar();
   }, 60000);
+  relogioNumeros = setInterval(() => {
+    if (visivel() && numErro.value !== 'sem_backend') carregarNumeros();
+  }, 120000);
   document.addEventListener('visibilitychange', aoVoltarParaAba);
 });
 onUnmounted(() => {
   clearInterval(relogio);
+  clearInterval(relogioNumeros);
   clearTimeout(esperaEvento);
   document.removeEventListener('visibilitychange', aoVoltarParaAba);
 });
 
+// as etapas da LISTA (rótulos do recorte; o mapa da equipe) e as do período
+// (o mapa de quem tem os números)
 const etapas = computed(() => triagem.value?.etapas || []);
+const etapasMapa = computed(() =>
+  painelCompleto.value ? numeros.value?.etapas || [] : etapas.value
+);
 const filas = computed(() => triagem.value?.filas || []);
+const mostraNumeros = computed(
+  () =>
+    painelCompleto.value &&
+    numErro.value !== 'sem_backend' &&
+    !['sem_backend', 'sem_acesso'].includes(erro.value)
+);
 
 // ── filtro da lista ──
 const filtro = ref(filtroInicial());
@@ -264,7 +323,7 @@ const listaTrabalho = computed(() =>
 );
 
 // ── as outras filas: sob demanda, guardadas por filtro até atualizar ──
-const chaveAtual = computed(() => chaveDoFiltro(filtro.value, periodo.value));
+const chaveAtual = computed(() => chaveDoFiltro(filtro.value));
 const filaAtual = computed(() => cacheFilas.value[chaveAtual.value] || null);
 const POR_VEZ = 60;
 const guardarFila = (chave, valor) => {
@@ -281,7 +340,7 @@ const buscarFila = async ({ mais = false } = {}) => {
   if (atual?.buscando) return;
   const jaTem = atual?.rows?.length || 0;
   const limit = mais ? jaTem + POR_VEZ : Math.max(POR_VEZ, jaTem);
-  const params = paramsDaFila(filtro.value, periodo.value, limit);
+  const params = paramsDaFila(filtro.value, limit);
   const minhaGeracao = geracao.value;
   guardarFila(chave, {
     rows: atual?.rows || [],
@@ -446,16 +505,18 @@ const aoEnviarNoBalao = () => {
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
   <div class="cv-page p3 h-full w-full overflow-y-auto">
     <div class="p3-raiz c2-raiz max-w-none mx-auto p-4 sm:p-6 2xl:px-10">
-      <C2Cabecalho
-        class="p3-secao"
-        :triagem="triagem"
-        :periodo="periodo"
-        :carregando="carregando"
-        :enxuto="!painelCompleto"
-        @periodo="trocarPeriodo"
-        @ir="irParaFila"
-      >
-        <p v-if="erro === 'sem_backend'" class="p3-vidro p3-vidro-pad p3-sub">
+      <C2Cabecalho class="p3-secao" :triagem="triagem">
+        <div
+          v-if="!triagem && carregando"
+          class="p3-vidro p3-vidro-pad"
+          aria-busy="true"
+        >
+          <SkeletonPiece variant="block" class="h-40" :order="1" />
+        </div>
+        <p
+          v-else-if="erro === 'sem_backend'"
+          class="p3-vidro p3-vidro-pad p3-sub"
+        >
           As Conversas 2.0 ainda estão chegando. Por enquanto, use as Conversas
           de sempre.
         </p>
@@ -488,64 +549,67 @@ const aoEnviarNoBalao = () => {
             Quem está em cada fila
             <span class="p3-l2">Escolha alguém e responda.</span>
           </h2>
-          <div class="c2-grade">
-            <div class="p3-vidro c2-lista">
-              <C2Lista
-                :abas="abas"
-                :aba="filtro.aba"
-                :recorte="recorte"
-                :vistos="vistos"
-                :total-vistos="totalVistos"
-                :temp="temp"
-                :contagem-temp="contagemTemp"
-                :linhas="linhas"
-                :carregando="listaCarregando"
-                :falhou="listaFalhou"
-                :pode-mais="podeMais"
-                :carregando-mais="!!filaAtual?.mais"
-                :selecionada-id="largo ? selecionada?.conversation_id : null"
-                :ocupado-id="ocupadoId"
-                :agora="agora"
-                @aba="escolherAba"
-                @vistos="valor => (vistos = valor)"
-                @temp="valor => (temp = valor)"
-                @limpar-recorte="limparRecorte"
-                @selecionar="selecionar"
-                @abrir="abrirClassico"
-                @visto="(row, event) => marcar(row, 'visto', pontoDe(event))"
-                @aberto="row => marcar(row, 'aberto')"
-                @copiar="copiar"
-                @mais="buscarFila({ mais: true })"
-                @tentar="tentarFila"
-              />
-            </div>
-
-            <div v-if="largo" class="c2-lado">
-              <C2Conversa
-                v-if="selecionada"
-                :row="selecionada"
-                :trabalho="ehDeTrabalho(selecionada.fila)"
-                :pilula="pilulaDe(selecionada)"
-                :sugestao="sugestaoDe(selecionada)"
-                :ocupado="ocupadoId === selecionada.conversation_id"
-                @visto="event => marcar(selecionada, 'visto', pontoDe(event))"
-                @aberto="marcar(selecionada, 'aberto')"
-                @abrir="abrirClassico(selecionada)"
-                @enviou="aoEnviarAoLado"
-              />
-              <div v-else class="p3-vidro c2-lado-vazio">
-                <span
-                  class="i-lucide-message-circle text-3xl"
-                  aria-hidden="true"
+          <div class="p3-vidro c2-moldura">
+            <div class="c2-grade">
+              <div class="p3-vidro c2-lista">
+                <C2Lista
+                  :abas="abas"
+                  :aba="filtro.aba"
+                  :recorte="recorte"
+                  :vistos="vistos"
+                  :total-vistos="totalVistos"
+                  :temp="temp"
+                  :contagem-temp="contagemTemp"
+                  :linhas="linhas"
+                  :carregando="listaCarregando"
+                  :falhou="listaFalhou"
+                  :pode-mais="podeMais"
+                  :carregando-mais="!!filaAtual?.mais"
+                  :selecionada-id="largo ? selecionada?.conversation_id : null"
+                  :ocupado-id="ocupadoId"
+                  :agora="agora"
+                  @aba="escolherAba"
+                  @vistos="valor => (vistos = valor)"
+                  @temp="valor => (temp = valor)"
+                  @limpar-recorte="limparRecorte"
+                  @selecionar="selecionar"
+                  @abrir="abrirClassico"
+                  @visto="(row, event) => marcar(row, 'visto', pontoDe(event))"
+                  @aberto="row => marcar(row, 'aberto')"
+                  @copiar="copiar"
+                  @mais="buscarFila({ mais: true })"
+                  @tentar="tentarFila"
                 />
-                <p class="m-0">Escolha alguém na lista.</p>
+              </div>
+
+              <div v-if="largo" class="c2-lado">
+                <C2Conversa
+                  v-if="selecionada"
+                  :row="selecionada"
+                  :trabalho="ehDeTrabalho(selecionada.fila)"
+                  :pilula="pilulaDe(selecionada)"
+                  :sugestao="sugestaoDe(selecionada)"
+                  :ocupado="ocupadoId === selecionada.conversation_id"
+                  @visto="event => marcar(selecionada, 'visto', pontoDe(event))"
+                  @aberto="marcar(selecionada, 'aberto')"
+                  @abrir="abrirClassico(selecionada)"
+                  @enviou="aoEnviarAoLado"
+                />
+                <div v-else class="p3-vidro c2-lado-vazio">
+                  <span
+                    class="i-lucide-message-circle text-3xl"
+                    aria-hidden="true"
+                  />
+                  <p class="m-0">Escolha alguém na lista.</p>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
+        <!-- a equipe: o mapa do que está nas filas agora (sem período) -->
         <C2Mapa
-          v-if="etapas.length"
+          v-if="!painelCompleto && etapas.length"
           class="p3-secao"
           :etapas="etapas"
           :filtro="filtro"
@@ -553,7 +617,41 @@ const aoEnviarNoBalao = () => {
         />
       </template>
 
-      <C2IA v-if="painelCompleto && erro !== 'sem_acesso'" class="p3-secao" />
+      <!-- os NÚMEROS: uma régua só, logo acima deles; só CEVICO -->
+      <template v-if="mostraNumeros">
+        <section class="p3-secao" aria-labelledby="c2-numeros-titulo">
+          <div class="c2-numeros-topo">
+            <h2 id="c2-numeros-titulo" class="p3-titulo m-0">
+              Os números
+              <span class="p3-l2">Só da clínica CEVICO.</span>
+            </h2>
+            <PeriodRuler
+              v-model="periodo"
+              :extra-presets="PERIODO_EXTRAS"
+              glass
+            />
+          </div>
+          <C2Resumo
+            :numeros="numeros"
+            :carregando="numCarregando"
+            :falhou="numErro === 'falhou'"
+            :filas="filas"
+            :esperando="totalAbertos"
+            @ir="irParaFila"
+            @tentar="tentarNumeros"
+          />
+        </section>
+
+        <C2Mapa
+          v-if="etapasMapa.length"
+          class="p3-secao"
+          :etapas="etapasMapa"
+          :filtro="filtro"
+          @escolher="escolherLinhaDoMapa"
+        />
+
+        <C2IA class="p3-secao" :periodo="periodo" />
+      </template>
     </div>
 
     <EmojiFx ref="fx" />
@@ -581,6 +679,35 @@ const aoEnviarNoBalao = () => {
 .c2-trabalho {
   scroll-margin-top: 16px;
 }
+/* ajuste 442 ("colocar uma segunda borda para não ficar essas duas soltas"):
+   UMA moldura de vidro em volta da lista e da conversa, como o contêiner
+   grande do Meu Painel 3; cada coluna segue com a sua borda por dentro, com
+   o canto um pouco menor que o da moldura */
+.cv-page.p3 .p3-vidro.c2-moldura {
+  padding: 10px;
+  border-radius: 32px;
+}
+@media (min-width: 640px) {
+  .cv-page.p3 .p3-vidro.c2-moldura {
+    padding: 14px;
+  }
+}
+.cv-page.p3 .c2-moldura .p3-vidro {
+  border-radius: 22px;
+}
+/* os números: o título e a régua na mesma linha (a régua desce no celular) */
+.c2-numeros-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+.c2-numeros-topo > :last-child {
+  min-width: 0;
+  max-width: 100%;
+}
 /* retorno de 30/11 ("a barra de scroll fica muito longa; dentro dessa coluna
    vai girando" e "não ficar esse espaçamento de baixo"):
    - LARGO: lista + conversa com a altura da janela (menos o título da faixa
@@ -598,13 +725,15 @@ const aoEnviarNoBalao = () => {
   flex-direction: column;
   min-height: 0;
   padding: 16px;
-  max-height: max(420px, calc(100vh - 140px));
-  max-height: max(420px, calc(100dvh - 140px));
+  max-height: max(420px, calc(100vh - 160px));
+  max-height: max(420px, calc(100dvh - 160px));
 }
+/* a moldura soma 2 × 14px: a grade encolhe o mesmo, para lista + conversa
+   continuarem cabendo na altura da janela */
 .c2-trabalho-largo .c2-grade {
   grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
-  height: max(560px, calc(100vh - 128px));
-  height: max(560px, calc(100dvh - 128px));
+  height: max(560px, calc(100vh - 156px));
+  height: max(560px, calc(100dvh - 156px));
 }
 .c2-trabalho-largo .c2-lista {
   height: 100%;

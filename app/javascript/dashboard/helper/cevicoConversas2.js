@@ -5,19 +5,51 @@
 // "Como foi atendido", a próxima conversa da fila e os textos curtos.
 // Nada aqui fala com o servidor: a tela (Conversas2Page) passa o que veio de
 // CrmAPI.getTriage / getTriageRows e recebe o pronto.
+import {
+  periodParams,
+  periodPresetsWith,
+  periodRangeFor,
+} from 'dashboard/helper/cevicoPeriod';
 
-// ── PERÍODO ──────────────────────────────────────────────────────────────
-export const PERIODOS = [
-  { key: 'today', rotulo: 'Hoje' },
-  { key: 'yesterday', rotulo: 'Ontem' },
-  { key: 'last7', rotulo: '7 dias' },
-  { key: 'month', rotulo: 'Este mês' },
-];
+// ── PERÍODO (ajuste 442, retorno dele de 30/11 noite) ────────────────────
+// "As conversas são as conversas": a LISTA não tem período (o que está em
+// cada fila agora). Os NÚMEROS (resumo, mapa e a IA no atendimento) seguem
+// UMA régua, a de sempre (PeriodRuler, com "Hoje + ontem"), lembrada neste
+// navegador como no Meu Painel 3.
+export const PERIODO_CHAVE = 'cevico_c2_numeros_periodo';
+export const PERIODO_EXTRAS = ['last2'];
 export const PERIODO_PADRAO = 'last7';
-export const PERIODO_CHAVE = 'cevico_c2_periodo';
 
-export const periodoValido = key =>
-  PERIODOS.some(p => p.key === key) ? key : PERIODO_PADRAO;
+// o que estava guardado (texto JSON) → { preset, from, to }; estragado ou
+// vazio: 7 dias. Personalizado só com De e Até.
+export const lerPeriodoNumeros = (texto, now = new Date()) => {
+  const padrao = { preset: PERIODO_PADRAO, ...periodRangeFor('last7', now) };
+  let salvo = null;
+  try {
+    salvo = JSON.parse(texto || 'null');
+  } catch {
+    return padrao;
+  }
+  if (salvo?.preset === 'custom' && salvo.from && salvo.to) {
+    return { preset: 'custom', from: salvo.from, to: salvo.to };
+  }
+  if (periodPresetsWith(PERIODO_EXTRAS).some(p => p.key === salvo?.preset)) {
+    return { preset: salvo.preset, ...periodRangeFor(salvo.preset, now) };
+  }
+  return padrao;
+};
+
+// os parâmetros dos números (GET crm/triage?parte=numeros e crm/triage/ia)
+export const paramsDosNumeros = periodo => ({
+  parte: 'numeros',
+  ...periodParams(periodo || { preset: PERIODO_PADRAO }),
+});
+export const paramsDaIa = periodo =>
+  periodParams(periodo || { preset: PERIODO_PADRAO });
+export const chaveDoPeriodo = periodo =>
+  periodo?.preset === 'custom'
+    ? `custom:${periodo.from}:${periodo.to}`
+    : periodo?.preset || PERIODO_PADRAO;
 
 // ── FILAS (para onde a IA mandou cada conversa) ─────────────────────────
 // cor nunca sozinha: toda fila tem ícone e palavra
@@ -222,15 +254,16 @@ export const combina = (row, filtro) => {
   return true;
 };
 
-// parâmetros de getTriageRows (só para as filas que não são de trabalho)
-export const paramsDaFila = (filtro, preset, limit = 60) => {
-  const params = { preset, fila: filtro.fila || filtro.aba, limit };
+// parâmetros de getTriageRows (só para as filas que não são de trabalho);
+// sem período (ajuste 442): a lista é o que está em cada fila agora
+export const paramsDaFila = (filtro, limit = 60) => {
+  const params = { fila: filtro.fila || filtro.aba, limit };
   if (filtro.etapa) params.etapa = filtro.etapa;
   if (filtro.sub) params.sub = filtro.sub;
   return params;
 };
-export const chaveDoFiltro = (filtro, preset) =>
-  [preset, filtro.fila || filtro.aba, filtro.etapa, filtro.sub].join('|');
+export const chaveDoFiltro = filtro =>
+  [filtro.fila || filtro.aba, filtro.etapa, filtro.sub].join('|');
 
 // "Orçamento enviado · Sem resposta" (a pílula removível acima da lista)
 export const rotuloDoRecorte = (filtro, etapas) => {
@@ -317,6 +350,45 @@ export const pctInteiro = valor => {
 // ── TEXTOS CURTOS ────────────────────────────────────────────────────────
 export const formatar = n => Number(n || 0).toLocaleString('pt-BR');
 
+// ── INSIGHT DO DIA (o bloco da direita do resumo, ajuste 442) ────────────
+// UMA frase curta, tirada dos dados, sem IA. A ordem diz o que importa mais:
+//   1. tem gente SEM atendimento agora (a lista, sem período) → comece por elas;
+//   2. tem gente esperando você agora → quantas;
+//   3. ninguém esperando: quanto a IA resolveu sozinha no período;
+//   4. tudo atendido.
+// `filas` = as filas da LISTA (agora); `resumo` = os números do período.
+// Devolve { icone, texto } ou null (sem dados ainda).
+const plural = (n, um, varios) => (n === 1 ? um : varios);
+export const insightDoDia = ({ filas, resumo, esperando } = {}) => {
+  const sem = numero(filaPorChave(filas, 'sem_atendimento'));
+  if (sem > 0) {
+    const quem = plural(sem, 'conversa', 'conversas');
+    return {
+      icone: 'i-lucide-triangle-alert',
+      texto: `${formatar(sem)} ${quem} sem atendimento agora.`,
+    };
+  }
+  const espera = numero(esperando);
+  if (espera > 0) {
+    const quem = plural(espera, 'pessoa esperando', 'pessoas esperando');
+    return {
+      icone: 'i-lucide-hand',
+      texto: `${formatar(espera)} ${quem} você agora.`,
+    };
+  }
+  const pct = resumo?.pct_so_ia;
+  if (pct !== null && pct !== undefined && Number.isFinite(Number(pct))) {
+    return {
+      icone: 'i-lucide-bot',
+      texto: `A IA resolveu ${pctInteiro(pct)}% sozinha.`,
+    };
+  }
+  if (filas || resumo) {
+    return { icone: 'i-lucide-badge-check', texto: 'Ninguém esperando agora.' };
+  }
+  return null;
+};
+
 // "há 5 min", "há 2 h", "há 3 dias"
 export const haQuanto = (iso, now = new Date()) => {
   const t = Date.parse(iso || '');
@@ -397,16 +469,9 @@ export const respostaDela = (mensagens, { eu, desde, conhecidas }) =>
 // sendo feito por IA, o quanto está sendo feito por pessoa, quantas mensagens
 // reais a pessoa está mandando". Quatro mini dashboards (C2IA) sobre
 // CrmAPI.getTriageIa; aqui só a conta pura.
-export const PERIODOS_IA = [
-  { key: 'today', rotulo: 'Hoje' },
-  { key: 'last7', rotulo: '7 dias' },
-  { key: 'last30', rotulo: '30 dias' },
-];
-export const PERIODO_IA_PADRAO = 'last7';
-export const PERIODO_IA_CHAVE = 'cevico_c2_ia_periodo';
+// O período é o da régua única dos números (paramsDaIa); a faixa não tem mais
+// chavinha própria (ajuste 442). Só a escolha de abrir/fechar fica guardada.
 export const IA_ABERTO_CHAVE = 'cevico_c2_ia_aberto';
-export const periodoIaValido = key =>
-  PERIODOS_IA.some(p => p.key === key) ? key : PERIODO_IA_PADRAO;
 
 // as mesmas cores do "quem resolve" do Painel 3 (sem verde × vermelho)
 export const COR_IA = '#2563eb';

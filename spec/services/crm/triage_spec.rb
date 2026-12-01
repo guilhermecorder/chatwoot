@@ -28,6 +28,11 @@ RSpec.describe Crm::Triage do
     described_class.new(account: account, since: 7.days.ago, until_at: 1.minute.from_now)
   end
 
+  # ajuste 442: os números (resumo, agendaram, mapa) vêm do modo 'numeros' (régua + só CEVICO)
+  def numbers(since: 7.days.ago)
+    described_class.new(account: account, since: since, until_at: 1.minute.from_now, preset: 'last7', modo: 'numeros')
+  end
+
   def new_contact(name = 'Ana Souza')
     create(:contact, account: account, name: name, phone_number: "+55119#{rand(10_000_000..99_999_999)}")
   end
@@ -246,7 +251,7 @@ RSpec.describe Crm::Triage do
       Crm::AiBlock.block!(contact, user: user, reason: 'pediu')
       conversation = talk([[:paciente, 'Oi?', 60]], contact: contact.reload)
       expect(row_of(conversation)).to include(fila: 'para_voce', motivo: 'ia_desligada', rotulo: 'IA desligada')
-      expect(triage.payload[:fora][:excluidas]).to eq(0)
+      expect(numbers.payload[:fora][:excluidas]).to eq(0)
     end
   end
 
@@ -279,7 +284,7 @@ RSpec.describe Crm::Triage do
       card!(at_booking, agendamento)
       talk([[:paciente, 'oi', 30]], contact: at_booking)
 
-      payload = triage.payload
+      payload = numbers.payload
       expect(payload[:fora]).to eq(outra_fase: 2, excluidas: 0)
       expect(payload[:total]).to eq(1)
     end
@@ -292,7 +297,7 @@ RSpec.describe Crm::Triage do
       talk([[:paciente, 'oi', 30]], contact: tester.reload)
       talk([[:paciente, 'oi', 30]])
 
-      payload = triage.payload
+      payload = numbers.payload
       expect(payload[:fora]).to eq(outra_fase: 0, excluidas: 2)
       expect(payload[:total]).to eq(1)
     end
@@ -342,7 +347,7 @@ RSpec.describe Crm::Triage do
       future_consultation(booked)
       talk([[:paciente, 'Quero agendar', 60], [:ia, 'Agendado!', 59]], contact: booked) # agendou só com a IA
 
-      payload = triage.payload
+      payload = numbers.payload
       expect(payload[:total]).to eq(5)
       expect(payload[:resumo]).to eq(atendidas: 3, esperando: 1, sem_atendimento: 1, pct_atendido: 60, so_ia: 2, com_pessoa: 1, pct_so_ia: 67)
       expect(payload[:agendaram]).to eq(total: 1, so_ia: 1, com_pessoa: 0, pct_so_ia: 100)
@@ -350,7 +355,7 @@ RSpec.describe Crm::Triage do
     end
 
     it 'sem conversas: porcentagens vazias e as seis filas e três etapas sempre presentes, na ordem', :aggregate_failures do
-      payload = triage.payload
+      payload = numbers.payload
       expect(payload[:resumo]).to include(pct_atendido: nil, pct_so_ia: nil)
       expect(payload[:filas].pluck(:key)).to eq(%w[sem_atendimento para_voce ia_cuidando follow_up encerrada agendou])
       expect(payload[:filas][1].keys).to include(:quentes, :mornos, :frios, :vistos)
@@ -358,6 +363,59 @@ RSpec.describe Crm::Triage do
       expect(payload[:etapas].pluck(:key)).to eq(%w[novo_contato orcamento agendou])
       expect(payload[:etapas][0][:filas].keys).to eq(%i[sem_atendimento para_voce ia_cuidando follow_up encerrada])
       expect(payload[:etapas][2]).to include(filas: { agendou: 0 }, sub: { so_ia: 0, com_pessoa: 0 })
+    end
+  end
+
+  # ajuste 442 (retorno dele de 30/11 noite)
+  describe 'lista sem período × números na régua' do
+    it 'a lista mostra o que está em cada fila agora (31 dias de atividade); os números só o período', :aggregate_failures do
+      old = talk([[:paciente, 'Oi, ainda tem horário?', 20 * 24 * 60]])
+      old.update_columns(last_activity_at: 20.days.ago) # rubocop:disable Rails/SkipsModelValidations
+      talk([[:paciente, 'Quero agendar', 30]])
+
+      list = described_class.list(account: account).payload
+      expect(list[:modo]).to eq('lista')
+      expect(list.keys).not_to include(:resumo, :agendaram, :periodo)
+      expect(list[:janela][:dias]).to eq(31)
+      expect(list[:total]).to eq(2)
+      expect(list[:rows].pluck(:conversation_id)).to include(old.display_id)
+
+      nums = numbers(since: 1.day.ago).payload
+      expect(nums[:modo]).to eq('numeros')
+      expect(nums.keys).not_to include(:rows)
+      expect(nums[:total]).to eq(1)
+      expect(nums[:periodo]).to include(preset: 'last7', cortado: false)
+    end
+
+    it 'números: período mais longo que 92 dias é cortado (e avisa); a lista nunca passa de 31 dias', :aggregate_failures do
+      nums = described_class.new(account: account, since: 200.days.ago, until_at: Time.current, modo: 'numeros')
+      expect(nums.since).to be_within(1.minute).of(92.days.ago)
+      expect(nums.payload[:periodo][:cortado]).to be(true)
+      list = described_class.list(account: account)
+      expect(list.until_at - list.since).to be_within(1.day).of(31.days)
+    end
+
+    it 'só CEVICO nos números: paciente carimbado do OftalmoFácil e consulta do parceiro ficam fora; a lista não muda', :aggregate_failures do
+      oftalmofacil = Crm::Sources.partner(account)
+      # já era da CEVICO (card da casa) e depois foi carimbado do OftalmoFácil: a cerca deixa passar (regra B)
+      partner = new_contact('Bia Parceira')
+      card!(partner, novos)
+      partner.update_columns(cevico_source_id: oftalmofacil.id) # rubocop:disable Rails/SkipsModelValidations
+      talk([[:paciente, 'Oi', 30]], contact: partner)
+      # consulta futura carimbada do parceiro
+      booked = new_contact('Caio')
+      future_consultation(booked).update_columns(cevico_source_id: oftalmofacil.id) # rubocop:disable Rails/SkipsModelValidations
+      talk([[:paciente, 'Quero agendar', 60], [:ia, 'Agendado!', 59]], contact: booked)
+      talk([[:paciente, 'Oi', 30]])
+
+      list = described_class.list(account: account).payload
+      expect(list[:total]).to eq(3)
+      expect(list[:filas].find { |f| f[:key] == 'agendou' }[:total]).to eq(1)
+
+      nums = numbers.payload
+      expect(nums[:total]).to eq(2)
+      expect(nums[:fora][:excluidas]).to eq(1)
+      expect(nums[:agendaram][:total]).to eq(0)
     end
   end
 

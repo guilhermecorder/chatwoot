@@ -5289,12 +5289,15 @@ onUnmounted(() => {
     <!-- 28/09 (pedido: "no desktop quero poder usar todo esse espaço para
          montar meus dashboards"): sem teto de largura — o painel ocupa a tela -->
     <div class="max-w-none mx-auto p-4 sm:p-8 2xl:px-12">
+      <!-- 🩺 item 443 (ele: "precisamos isolar completamente o que vem da OftalmoFácil…
+           aqui o papo é só clínica CEVICO"): o Painel 3 é SEMPRE a lente CEVICO, mesmo
+           que a lente guardada do painel clássico esteja em Tudo ou OftalmoFácil -->
       <!-- 🧊 item 438: MEU PAINEL 3 no lugar do cabeçalho, do "Quase agendou",
            da vitrine e da Visão geral (os avisos ficam atrás do botão Avisos) -->
       <PainelV3
         v-if="estiloV3"
         :nome="firstName"
-        :source="sourceLens"
+        source="cevico"
         :pode-ver-dinheiro="canSeeRevenue"
         :estilo="estiloPainel"
         :avisos-total="avisosV3Total"

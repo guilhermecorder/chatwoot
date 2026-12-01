@@ -12,24 +12,34 @@
 export const TEMPERATURAS = ['quente', 'morno', 'frio'];
 
 // cor nunca sozinha: cada temperatura tem ícone e palavra (Dr. Henrique é daltônico)
+// 💎 item 442 (30/11 noite, ele: "a gente está chamando de quente, tem até um
+// foguinho… valeria mais a pena chamar de OPORTUNIDADE, porque daí a
+// oportunidade verde combina"): a chave `quente` (dados do servidor, classe
+// .p3-quente) continua; muda só o que a pessoa lê e vê. Ícone = joia
+// (i-lucide-gem): o alvo e as faíscas já são da IA na Conversas 2.0.
+// `vazio` = a frase da lista sem ninguém (concorda em gênero: "Nenhuma
+// oportunidade aqui.").
 export const TEMP_INFO = {
   quente: {
-    rotulo: 'Quente',
-    plural: 'Quentes',
-    icone: 'i-lucide-flame',
+    rotulo: 'Oportunidade',
+    plural: 'Oportunidades',
+    icone: 'i-lucide-gem',
     classe: 'p3-quente',
+    vazio: 'Nenhuma oportunidade aqui.',
   },
   morno: {
     rotulo: 'Morno',
     plural: 'Mornos',
     icone: 'i-lucide-sun',
     classe: 'p3-morno',
+    vazio: 'Nenhum morno aqui.',
   },
   frio: {
     rotulo: 'Frio',
     plural: 'Frios',
     icone: 'i-lucide-snowflake',
     classe: 'p3-frio',
+    vazio: 'Nenhum frio aqui.',
   },
 };
 
@@ -200,10 +210,11 @@ export const ORIENTACAO_TEMP = {
 // ── ORDEM DE TOQUE (item 442, 30/11 noite) ───────────────────────────────
 // Ele: "as cores são uma ferramenta de orientação: o verde é o que ela
 // precisa tocar primeiro, o amarelo é menos e o vermelho o menos
-// prioritário". Quente = verde = 1º; morno = amarelo = 2º; frio = vermelho
-// = 3º. O número vai junto da cor, do ícone e da palavra (nunca só a cor).
+// prioritário". Oportunidade (chave `quente`) = verde = 1º; morno = amarelo
+// = 2º; frio = vermelho = 3º. O número vai junto da cor, do ícone e da
+// palavra (nunca só a cor).
 export const ORDEM_TOQUE = {
-  quente: { ordem: 1, titulo: 'Quentes primeiro' },
+  quente: { ordem: 1, titulo: 'Oportunidades primeiro' },
   morno: { ordem: 2, titulo: 'Mornos depois' },
   frio: { ordem: 3, titulo: 'Frios por último' },
 };

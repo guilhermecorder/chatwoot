@@ -206,6 +206,27 @@ RSpec.describe Crm::JourneyService do
     end
   end
 
+  # 🩺 item 443: só a AVALIAÇÃO (primeira consulta), pela data da consulta, e o tempo
+  # entre a pessoa chegar e agendar
+  it 'conta a avaliação à parte e mede o tempo até agendar', :aggregate_failures do
+    dani = person('Dani', now - 20.days)
+    enter(dani, 'Agendamento de Consulta', now - 1.day)
+    payload = journey
+
+    av = payload[:etapas_avaliacao].to_h { |e| [e[:key], e[:valor]] }
+    expect(av).to eq('confirmaram_av' => 1, 'compareceram_av' => 1, 'faltaram_av' => 1) # o pós-op do Caio fica fora
+    expect(payload[:avaliacoes]).to include(total: 2, confirmaram: 1, compareceram: 1, faltaram: 1, sem_registro: 0)
+    expect(payload[:avaliacoes][:anterior]).to include(total: 1, compareceram: 1)
+    expect(payload[:etapas].map { |e| e[:key] }).not_to include('compareceram_av') # a Jornada clássica não muda
+
+    lag = payload[:tempo_ate_agendar]
+    expect(lag).to include(pessoas: 3, mediana_dias: 0.0)
+    expect(lag[:faixas].to_h { |f| [f[:key], f[:valor]] }).to include('mesmo_dia' => 2, 'ate_30' => 1)
+    expect(lag[:chegada].to_h { |c| [c[:key], c[:valor]] }).to eq('no_periodo' => 2, 'periodo_anterior' => 0, 'antes' => 1)
+    expect(lag[:anterior]).to include(pessoas: 1)
+    expect(lag[:serie_media].size).to eq(payload[:rotulos].size)
+  end
+
   it 'período longo vira balde por mês' do
     payload = described_class.new(account: account, since: (now - 200.days).beginning_of_day, until_at: until_at).call
 

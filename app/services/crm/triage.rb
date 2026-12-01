@@ -20,22 +20,40 @@
 #     { 'visto_por', 'visto_por_id', 'visto_at', 'msg' }  "Visto" da atendente; vale
 #     enquanto 'msg' (id da última mensagem pública) ainda é a última mensagem.
 #
-#   Crm::Triage.new(account:, since:, until_at:, preset:).payload     a tela inteira (cache 45 s)
-#   Crm::Triage.new(…).rows(fila:, etapa:, sub:, limit:)              uma lista filtrada
+# DOIS MODOS (ajuste 442, retorno dele de 30/11 noite: "as conversas são as
+# conversas"; o período vale só para os números, com a régua de sempre):
+#   lista    as filas e as linhas, SEM período: o que está em cada fila agora.
+#            Janela fixa dos últimos LIST_DAYS dias de atividade (a maior que a
+#            triagem já calculava; custo conhecido). Inclui tudo o que já entrava.
+#   numeros  resumo, agendaram e o mapa, no período da régua (até NUMBERS_MAX_DAYS
+#            dias, o mesmo teto da faixa da IA; o resto é cortado e o payload diz
+#            `cortado`). SÓ CEVICO: tira também o que a lente da casa
+#            (Crm::SourceLens 'cevico') diz que é do OftalmoFácil (caixas das outras
+#            fontes, pacientes carimbados ou que só falaram pela caixa do parceiro,
+#            consultas do parceiro).
+#
+#   Crm::Triage.list(account:).payload                                a lista (cache 45 s)
+#   Crm::Triage.new(account:, since:, until_at:, preset:, modo: 'numeros').payload   os números
+#   Crm::Triage.list(account:).rows(fila:, etapa:, sub:, limit:)      uma lista filtrada
 #   Crm::Triage.mark!(account:, conversation:, status:, user:)        "Visto" / "Abrir de novo"
-#   Crm::Triage::AiShare.new(account:, since:, until_at:).payload     a IA no atendimento (retorno dele de 30/11)
+#   Crm::Triage::AiShare.new(account:, since:, until_at:).payload     a IA no atendimento (só CEVICO)
 class Crm::Triage # rubocop:disable Metrics/ClassLength
   W = Crm::SchedulingWatch
 
   STAMP = 'cevico_triagem'.freeze
-  CACHE_VERSION = 'cevico:triage:v439'.freeze
+  CACHE_VERSION = 'cevico:triage:v442'.freeze
   CACHE_TTL = 45.seconds
-  MAX_DAYS = 31        # período mais longo aceito (o resto é cortado)
-  ROWS_CAP = 200       # linhas de trabalho no payload da tela
+  LONG_CACHE_TTL = 10.minutes # números de período longo (mais de 8 dias): como o Meu Painel
+  LIST_DAYS = 31        # a lista: últimos 31 dias de atividade (o teto que a triagem já usava)
+  MAX_DAYS = LIST_DAYS
+  NUMBERS_MAX_DAYS = 92 # os números: período mais longo aceito (o resto é cortado)
+  ROWS_CAP = 200        # linhas de trabalho no payload da tela
   ROWS_DEFAULT = 60
   ROWS_MAX = 100
-  PRESETS = %w[today yesterday last2 last7 month last_month].freeze
+  # a régua de período (PeriodRuler, com "Hoje + ontem") que os números aceitam
+  NUMBER_PRESETS = %w[today yesterday last2 last7 last_week month last_month last90 year custom].freeze
   DEFAULT_PRESET = 'last7'.freeze
+  MODES = %w[lista numeros].freeze
   MARK_STATUSES = %w[visto aberto].freeze
 
   WORKING = %w[sem_atendimento para_voce].freeze
@@ -55,14 +73,32 @@ class Crm::Triage # rubocop:disable Metrics/ClassLength
   # entrada compacta guardada no cache (uma por conversa): [id, fila, sub, etapa, status, temperatura, desde, atividade]
   Entry = Struct.new(:id, :fila, :sub, :etapa, :status, :temp_rank, :desde, :activity)
 
-  attr_reader :account, :since, :until_at, :preset, :now
+  attr_reader :account, :since, :until_at, :preset, :now, :modo
 
-  def initialize(account:, since:, until_at:, preset: DEFAULT_PRESET, now: Time.current)
+  # a lista: sem período, a janela fixa (dias inteiros de São Paulo, para o cache valer o dia)
+  def self.list(account:, now: Time.current)
+    since, until_at = list_window(now)
+    new(account: account, since: since, until_at: until_at, preset: nil, modo: 'lista', now: now)
+  end
+
+  def self.list_window(now = Time.current)
+    until_at = now.in_time_zone(Crm::ResolvesPeriod::PERIOD_TZ).end_of_day
+    [until_at.beginning_of_day - (LIST_DAYS - 1).days, until_at]
+  end
+
+  def initialize(account:, since:, until_at:, preset: DEFAULT_PRESET, modo: 'lista', now: Time.current) # rubocop:disable Metrics/ParameterLists
     @account = account
+    @modo = MODES.include?(modo.to_s) ? modo.to_s : 'lista'
     @until_at = until_at
-    @since = [since, until_at - MAX_DAYS.days].max
+    floor = until_at - (numeros? ? NUMBERS_MAX_DAYS : MAX_DAYS).days
+    @cortado = since < floor
+    @since = [since, floor].max
     @preset = preset
     @now = now
+  end
+
+  def numeros?
+    modo == 'numeros'
   end
 
   # ── a tela inteira ──────────────────────────────────────────────────────
@@ -87,7 +123,7 @@ class Crm::Triage # rubocop:disable Metrics/ClassLength
   def rows_for_ids(ids)
     return [] if ids.empty?
 
-    ctx = Context.new(account: account, since: since, until_at: until_at, now: now)
+    ctx = context
     classifier = Classifier.new(ctx)
     facts = facts_loader(ctx).load(account.conversations.where(id: ids, inbox_id: ctx.inbox_ids))
     items = facts.filter_map { |fact| classifier.call(fact) }.reject { |item| item.fila == 'outra_fase' }.index_by { |i| i.fact.id }
@@ -111,9 +147,9 @@ class Crm::Triage # rubocop:disable Metrics/ClassLength
     end
     sync_watch!(conversation, status, user)
     forget!(account)
-    until_at ||= Crm::ResolvesPeriod::PERIOD_TZ.now.end_of_day
-    since ||= until_at - MAX_DAYS.days
-    new(account: account, since: since, until_at: until_at).rows_for_ids([conversation.id]).first
+    # a linha volta como a LISTA a vê (sem período); since/until_at ficam por compatibilidade
+    triage = since && until_at ? new(account: account, since: since, until_at: until_at) : list(account: account)
+    triage.rows_for_ids([conversation.id]).first
   end
 
   # caso do vigia em aberto: as duas telas dizem a mesma coisa
@@ -141,17 +177,26 @@ class Crm::Triage # rubocop:disable Metrics/ClassLength
 
   def cache_key(part)
     gen = Rails.cache.read(self.class.generation_key(account.id)) || 0
-    "#{CACHE_VERSION}:#{account.id}:#{gen}:#{since.to_i}:#{until_at.to_i}:#{part}"
+    "#{CACHE_VERSION}:#{account.id}:#{gen}:#{modo}:#{since.to_i}:#{until_at.to_i}:#{part}"
   end
 
   private
+
+  # os números só da CEVICO (lente da casa); a lista, como sempre foi
+  def context
+    @context ||= Context.new(account: account, since: since, until_at: until_at, now: now, cevico_only: numeros?)
+  end
+
+  def cache_ttl
+    numeros? && until_at - since > 8.days ? LONG_CACHE_TTL : CACHE_TTL
+  end
 
   def facts_loader(ctx)
     Facts.new(account: account, ai_config: ctx.ai_config, budget_stage_id: ctx.budget_stage_id)
   end
 
   def compute_and_store # rubocop:disable Metrics/AbcSize
-    ctx = Context.new(account: account, since: since, until_at: until_at, now: now)
+    ctx = context
     classifier = Classifier.new(ctx)
     scope = account.conversations.where(inbox_id: ctx.inbox_ids, last_activity_at: since..until_at)
     excluded = 0
@@ -167,9 +212,9 @@ class Crm::Triage # rubocop:disable Metrics/ClassLength
     end
     entries = items.map { |item| entry(item) }
     result = { payload: build_payload(ctx, items, entries, excluded, other), entries: entries }
-    Rails.cache.write(cache_key('show'), result[:payload], expires_in: CACHE_TTL)
+    Rails.cache.write(cache_key('show'), result[:payload], expires_in: cache_ttl)
     # no cache vão listas simples (não o Struct), para ler de volta sem depender da classe
-    Rails.cache.write(cache_key('items'), entries.map(&:to_a), expires_in: CACHE_TTL)
+    Rails.cache.write(cache_key('items'), entries.map(&:to_a), expires_in: cache_ttl)
     result
   end
 
@@ -197,20 +242,21 @@ class Crm::Triage # rubocop:disable Metrics/ClassLength
 
   def build_payload(ctx, items, entries, excluded, other) # rubocop:disable Metrics/AbcSize
     by_fila = items.group_by(&:fila)
+    common = { modo: modo, gerado_em: now.iso8601, total: items.size, filas: filas(by_fila), etapas: etapas(items),
+               config: ctx.config_json }
+    return numbers_payload(common, items, by_fila, excluded, other) if numeros?
+
     working_ids = order(entries.select { |e| WORKING.include?(e.fila) }).first(ROWS_CAP).map(&:id)
     working_items = items.index_by { |i| i.fact.id }
-    {
-      periodo: { de: since.iso8601, ate: until_at.iso8601, preset: preset },
-      gerado_em: now.iso8601,
-      total: items.size,
-      fora: { outra_fase: other, excluidas: excluded },
-      resumo: resumo(items, by_fila),
-      agendaram: split(Array(by_fila['agendou'])),
-      filas: filas(by_fila),
-      etapas: etapas(items),
-      rows: RowBuilder.new(working_ids.map { |id| working_items[id] }).call,
-      config: ctx.config_json
-    }
+    common.merge(janela: { de: since.iso8601, ate: until_at.iso8601, dias: LIST_DAYS },
+                 rows: RowBuilder.new(working_ids.map { |id| working_items[id] }).call)
+  end
+
+  # ── os números (régua de período; só CEVICO) ────────────────────────────
+  def numbers_payload(common, items, by_fila, excluded, other)
+    common.merge(periodo: { de: since.iso8601, ate: until_at.iso8601, preset: preset, cortado: @cortado },
+                 fora: { outra_fase: other, excluidas: excluded }, resumo: resumo(items, by_fila),
+                 agendaram: split(Array(by_fila['agendou'])))
   end
 
   def resumo(items, by_fila)

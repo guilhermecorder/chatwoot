@@ -2,23 +2,27 @@
 # fila (sem atendimento, para você, IA cuidando, em follow-up, encerradas,
 # agendaram), com os números do "100% de atendimento". Regra em Crm::Triage.
 # Acesso: nó `conversas` (ver lê a tela; editar marca "Visto").
-#   GET  crm/triage?preset=last7                         a tela inteira (cache de 45 s)
-#   GET  crm/triage/rows?preset=&fila=&etapa=&sub=&limit= uma lista filtrada (até 100)
+# Ajuste 442 (retorno dele de 30/11 noite): a LISTA não tem período ("as conversas
+# são as conversas"); os NÚMEROS seguem a régua de período de sempre e são só CEVICO.
+#   GET  crm/triage                                       a lista: filas + linhas de trabalho, sem período
+#   GET  crm/triage?parte=numeros&preset=…(&from=&to=)    os números: resumo, agendaram e o mapa
+#        (preset da régua PeriodRuler: today yesterday last2 last7 last_week month
+#        last_month last90 year custom; fora dela, 7 dias; até 92 dias, o resto é cortado)
+#   GET  crm/triage/rows?fila=&etapa=&sub=&limit=         uma lista filtrada (até 100), sem período
 #   POST crm/triage/mark  conversation_id + status (visto | aberto) → a linha
-#   GET  crm/triage/ia?preset=today|last7|last30 (ou from/to AAAA-MM-DD) [&inbox_id=]
-#        🤖 a IA no atendimento (retorno dele de 30/11): quanto a IA cuidou sozinha, se
-#        acertou, quem agendou e as mensagens da equipe; regra em Crm::Triage::AiShare.
+#   GET  crm/triage/ia?preset=…(&from=&to=) [&inbox_id=]  🤖 a IA no atendimento, na MESMA régua
+#        (last30 da chavinha antiga ainda vale); regra em Crm::Triage::AiShare.
 #        A ação se chama analytics para valer como LEITURA no catálogo de acessos.
 class Api::V1::Accounts::Crm::TriagesController < Api::V1::Accounts::BaseController
   include Crm::ResolvesPeriod
 
   def show
-    render json: triage.payload
+    render json: (params[:parte].to_s == 'numeros' ? numbers_triage : list_triage).payload
   end
 
   def rows
     limit = params[:limit].presence ? params[:limit].to_i : Crm::Triage::ROWS_DEFAULT
-    render json: triage.rows(fila: filter(:fila, Crm::Triage::FILA_KEYS), etapa: filter(:etapa, Crm::Triage::ETAPAS.map(&:first)),
+    render json: list_triage.rows(fila: filter(:fila, Crm::Triage::FILA_KEYS), etapa: filter(:etapa, Crm::Triage::ETAPAS.map(&:first)),
                              sub: params[:sub].presence&.to_s, limit: limit.clamp(1, Crm::Triage::ROWS_MAX))
   end
 
@@ -30,9 +34,7 @@ class Api::V1::Accounts::Crm::TriagesController < Api::V1::Accounts::BaseControl
     end
 
     conversation = Current.account.conversations.find_by!(display_id: params[:conversation_id])
-    since, until_at = period
-    row = Crm::Triage.mark!(account: Current.account, conversation: conversation, status: status, user: Current.user,
-                            since: since, until_at: until_at)
+    row = Crm::Triage.mark!(account: Current.account, conversation: conversation, status: status, user: Current.user)
     return render json: { error: 'Esta conversa não está na triagem.' }, status: :unprocessable_entity if row.nil?
 
     render json: row
@@ -46,26 +48,29 @@ class Api::V1::Accounts::Crm::TriagesController < Api::V1::Accounts::BaseControl
 
   private
 
-  def triage
-    since, until_at = period
-    Crm::Triage.new(account: Current.account, since: since, until_at: until_at, preset: params[:preset])
+  def list_triage
+    Crm::Triage.list(account: Current.account)
   end
 
-  # só os períodos da régua que a triagem aceita (padrão: últimos 7 dias); mais de 31 dias é cortado
-  def period
-    params[:preset] = Crm::Triage::DEFAULT_PRESET unless Crm::Triage::PRESETS.include?(params[:preset].to_s)
+  def numbers_triage
+    since, until_at = numbers_period
+    Crm::Triage.new(account: Current.account, since: since, until_at: until_at, preset: params[:preset], modo: 'numeros')
+  end
+
+  # a régua de período (PeriodRuler + "Hoje + ontem"); fora dela, 7 dias
+  def numbers_period
+    params[:preset] = Crm::Triage::DEFAULT_PRESET unless Crm::Triage::NUMBER_PRESETS.include?(params[:preset].to_s)
     standard_period_range
   end
 
-  # 🤖 o período dos indicadores da IA: Hoje · 7 dias · 30 dias (ou de/até); padrão 7 dias,
-  # até 92 dias (o resto é cortado no serviço)
+  # 🤖 o período dos indicadores da IA: a MESMA régua dos números (o corte de 92 dias
+  # fica no serviço); last30 e de/até sem preset seguem valendo (telas antigas)
   def ai_period
     now = PERIOD_TZ.now
     return [(now - 29.days).beginning_of_day, now.end_of_day] if params[:preset].to_s == 'last30'
-    return custom_period_range(now) if params[:from].present? || params[:to].present?
+    return custom_period_range(now) if params[:preset].blank? && (params[:from].present? || params[:to].present?)
 
-    params[:preset] = Crm::Triage::DEFAULT_PRESET unless Crm::Triage::AiShare::PRESETS.include?(params[:preset].to_s)
-    standard_period_range
+    numbers_period
   end
 
   def filter(key, allowed)

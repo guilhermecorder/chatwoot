@@ -128,6 +128,23 @@ RSpec.describe Crm::Triage::AiShare do
     end
   end
 
+  # ajuste 442: "aqui o papo é só clínica CEVICO"
+  it 'só CEVICO: paciente carimbado do OftalmoFácil e consulta do parceiro não contam', :aggregate_failures do
+    oftalmofacil = Crm::Sources.partner(account)
+    partner = new_contact('Bia Parceira')
+    Crm::Contact.create!(contact: partner, pipeline: pipeline, stage: novos) # já era da CEVICO (regra B)
+    partner.update_columns(cevico_source_id: oftalmofacil.id) # rubocop:disable Rails/SkipsModelValidations
+    talk([[:paciente, 'Quanto custa?', 60], [:ia, 'R$ 150', 59]], contact: partner)
+    booked = new_contact('Caio')
+    talk([[:paciente, 'Quero agendar', 60], [:ia, 'Agendado!', 59]], contact: booked)
+    consultation(booked, description: 'Agendado pela IA').update_columns(cevico_source_id: oftalmofacil.id) # rubocop:disable Rails/SkipsModelValidations
+
+    payload = share.payload
+    expect(payload[:cuidou][:atual][:respondidas]).to eq(1)
+    expect(payload[:agendamentos][:atual][:total]).to eq(0)
+    expect(payload[:periodo][:cortado]).to be(false)
+  end
+
   describe 'mensagens da equipe' do
     it 'só as digitadas, por atendente, agendamento (texto ou card) × outro assunto', :aggregate_failures do
       talk([[:paciente, 'Oi', 60], [:equipe, 'Oi, tudo bem?', 50], [:equipe, 'Posso marcar sua avaliação para dia 12?', 40]])
@@ -157,5 +174,6 @@ RSpec.describe Crm::Triage::AiShare do
   it 'período mais longo que 92 dias é cortado' do
     result = described_class.new(account: account, since: 200.days.ago, until_at: Time.current)
     expect(result.since).to be >= 93.days.ago
+    expect(result.payload[:periodo][:cortado]).to be(true)
   end
 end

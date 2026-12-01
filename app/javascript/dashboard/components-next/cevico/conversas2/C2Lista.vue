@@ -60,7 +60,7 @@ const trabalho = computed(() => props.aba === 'para_voce');
 const textoVazio = computed(() => {
   if (trabalho.value && props.vistos) return 'Nenhuma conversa vista ainda.';
   if (trabalho.value && props.temp !== 'todos') {
-    return `Nenhum ${TEMP_INFO[props.temp].rotulo.toLowerCase()} aqui.`;
+    return TEMP_INFO[props.temp].vazio;
   }
   if (trabalho.value) return 'Ninguém esperando você. Bom trabalho.';
   return 'Ninguém nesta fila.';

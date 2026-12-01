@@ -11,8 +11,10 @@
 #   2. mensagens  o que a equipe DIGITOU, por atendente, agendamento × outro assunto
 #   3. consultas  gravadas pela IA × pela equipe, e as da IA sem nenhuma pessoa na conversa
 #
-# Universo = o mesmo da triagem: caixas do Atendente de Agendamento (sem parceiro e
-# sem simulador), fora conversa do simulador, celular de teste e paciente de parceiro.
+# Universo = o mesmo dos NÚMEROS da triagem (só CEVICO, ajuste 442): caixas do Atendente
+# de Agendamento (sem parceiro, sem as caixas de outras fontes e sem simulador), fora
+# conversa do simulador, celular de teste, paciente de parceiro e paciente que a lente da
+# casa diz ser do OftalmoFácil; consulta de parceiro não conta (Crm::SourceLens#tasks).
 #
 # MENSAGEM DE PESSOA = Crm::Triage::Facts::PERSON_SQL, a MESMA regra da triagem e do
 # "agendou só com a IA": pública, enviada, remetente User, sem modelo da Meta, sem marca
@@ -41,8 +43,7 @@ class Crm::Triage::AiShare # rubocop:disable Metrics/ClassLength
   PEOPLE_CAP = 30        # atendentes no payload (a tela mostra 5 + "Outros")
   TASKS_CAP = 20_000     # teto de consultas lidas por pedido
   CACHE_TTL = 60.seconds
-  CACHE_VERSION = 'cevico:triage_ia:v439'.freeze
-  PRESETS = %w[today yesterday last7 month last_month last90].freeze
+  CACHE_VERSION = 'cevico:triage_ia:v442'.freeze
 
   # IA acertou, em uma frase (vai também no title da tela)
   DEFINICAO_ACERTOU = 'Das conversas em que a IA respondeu, quantas seguiram sem precisar de gente: ' \
@@ -87,7 +88,9 @@ class Crm::Triage::AiShare # rubocop:disable Metrics/ClassLength
     @account = account
     @now = now
     @until_at = until_at
-    @since = [since, until_at.in_time_zone(TZ).beginning_of_day - (MAX_DAYS - 1).days].max
+    floor = until_at.in_time_zone(TZ).beginning_of_day - (MAX_DAYS - 1).days
+    @cortado = since < floor
+    @since = [since, floor].max
     @inbox_id = inbox_id.to_i.positive? ? inbox_id.to_i : nil
     build_buckets
   end
@@ -112,7 +115,7 @@ class Crm::Triage::AiShare # rubocop:disable Metrics/ClassLength
   end
 
   def ctx
-    @ctx ||= Crm::Triage::Context.new(account: account, since: since, until_at: until_at, now: now)
+    @ctx ||= Crm::Triage::Context.new(account: account, since: since, until_at: until_at, now: now, cevico_only: true)
   end
 
   def inbox_ids
@@ -152,7 +155,7 @@ class Crm::Triage::AiShare # rubocop:disable Metrics/ClassLength
   end
 
   def period_json
-    { de: since.iso8601, ate: @cur_end.iso8601, dias: @days,
+    { de: since.iso8601, ate: @cur_end.iso8601, dias: @days, cortado: @cortado,
       anterior: { de: @prev_since.iso8601, ate: @prev_until.iso8601 } }
   end
 
@@ -386,6 +389,7 @@ class Crm::Triage::AiShare # rubocop:disable Metrics/ClassLength
                    .joins('INNER JOIN contacts ON contacts.id = tasks.contact_id')
                    .where("COALESCE(contacts.additional_attributes ->> '#{Crm::Journey::TestContact::KEY}', '') = ''")
     scope = scope.where.not(contact_id: partner) if partner.any?
+    scope = ctx.lens.tasks(scope) # só consulta da CEVICO (a do parceiro sai pelo carimbo ou pela origem)
     rows = scope.limit(TASKS_CAP).pluck(:created_at, Arel.sql("(#{Crm::BookingSource::SQL_IA})"), Arel.sql("(#{no_person})"))
     zero = -> { { total: 0, ia: 0, equipe: 0, so_ia_sem_pessoa: 0 } }
     out = { atual: zero.call, anterior: zero.call }

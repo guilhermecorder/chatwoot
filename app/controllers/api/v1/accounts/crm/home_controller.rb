@@ -303,7 +303,7 @@ class Api::V1::Accounts::Crm::HomeController < Api::V1::Accounts::BaseController
     compare = period_comparison(since, until_at)
     # 📅 item 421: quais dias entram (todos | úteis | fim de semana | úteis × fim de semana)
     days = Crm::JourneyService::DAY_MODES.include?(params[:days].to_s) ? params[:days].to_s : 'all'
-    key = ['cevico:journey:v421', account.id, lens.key, since.to_i, until_at.to_i, compare.cache_key, days]
+    key = ['cevico:journey:v443', account.id, lens.key, since.to_i, until_at.to_i, compare.cache_key, days]
     payload = Rails.cache.fetch(key, expires_in: heavy_ttl) do
       Crm::JourneyService.new(account: account, since: since, until_at: until_at, lens: lens, compare: compare, days: days).call
     end

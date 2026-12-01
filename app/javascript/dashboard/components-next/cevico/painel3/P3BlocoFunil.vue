@@ -5,11 +5,16 @@
 // número ou no cartão abre o detalhe no painel lateral; Esc fecha e o foco
 // volta para quem abriu. O bloco chega pronto de montarBloco()
 // (helper/cevicoPainel3Funil.js).
+// 💎 item 442 (30/11 noite, ele: "esses gráficos ficaram muito largos… muito
+// horizontalizado"): no cartão, o número fica à esquerda e a linha ao lado,
+// com ~metade da largura e mais altura (empilha quando o cartão é estreito).
+// A gaveta de cada número segue o molde da gaveta da taxa (montarGaveta).
 import { ref, computed, nextTick } from 'vue';
 import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
 import CvPainelLateral from 'dashboard/components-next/cevico/guia/CvPainelLateral.vue';
 import {
   formatarTaxa,
+  montarGaveta,
   textoVariacao,
 } from 'dashboard/helper/cevicoPainel3Funil';
 import P3Detalhe from './P3Detalhe.vue';
@@ -57,6 +62,11 @@ const fechar = async () => {
 const tileAberto = computed(() =>
   aberto.value?.tipo === 'etapa'
     ? props.bloco.tiles.find(t => t.chave === aberto.value.chave) || null
+    : null
+);
+const gaveta = computed(() =>
+  tileAberto.value
+    ? montarGaveta(props.journey, props.bloco, tileAberto.value.chave)
     : null
 );
 const painelTitulo = computed(() =>
@@ -124,23 +134,28 @@ const painelSub = computed(() => {
               </span>
             </span>
             <span class="p3n-etapa-rotulo">{{ t.rotulo }}</span>
-            <span class="p3-num">{{ n(t.valor) }}</span>
-            <span class="p3n-etapa-medida">
-              {{ t.ausente ? 'sem dados' : t.medida }}
-            </span>
-            <span v-if="!t.ausente && t.serie.length" class="p3n-spark">
-              <CompareLine
-                :values="t.serie"
-                :prev-values="t.serieAnterior"
-                :labels="journey?.rotulos || []"
-                :prev-labels="journey?.rotulos_anterior || []"
-                v-bind="extras(t)"
-                :height="36"
-                :legend="false"
-                :good-when-up="!t.partes"
-                color="#3b82f6"
-                bare
-              />
+            <span class="p3n-etapa-corpo">
+              <span class="p3n-etapa-numero">
+                <span class="p3-num p3n-etapa-num">{{ n(t.valor) }}</span>
+                <span class="p3n-etapa-medida">
+                  {{ t.ausente ? 'sem dados' : t.medida }}
+                </span>
+              </span>
+              <span v-if="!t.ausente && t.serie.length" class="p3n-spark">
+                <CompareLine
+                  :values="t.serie"
+                  :prev-values="t.serieAnterior"
+                  :labels="journey?.rotulos || []"
+                  :prev-labels="journey?.rotulos_anterior || []"
+                  v-bind="extras(t)"
+                  :height="64"
+                  :legend="false"
+                  :good-when-up="t.bomQuandoSobe"
+                  :axis-headroom="1.1"
+                  color="#3b82f6"
+                  bare
+                />
+              </span>
             </span>
           </button>
         </div>
@@ -211,6 +226,7 @@ const painelSub = computed(() => {
         v-if="aberto"
         :journey="journey"
         :tile="tileAberto"
+        :gaveta="gaveta"
         :bloco="tileAberto ? null : bloco"
       />
     </CvPainelLateral>
@@ -265,10 +281,42 @@ const painelSub = computed(() => {
   line-height: 1.3;
   color: var(--p3-tinta-2);
 }
+/* número + linha: empilhados no cartão estreito; lado a lado (a linha com
+   ~metade da largura e 64px de altura) quando cabe */
+.p3n-etapa-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.p3n-etapa-numero {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
 .p3n-spark {
   display: block;
-  margin-top: 2px;
+  min-width: 0;
   overflow: hidden;
+}
+@container (min-width: 230px) {
+  .p3n-etapa-corpo {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .p3n-etapa-numero {
+    flex: 1 0 auto;
+  }
+  .p3n-spark {
+    flex: 0 1 52%;
+    min-width: 96px;
+  }
+  /* o número divide o cartão com a linha: encolhe um pouco, nunca corta */
+  .p3-raiz .p3n-etapa-num.p3-num {
+    font-size: clamp(1.4rem, 13cqi, 2.3rem);
+  }
 }
 .p3n-spark :deep(svg) {
   max-width: 100%;

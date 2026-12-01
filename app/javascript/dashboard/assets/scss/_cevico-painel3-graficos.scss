@@ -334,6 +334,59 @@
     background: rgb(37 99 235 / 0.05);
   }
 }
+/* TEMPO ATÉ AGENDAR (item 442): o número grande (a mediana) e, ao lado, a
+   média, o antes e a variação; embaixo as faixas, o donut e a linha */
+.cvg-painel .p3g-det {
+  .p3g-tempo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px 20px;
+    margin: 0 0 18px;
+  }
+  .p3g-tempo-num {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+  }
+  .p3g-tempo-num b {
+    font-size: 2rem;
+    line-height: 1.05;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--g-texto, #111827);
+  }
+  .p3g-tempo-num span {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--g-texto-3, #6b7280);
+  }
+  .p3g-tempo-lado {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    margin: 0 0 4px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--g-texto-2, #4b5563);
+  }
+  .p3g-tempo-bloco {
+    margin-top: 20px;
+    min-width: 0;
+  }
+  .p3g-h4 {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--g-texto-3, #6b7280);
+  }
+}
+
 .dark .cvg-painel .p3g-det {
   .p3g-pilula:not([aria-pressed='true']) {
     background: rgb(255 255 255 / 0.05);
@@ -366,9 +419,20 @@
     gap: 20px;
     min-width: 0;
   }
+  /* o anel no meio da altura do bloco (item 442: nada de buraco embaixo) */
   .p3g-zona-anel {
     align-items: center;
     justify-content: center;
+    align-self: stretch;
+  }
+  /* o segundo cartão da coluna do dinheiro, separado por um fio */
+  .p3g-extra {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding-top: 18px;
+    border-top: 1px solid rgb(var(--p3-azul-rgb) / 0.12);
   }
   .p3g-linha {
     min-width: 0;
@@ -447,9 +511,19 @@
 .dark .cv-page.p3 .p3g-grade-custos > .p3g-zona:nth-child(3) {
   border-left-color: rgb(255 255 255 / 0.1);
 }
+.dark .cv-page.p3 .p3g-extra {
+  border-top-color: rgb(255 255 255 / 0.1);
+}
 
-/* ── DONUT com gradiente e vidro (P3Donut) — só dentro do `.p3` ── */
-.cv-page.p3 {
+/* ── DONUT com gradiente e vidro (P3Donut) — no `.p3` e na gaveta (item
+   442: "Quando chegou" no Tempo até agendar) ── */
+.cvg-painel {
+  --p3-tinta: var(--g-texto, #111827);
+  --p3-tinta-2: var(--g-texto-2, #4b5563);
+  --p3-azul-rgb: 37 99 235;
+}
+.cv-page.p3,
+.cvg-painel {
   .p3g-donut {
     display: flex;
     flex-wrap: wrap;
@@ -577,7 +651,8 @@
     color: var(--p3-tinta);
   }
 }
-.dark .cv-page.p3 {
+.dark .cv-page.p3,
+.dark .cvg-painel {
   .p3g-donut-roda svg {
     filter: drop-shadow(0 0 8px rgb(96 165 250 / 0.22));
   }

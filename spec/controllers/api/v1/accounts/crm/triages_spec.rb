@@ -24,17 +24,17 @@ RSpec.describe 'CRM triage', type: :request do
     settings.update!(agent_permissions: { 'tree' => { agent_user.id.to_s => tree } })
   end
 
-  it 'devolve a tela inteira no formato combinado (período inválido cai em 7 dias)', :aggregate_failures do
+  # ajuste 442: a lista não tem período; os números seguem a régua (só CEVICO)
+  it 'GET sem parte devolve a LISTA, sem período (o preset é ignorado)', :aggregate_failures do
     conversation = waiting_conversation
 
-    get base, params: { preset: 'year' }, headers: admin.create_new_auth_token
+    get base, params: { preset: 'today' }, headers: admin.create_new_auth_token
     expect(response).to have_http_status(:ok)
     body = response.parsed_body
-    expect(body.keys).to contain_exactly('periodo', 'gerado_em', 'total', 'fora', 'resumo', 'agendaram', 'filas', 'etapas', 'rows', 'config')
-    expect(body['periodo']['preset']).to eq('last7')
+    expect(body.keys).to contain_exactly('modo', 'janela', 'gerado_em', 'total', 'filas', 'etapas', 'rows', 'config')
+    expect(body['modo']).to eq('lista')
+    expect(body['janela']['dias']).to eq(31)
     expect(body['total']).to eq(1)
-    expect(body['resumo'].keys).to contain_exactly('atendidas', 'esperando', 'sem_atendimento', 'pct_atendido', 'so_ia', 'com_pessoa', 'pct_so_ia')
-    expect(body['agendaram'].keys).to contain_exactly('total', 'so_ia', 'com_pessoa', 'pct_so_ia')
     expect(body['filas'].pluck('key')).to eq(%w[sem_atendimento para_voce ia_cuidando follow_up encerrada agendou])
     expect(body['etapas'].pluck('key')).to eq(%w[novo_contato orcamento agendou])
     expect(body['config'].keys).to contain_exactly('ia_ligada', 'vigia', 'radar')
@@ -42,11 +42,33 @@ RSpec.describe 'CRM triage', type: :request do
                                           'name' => 'Ana Souza', 'inbox' => 'GOOGLE', 'rotulo' => 'Ninguém respondeu')
   end
 
+  it 'GET parte=numeros devolve os números no período da régua (inválido cai em 7 dias)', :aggregate_failures do
+    waiting_conversation
+
+    get base, params: { parte: 'numeros', preset: 'year' }, headers: admin.create_new_auth_token
+    expect(response).to have_http_status(:ok)
+    body = response.parsed_body
+    expect(body.keys).to contain_exactly('modo', 'periodo', 'gerado_em', 'total', 'fora', 'resumo', 'agendaram', 'filas', 'etapas', 'config')
+    expect(body['modo']).to eq('numeros')
+    expect(body['periodo']['preset']).to eq('year')
+    expect(body['total']).to eq(1)
+    expect(body['resumo'].keys).to contain_exactly('atendidas', 'esperando', 'sem_atendimento', 'pct_atendido', 'so_ia', 'com_pessoa', 'pct_so_ia')
+    expect(body['agendaram'].keys).to contain_exactly('total', 'so_ia', 'com_pessoa', 'pct_so_ia')
+
+    get base, params: { parte: 'numeros', preset: 'semana_que_vem' }, headers: admin.create_new_auth_token
+    expect(response.parsed_body['periodo']['preset']).to eq('last7')
+
+    get base, params: { parte: 'numeros', preset: 'custom', from: 3.days.ago.to_date.iso8601, to: Time.zone.today.iso8601 },
+              headers: admin.create_new_auth_token
+    expect(response.parsed_body['periodo']['preset']).to eq('custom')
+    expect(response.parsed_body['total']).to eq(1)
+  end
+
   it 'lista filtrada por fila, com o total', :aggregate_failures do
     waiting_conversation
     waiting_conversation(60)
 
-    get "#{base}/rows", params: { preset: 'last2', fila: 'sem_atendimento', limit: 1 }, headers: admin.create_new_auth_token
+    get "#{base}/rows", params: { fila: 'sem_atendimento', limit: 1 }, headers: admin.create_new_auth_token
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body['total']).to eq(2)
     expect(response.parsed_body['rows'].size).to eq(1)
@@ -70,7 +92,7 @@ RSpec.describe 'CRM triage', type: :request do
   end
 
   # 🤖 retorno dele de 30/11: a IA no atendimento
-  it 'GET ia devolve os quatro blocos, o anterior e a série (30 dias e de/até)', :aggregate_failures do
+  it 'GET ia devolve os quatro blocos, o anterior e a série (régua, 30 dias e de/até)', :aggregate_failures do
     waiting_conversation
 
     get "#{base}/ia", params: { preset: 'last30' }, headers: admin.create_new_auth_token
@@ -90,6 +112,13 @@ RSpec.describe 'CRM triage', type: :request do
     expect(response.parsed_body['periodo']['dias']).to be_between(3, 5)
 
     get "#{base}/ia", params: { preset: 'year' }, headers: admin.create_new_auth_token
+    expect(response.parsed_body['periodo']['dias']).to be <= 92 # a régua inteira vale; mais de 92 dias é cortado
+
+    get "#{base}/ia", params: { preset: 'custom', from: 3.days.ago.to_date.iso8601, to: Time.zone.today.iso8601 },
+                      headers: admin.create_new_auth_token
+    expect(response.parsed_body['periodo']['dias']).to be_between(3, 5)
+
+    get "#{base}/ia", params: { preset: 'semana_que_vem' }, headers: admin.create_new_auth_token
     expect(response.parsed_body['periodo']['dias']).to eq(7) # período inválido cai em 7 dias
   end
 

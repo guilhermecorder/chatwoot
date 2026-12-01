@@ -5,6 +5,7 @@ import {
   ORDEM_TOQUE,
   ORIENTACAO_TEMP,
   SUGESTOES_P3,
+  TEMP_INFO,
   contarTemperaturas,
   dicaCurta,
   dicaPara,
@@ -331,6 +332,24 @@ describe('cevicoPainel3', () => {
     );
     Object.keys(MOTIVOS_P3).forEach(motivo => {
       expect(dicaCurta({ motivo }).split(/\s+/).length).toBeLessThanOrEqual(8);
+    });
+  });
+
+  // 💎 item 442: "valeria mais a pena chamar de oportunidade"
+  it('a chave quente aparece como Oportunidade, com joia e sem chama', () => {
+    expect(TEMP_INFO.quente).toMatchObject({
+      rotulo: 'Oportunidade',
+      plural: 'Oportunidades',
+      icone: 'i-lucide-gem',
+      classe: 'p3-quente',
+      vazio: 'Nenhuma oportunidade aqui.',
+    });
+    expect(ORDEM_TOQUE.quente.titulo).toBe('Oportunidades primeiro');
+    Object.values(TEMP_INFO).forEach(info => {
+      expect(info.icone).not.toBe('i-lucide-flame');
+      expect(`${info.rotulo} ${info.plural} ${info.vazio}`).not.toMatch(
+        /quente/i
+      );
     });
   });
 

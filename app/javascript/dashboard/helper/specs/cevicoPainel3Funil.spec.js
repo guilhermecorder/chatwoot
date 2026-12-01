@@ -23,6 +23,16 @@ import {
   fatiasGasto,
   barrasCusto,
   barrasFaixas,
+  tetoDoEixo,
+  marcasDoEixo,
+  GAVETA_P3,
+  montarGaveta,
+  montarTempoAteAgendar,
+  formatarDias,
+  custoPorLeadCanal,
+  retornoDoGasto,
+  formatarVezes,
+  NOTA_TAXA,
 } from '../cevicoPainel3Funil';
 
 const etapa = (key, valor, anterior, extra = {}) => ({
@@ -62,7 +72,29 @@ const journey = {
       contexto: [1, 1],
     }),
     etapa('cancelamentos', 1, 0, { serie: [0, 1], serie_anterior: [null, 0] }),
+    etapa('marcadas', 35, 30, { bom_quando_sobe: true }),
   ],
+  // item 442: só a AVALIAÇÃO, pela data da consulta
+  etapas_avaliacao: [
+    etapa('confirmaram_av', 18, 10, { medida: 'consultas' }),
+    etapa('compareceram_av', 20, 15, { medida: 'consultas' }),
+    etapa('faltaram_av', 5, 5, { medida: 'consultas' }),
+  ],
+  avaliacoes: {
+    total: 30,
+    confirmaram: 18,
+    compareceram: 20,
+    faltaram: 5,
+    sem_registro: 5,
+    anterior: {
+      total: 25,
+      confirmaram: 10,
+      compareceram: 15,
+      faltaram: 5,
+      sem_registro: 5,
+    },
+  },
+  orcamento_consulta: { agora: { taxa: 30 }, antes: { taxa: 25 } },
 };
 
 const fmt = s => s.replace(/\s/g, ' ');
@@ -186,25 +218,73 @@ describe('cevicoPainel3Funil', () => {
   });
 
   it('soma faltas, remarcações e cancelamentos num quadrinho só', () => {
-    const b = montarBloco(journey, BLOCOS_P3[1]);
-    const t = b.tiles[2];
+    const blocoComPartes = {
+      ...BLOCOS_P3[1],
+      etapas: [
+        { chave: 'agendaram', rotulo: 'Agendaram' },
+        {
+          chave: 'desvios_consulta',
+          rotulo: 'Faltas e remarcações',
+          partes: ['faltas', 'reagendamentos', 'cancelamentos'],
+        },
+      ],
+    };
+    const b = montarBloco(journey, blocoComPartes);
+    const t = b.tiles[1];
     expect(t.valor).toBe(6);
     expect(t.anterior).toBe(2);
     expect(t.serie).toEqual([3, 3]);
     expect(t.serieAnterior).toEqual([null, 2]);
     expect(t.contexto).toEqual([1, 3]);
+    expect(t.bomQuandoSobe).toBe(false);
     expect(t.partes.map(p => [p.chave, p.valor])).toEqual([
       ['faltas', 2],
       ['reagendamentos', 3],
       ['cancelamentos', 1],
     ]);
     // o funil do detalhe deixa os desvios de fora
+    expect(b.funil.map(f => f.key)).toEqual(['agendaram']);
+  });
+
+  // 🩺 item 442: "consulta realizada é o que importa… a AVALIAÇÃO"
+  it('monta o bloco do agendamento só com a avaliação, sem passar de 100%', () => {
+    const b = montarBloco(journey, BLOCOS_P3[1]);
+    expect(b.tiles.map(t => [t.chave, t.rotulo, t.valor])).toEqual([
+      ['agendaram', 'Agendaram', 40],
+      ['confirmaram_av', 'Confirmaram', 18],
+      ['compareceram_av', 'Compareceram', 20],
+      ['faltaram_av', 'Faltaram', 5],
+    ]);
+    // Faltaram: fora do caminho e cair é bom
+    expect(b.tiles[3].bomQuandoSobe).toBe(false);
     expect(b.funil.map(f => f.key)).toEqual([
       'agendaram',
-      'confirmaram',
-      'compareceram',
+      'confirmaram_av',
+      'compareceram_av',
     ]);
-    expect(Math.round(b.principal.atual * 10) / 10).toBe(62.5);
+    // comparecimento = 20 ÷ (20 + 5); antes 15 ÷ 20
+    expect(b.principal.atual).toBe(80);
+    expect(b.principal.anterior).toBe(75);
+    expect(b.principal.variacao).toEqual({ sentido: 'sobe', pontos: 5 });
+    // confirmação = 18 ÷ 30 avaliações; falta = 5 ÷ 25
+    expect(b.passos.map(p => [p.rotulo, p.atual, p.anterior])).toEqual([
+      ['Confirmaram', 60, 40],
+      ['Faltaram', 20, 25],
+    ]);
+    expect(b.nota).not.toBe(NOTA_TAXA);
+    expect(b.linhaPadrao).toBe('compareceram_av');
+  });
+
+  it('sem o resumo das avaliações, usa as etapas e deixa a confirmação sem base', () => {
+    const { avaliacoes, ...semResumo } = journey;
+    expect(avaliacoes).toBeTruthy();
+    const b = montarBloco(semResumo, BLOCOS_P3[1]);
+    expect(b.principal.atual).toBe(80);
+    expect(b.passos[0].atual).toBeNull();
+    expect(b.passos[1].atual).toBe(20);
+    const nada = montarBloco({ etapas: journey.etapas }, BLOCOS_P3[1]);
+    expect(nada.tiles[1].ausente).toBe(true);
+    expect(nada.principal.atual).toBeNull();
   });
 
   it('não inventa zero quando a etapa não veio', () => {
@@ -323,10 +403,10 @@ describe('cevicoPainel3Funil', () => {
     expect(aq.linhaPadrao).toBe('agendaram');
 
     const ag = montarBloco(journey, BLOCOS_P3[1]);
-    const desvios = ag.linhas.find(l => l.chave === 'desvios_consulta');
-    expect(desvios.serie).toEqual([3, 3]);
-    expect(desvios.bomQuandoSobe).toBe(false);
-    expect(ag.linhaPadrao).toBe('compareceram');
+    const faltaram = ag.linhas.find(l => l.chave === 'faltaram_av');
+    expect(faltaram.serie).toEqual([5]);
+    expect(faltaram.bomQuandoSobe).toBe(false);
+    expect(ag.linhaPadrao).toBe('compareceram_av');
 
     // a etapa final não veio: abre na última que tem série
     const parcial = montarBloco(
@@ -493,5 +573,226 @@ describe('cevicoPainel3Funil', () => {
       { key: '1-2', label: '1-2', values: [0], hint: 'nota 1-2 · 0%' },
     ]);
     expect(barrasFaixas(undefined)).toEqual([]);
+  });
+
+  // 📏 item 442: "o topo é 20… poderia mostrar até o 30… 50% acima só do topo"
+  it('põe o teto do eixo 50% acima do maior número, num número redondo', () => {
+    expect(tetoDoEixo(20)).toBe(30);
+    expect(tetoDoEixo(26)).toBe(40);
+    expect(tetoDoEixo(16)).toBe(25);
+    expect(tetoDoEixo(3)).toBe(5);
+    expect(tetoDoEixo(1)).toBe(2);
+    expect(tetoDoEixo(7)).toBe(15);
+    expect(tetoDoEixo(100)).toBe(150);
+    expect(tetoDoEixo(0)).toBe(1);
+    expect(tetoDoEixo(null)).toBe(1);
+    // linhas pequenas dos cartões: folga menor
+    expect(tetoDoEixo(21, 1.1)).toBe(25);
+    // nunca abaixo do maior número
+    [0.4, 2, 9, 13, 49, 333, 1234].forEach(m => {
+      expect(tetoDoEixo(m)).toBeGreaterThanOrEqual(m * 1.5 - 1e-9);
+    });
+  });
+
+  it('marca o eixo com passos redondos, de 3 a 6 marcas', () => {
+    expect(marcasDoEixo(30)).toEqual([0, 10, 20, 30]);
+    expect(marcasDoEixo(40)).toEqual([0, 10, 20, 30, 40]);
+    expect(marcasDoEixo(25)).toEqual([0, 5, 10, 15, 20, 25]);
+    expect(marcasDoEixo(5)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(marcasDoEixo(2)).toEqual([0, 1, 2]);
+    expect(marcasDoEixo(150)).toEqual([0, 50, 100, 150]);
+    [2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 60, 80, 100, 250].forEach(t => {
+      const marcas = marcasDoEixo(t);
+      expect(marcas[0]).toBe(0);
+      expect(marcas[marcas.length - 1]).toBe(t);
+      expect(marcas.length).toBeGreaterThanOrEqual(3);
+      expect(marcas.length).toBeLessThanOrEqual(6);
+      marcas.forEach(v => expect(Number.isInteger(v)).toBe(true));
+    });
+  });
+
+  // 💎 item 442: a gaveta de cada número no molde da gaveta da taxa
+  it('tem gaveta configurada para os quatro números de cada bloco', () => {
+    BLOCOS_P3.forEach(b => {
+      b.etapas.forEach(e => {
+        const cfg = GAVETA_P3[b.key][e.chave];
+        expect(cfg).toBeTruthy();
+        expect(cfg.taxas.length).toBeGreaterThanOrEqual(2);
+        cfg.taxas.forEach(t => {
+          expect(t.rotulo.split(' ').length).toBeLessThanOrEqual(4);
+        });
+      });
+    });
+  });
+
+  it('monta a gaveta de Chegaram: barras, anéis e linhas, sem tempo', () => {
+    const g = montarGaveta(
+      journey,
+      montarBloco(journey, BLOCOS_P3[0]),
+      'chegaram'
+    );
+    expect(g.barras.map(b => [b.label, ...b.values])).toEqual([
+      ['Chegaram', 200, 100],
+      ['Orçamentos enviados', 80, 0],
+      ['Conversaram', 150, 150],
+      ['Agendaram', 40, 20],
+    ]);
+    expect(g.aneis.map(a => [a.rotulo, a.atual, a.anterior])).toEqual([
+      ['Chegaram → orçamento', 40, 0],
+      ['Chegaram → conversaram', 75, 150],
+      ['Chegaram → agendaram', 20, 20],
+    ]);
+    expect(g.variacoes[0].variacao).toEqual({ sentido: 'sobe', pct: 100 });
+    expect(g.linhas.map(l => l.chave)).toEqual([
+      'chegaram',
+      'orcamento',
+      'conversaram',
+      'agendaram',
+    ]);
+    expect(g.linhaPadrao).toBe('chegaram');
+    expect(g.tempo).toBeNull();
+  });
+
+  it('dá ao orçamento o anel da turma, que segue as mesmas pessoas', () => {
+    const g = montarGaveta(
+      journey,
+      montarBloco(journey, BLOCOS_P3[0]),
+      'orcamento'
+    );
+    const turma = g.aneis.find(a => a.chave === 'turma-orcamento');
+    expect([turma.atual, turma.anterior]).toEqual([30, 25]);
+    expect(turma.variacao).toEqual({ sentido: 'sobe', pontos: 5 });
+  });
+
+  it('monta as gavetas da avaliação com as taxas certas e o sem registro', () => {
+    const b = montarBloco(journey, BLOCOS_P3[1]);
+    const comp = montarGaveta(journey, b, 'compareceram_av');
+    expect(comp.barras.map(x => [x.label, ...x.values])).toEqual([
+      ['Compareceram', 20, 15],
+      ['Avaliações', 30, 25],
+      ['Confirmaram', 18, 10],
+      ['Faltaram', 5, 5],
+      ['Sem registro', 5, 5],
+    ]);
+    expect(comp.aneis.map(a => [a.rotulo, a.atual])).toEqual([
+      ['Comparecimento', 80],
+      ['Confirmação', 60],
+      ['Falta', 20],
+    ]);
+    // avaliações e sem registro não têm linha por dia
+    expect(comp.linhas.map(l => l.chave)).toEqual([
+      'compareceram_av',
+      'confirmaram_av',
+      'faltaram_av',
+    ]);
+    const falt = montarGaveta(journey, b, 'faltaram_av');
+    expect(falt.linhas[0].bomQuandoSobe).toBe(false);
+    expect(falt.aneis[0].rotulo).toBe('Falta');
+    expect(montarGaveta(journey, b, 'nao_existe')).toBeNull();
+  });
+
+  it('dá a Agendaram o tempo até agendar, quando o servidor manda', () => {
+    const tempo = {
+      pessoas: 40,
+      media_dias: 6.2,
+      mediana_dias: 4,
+      anterior: { pessoas: 20, media_dias: 7, mediana_dias: 5 },
+      faixas: [
+        { key: 'mesmo_dia', label: 'No mesmo dia', valor: 10 },
+        { key: 'ate_3', label: '1 a 3 dias', valor: 12 },
+      ],
+      chegada: [
+        { key: 'no_periodo', label: 'No período', valor: 25 },
+        { key: 'periodo_anterior', label: 'Período anterior', valor: 15 },
+        { key: 'antes', label: 'Antes', valor: 0 },
+      ],
+      serie_media: [3, null, 5],
+    };
+    const j = {
+      ...journey,
+      rotulos: ['01/11', '02/11', '03/11'],
+      tempo_ate_agendar: tempo,
+    };
+    const b = montarBloco(j, BLOCOS_P3[1]);
+    const g = montarGaveta(j, b, 'agendaram');
+    expect(g.aneis.map(a => a.rotulo)).toEqual([
+      'Chegaram → agendaram',
+      'Confirmação',
+      'Comparecimento',
+    ]);
+    expect(g.barras.map(x => x.label)).toContain('Consultas marcadas');
+    expect(g.tempo).toMatchObject({
+      pessoas: 40,
+      mediana: 4,
+      media: 6.2,
+      medianaAntes: 5,
+      variacao: { sentido: 'desce', pct: 20 },
+      serieMedia: [3, 5],
+      rotulosMedia: ['01/11', '03/11'],
+    });
+    expect(g.tempo.faixas[1]).toEqual({
+      key: 'ate_3',
+      label: '1 a 3 dias',
+      values: [12],
+    });
+    // fatia zerada sai do donut
+    expect(g.tempo.chegada.map(c => c.key)).toEqual([
+      'no_periodo',
+      'periodo_anterior',
+    ]);
+    // modo úteis × fim de semana: anterior null
+    const semAntes = montarTempoAteAgendar({
+      tempo_ate_agendar: { ...tempo, anterior: null },
+    });
+    expect(semAntes.medianaAntes).toBeNull();
+    expect(semAntes.variacao.sentido).toBe('sem_base');
+    expect(montarTempoAteAgendar({})).toBeNull();
+    expect(montarGaveta(journey, b, 'confirmaram_av').tempo).toBeNull();
+  });
+
+  it('escreve os dias sem jargão', () => {
+    expect(formatarDias(0)).toBe('no mesmo dia');
+    expect(formatarDias(1)).toBe('1 dia');
+    expect(formatarDias(2.54)).toBe('2,5 dias');
+    expect(formatarDias(null)).toBe('—');
+  });
+
+  // 🧱 item 442: o segundo cartão da coluna do dinheiro
+  it('monta o custo por lead do Google e da Meta com a média', () => {
+    const c = custoPorLeadCanal({
+      summary: { cpl_ads: 15 },
+      channels: [
+        { key: 'google', spend: 1000, leads: 50, cpl: 20 },
+        { key: 'meta', spend: 2000, leads: 200, cpl: 10 },
+        { key: 'organico', spend: 0, leads: 30, cpl: null },
+      ],
+    });
+    expect(c.linhas.map(l => [l.key, l.label, l.values[0]])).toEqual([
+      ['google', 'Google', 20],
+      ['meta', 'Meta', 10],
+    ]);
+    expect(c.media).toBe(15);
+    expect(
+      custoPorLeadCanal({ channels: [{ key: 'google', cpl: null }] })
+    ).toBeNull();
+    expect(custoPorLeadCanal(null)).toBeNull();
+  });
+
+  it('monta investido × faturado e o retorno', () => {
+    const r = retornoDoGasto({
+      spend: { total: 3500 },
+      summary: { revenue: 11200, roas_total: 3.2 },
+    });
+    expect(r.barras.map(b => [b.key, b.values[0]])).toEqual([
+      ['investido', 3500],
+      ['faturado', 11200],
+    ]);
+    expect(r.retorno).toBe(3.2);
+    expect(fmt(formatarVezes(3.2))).toBe('3,2×');
+    expect(formatarVezes(null)).toBe('—');
+    expect(
+      retornoDoGasto({ spend: { total: 0 }, summary: { revenue: 0 } })
+    ).toBeNull();
+    expect(retornoDoGasto(null)).toBeNull();
   });
 });

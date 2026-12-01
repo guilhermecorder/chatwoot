@@ -1,15 +1,19 @@
 # 🧭 TRIAGEM (item 439): o que vale para a CONTA inteira numa rodada da triagem
 # (lido uma vez só): configuração da IA, do vigia e do radar, colunas do funil,
 # consultas futuras e pacientes de parceiro.
+# cevico_only (os NÚMEROS, ajuste 442: "aqui o papo é só clínica CEVICO"): além da
+# cerca dos parceiros de sempre, a lente da casa (Crm::SourceLens 'cevico') tira as
+# caixas das outras fontes, os pacientes do outro ambiente e as consultas do parceiro.
 class Crm::Triage::Context
   W = Crm::SchedulingWatch
   R = Crm::SchedulingRadar
 
   attr_reader :account, :now, :since, :until_at, :ai_config, :agent, :instagram_agent, :live, :watch_config, :radar_config,
-              :automation_active, :booking, :budget_stage_id, :stages, :agent_stage_ids, :partner_contact_ids
+              :automation_active, :booking, :budget_stage_id, :stages, :agent_stage_ids, :partner_contact_ids, :cevico_only
 
-  def initialize(account:, since:, until_at:, now: Time.current)
+  def initialize(account:, since:, until_at:, now: Time.current, cevico_only: false) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     @account = account
+    @cevico_only = cevico_only == true
     @now = now
     @since = since
     @until_at = until_at
@@ -23,10 +27,19 @@ class Crm::Triage::Context
     @automation_active = (@watch_config['enabled'] && @watch_config['mode'] == 'ativo') || R.active?(@ai_config)
     load_stages
     @partner_contact_ids = Crm::PartnerGuard.excluded_contact_ids(account).to_set
+    @partner_contact_ids.merge(lens.partner_contact_ids) if @cevico_only
   end
 
   def inbox_ids
-    @inbox_ids ||= W.inbox_ids(account, ai_config)
+    @inbox_ids ||= begin
+      ids = W.inbox_ids(account, ai_config)
+      @cevico_only ? ids - lens.foreign_inbox_ids : ids
+    end
+  end
+
+  # a lente da casa (a mesma do Meu Painel na fonte CEVICO)
+  def lens
+    @lens ||= Crm::SourceLens.for(account, Crm::Source::OWN_KEY)
   end
 
   # consulta FUTURA ativa do contato (Crm::AppointmentRecorder.future_appointment:
@@ -64,8 +77,9 @@ class Crm::Triage::Context
   def load_appointments
     return if @booked_contacts
 
-    rows = account.tasks.where(task_type: 'consulta', canceled_at: nil).where('due_at > ?', now)
-                  .where.not(status: 'done').pluck(:contact_id, :phone)
+    scope = account.tasks.where(task_type: 'consulta', canceled_at: nil).where('due_at > ?', now).where.not(status: 'done')
+    scope = lens.tasks(scope) if @cevico_only # consulta do parceiro não é "agendou" da CEVICO
+    rows = scope.pluck(:contact_id, :phone)
     @booked_contacts = rows.filter_map(&:first).to_set
     @booked_phones = Hash.new { |h, k| h[k] = [] }
     rows.each do |_contact_id, phone|

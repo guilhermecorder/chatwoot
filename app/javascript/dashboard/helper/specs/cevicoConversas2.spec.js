@@ -2,12 +2,12 @@ import {
   ABAS,
   COR_EQUIPE,
   COR_IA,
-  PERIODO_IA_PADRAO,
   PERIODO_PADRAO,
   abaDaFila,
   atendentesTop,
   blocosIa,
   chaveDoFiltro,
+  chaveDoPeriodo,
   combina,
   contatoDaLinha,
   diaCurto,
@@ -18,15 +18,17 @@ import {
   filtroInicial,
   gruposDaEtapa,
   haQuanto,
+  insightDoDia,
+  lerPeriodoNumeros,
   listaDeTrabalho,
   mesmaLinha,
   metaDaLinha,
   numero,
   paramsDaFila,
+  paramsDaIa,
+  paramsDosNumeros,
   partesAtendimento,
   pctInteiro,
-  periodoIaValido,
-  periodoValido,
   proximaAberta,
   respostaDela,
   rotuloDoRecorte,
@@ -82,15 +84,47 @@ const linha = (id, extra = {}) => ({
 });
 
 describe('cevicoConversas2', () => {
-  describe('periodoValido', () => {
-    it('aceita os quatro períodos da chavinha', () => {
-      ['today', 'yesterday', 'last7', 'month'].forEach(key =>
-        expect(periodoValido(key)).toBe(key)
+  // ajuste 442: a régua de sempre só para os números; a lista não tem período
+  describe('período dos números', () => {
+    it('lê o que estava guardado: régua inteira, Hoje + ontem e Personalizado', () => {
+      expect(lerPeriodoNumeros('{"preset":"last90"}', NOW)).toMatchObject({
+        preset: 'last90',
+        to: '2026-11-30',
+      });
+      expect(lerPeriodoNumeros('{"preset":"last2"}', NOW)).toEqual({
+        preset: 'last2',
+        from: '2026-11-29',
+        to: '2026-11-30',
+      });
+      expect(
+        lerPeriodoNumeros(
+          '{"preset":"custom","from":"2026-11-01","to":"2026-11-15"}',
+          NOW
+        )
+      ).toEqual({ preset: 'custom', from: '2026-11-01', to: '2026-11-15' });
+    });
+    it('volta para 7 dias com valor estranho, estragado ou vazio', () => {
+      ['{"preset":"semana"}', '{oi', '', null, '{"preset":"custom"}'].forEach(
+        texto =>
+          expect(lerPeriodoNumeros(texto, NOW)).toEqual({
+            preset: PERIODO_PADRAO,
+            from: '2026-11-24',
+            to: '2026-11-30',
+          })
       );
     });
-    it('volta para 7 dias com chave estranha ou vazia', () => {
-      expect(periodoValido('last90')).toBe(PERIODO_PADRAO);
-      expect(periodoValido(null)).toBe('last7');
+    it('parâmetros: os números levam parte=numeros; De/Até só no Personalizado', () => {
+      expect(paramsDosNumeros({ preset: 'month', from: 'x', to: 'y' })).toEqual(
+        { parte: 'numeros', preset: 'month' }
+      );
+      expect(
+        paramsDaIa({ preset: 'custom', from: '2026-11-01', to: '2026-11-15' })
+      ).toEqual({ preset: 'custom', from: '2026-11-01', to: '2026-11-15' });
+      expect(paramsDaIa(null)).toEqual({ preset: 'last7' });
+      expect(chaveDoPeriodo({ preset: 'custom', from: 'a', to: 'b' })).toBe(
+        'custom:a:b'
+      );
+      expect(chaveDoPeriodo({ preset: 'today', from: 'a' })).toBe('today');
     });
   });
 
@@ -210,26 +244,25 @@ describe('cevicoConversas2', () => {
       );
       expect(combina(row, filtroDaFila('sem_atendimento'))).toBe(false);
     });
-    it('monta os parâmetros e a chave da fila pedida ao servidor', () => {
+    it('monta os parâmetros e a chave da fila pedida ao servidor (sem período)', () => {
       const filtro = filtroDaLinha({
         fila: 'encerrada',
         sub: 'recusou',
         etapa: 'novo_contato',
       });
-      expect(paramsDaFila(filtro, 'today')).toEqual({
-        preset: 'today',
+      expect(paramsDaFila(filtro)).toEqual({
         fila: 'encerrada',
         etapa: 'novo_contato',
         sub: 'recusou',
         limit: 60,
       });
-      expect(paramsDaFila(filtroDaAba('agendou'), 'month', 120)).toEqual({
-        preset: 'month',
+      expect(paramsDaFila(filtroDaAba('agendou'), 120)).toEqual({
         fila: 'agendou',
         limit: 120,
       });
-      expect(chaveDoFiltro(filtroDaAba('agendou'), 'month')).not.toBe(
-        chaveDoFiltro(filtroDaAba('agendou'), 'today')
+      expect(chaveDoFiltro(filtroDaAba('agendou'))).toBe('agendou||');
+      expect(chaveDoFiltro(filtro)).not.toBe(
+        chaveDoFiltro(filtroDaAba('encerrada'))
       );
     });
     it('escreve o recorte como etapa · linha', () => {
@@ -302,6 +335,41 @@ describe('cevicoConversas2', () => {
       expect(pctInteiro(66.6)).toBe(67);
       expect(pctInteiro(120)).toBe(100);
       expect(pctInteiro(null)).toBe(0);
+    });
+  });
+
+  describe('insightDoDia', () => {
+    const FILAS_COM = sem => [
+      { key: 'sem_atendimento', total: sem },
+      { key: 'para_voce', total: 4 },
+    ];
+    it('sem atendimento agora vem primeiro, com ícone e palavra', () => {
+      expect(insightDoDia({ filas: FILAS_COM(3), esperando: 5 })).toEqual({
+        icone: 'i-lucide-triangle-alert',
+        texto: '3 conversas sem atendimento agora.',
+      });
+      expect(insightDoDia({ filas: FILAS_COM(1) }).texto).toBe(
+        '1 conversa sem atendimento agora.'
+      );
+    });
+    it('depois, quantas pessoas esperam você agora', () => {
+      expect(insightDoDia({ filas: FILAS_COM(0), esperando: 1 })).toEqual({
+        icone: 'i-lucide-hand',
+        texto: '1 pessoa esperando você agora.',
+      });
+    });
+    it('ninguém esperando: quanto a IA resolveu sozinha; sem base, tudo calmo', () => {
+      expect(
+        insightDoDia({
+          filas: FILAS_COM(0),
+          esperando: 0,
+          resumo: { pct_so_ia: 54.6 },
+        })
+      ).toEqual({ icone: 'i-lucide-bot', texto: 'A IA resolveu 55% sozinha.' });
+      expect(
+        insightDoDia({ filas: FILAS_COM(0), resumo: { pct_so_ia: null } }).texto
+      ).toBe('Ninguém esperando agora.');
+      expect(insightDoDia({})).toBeNull();
     });
   });
 
@@ -443,12 +511,6 @@ describe('a IA no atendimento', () => {
     ],
   };
 
-  it('período: só Hoje, 7 dias e 30 dias; o resto cai em 7 dias', () => {
-    expect(periodoIaValido('last30')).toBe('last30');
-    expect(periodoIaValido('month')).toBe(PERIODO_IA_PADRAO);
-    expect(periodoIaValido(null)).toBe('last7');
-  });
-
   it('variação com seta E palavra: taxa em pontos, contagem em %', () => {
     expect(variacaoIa(70, 50, { pontos: true })).toMatchObject({
       sentido: 'sobe',
@@ -462,9 +524,7 @@ describe('a IA no atendimento', () => {
     });
     expect(variacaoIa(4, 4).texto).toBe('igual');
     expect(variacaoIa(4, 0).sentido).toBe('sem_base');
-    expect(variacaoIa(null, 50, { pontos: true }).texto).toBe(
-      'sem comparação'
-    );
+    expect(variacaoIa(null, 50, { pontos: true }).texto).toBe('sem comparação');
   });
 
   it('atendentes: até 5 nomes, o resto em "Outros"', () => {

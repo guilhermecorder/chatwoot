@@ -129,6 +129,7 @@ const temLinha = computed(
             current-label="agora"
             previous-label="antes"
             base-note=""
+            :axis-headroom="1.5"
             :height="120"
             color="#2563eb"
           />

@@ -1,7 +1,7 @@
 <script setup>
 // 🧊 MEU PAINEL 3 (item 438) — a metade de AJUDA ao lado dos cards: quatro
 // painéis curtos.
-//   1. Termômetro: quentes · mornos · frios em aberto (cada trecho e cada
+//   1. Termômetro: oportunidades · mornos · frios em aberto (cada trecho e cada
 //      item da legenda é um filtro, o mesmo da barra dos cards);
 //   2. Jogo do dia de TODOS os casos (retorno dele de 30/11): o anel grande
 //      com o % geral e três anéis pequenos, um por temperatura, que também
@@ -13,7 +13,7 @@
 //      (IA × equipe, pelo booked_breakdown.by_source do Meu Painel).
 // Princípio dele (30/11): "o mínimo do mínimo de texto possível".
 // 🧭 item 442 (30/11 noite):
-//   • COR = ORDEM DE TOQUE: verde (quente) primeiro, amarelo (morno) depois,
+//   • COR = ORDEM DE TOQUE: verde (oportunidade) primeiro, amarelo (morno) depois,
 //     vermelho (frio) por último; os anéis do jogo seguem essa ordem;
 //   • Orientações em GRADE equilibrada: cartões do mesmo tamanho, título
 //     curto + uma linha, o número da ordem (1º, 2º, 3º) como gráfico;
@@ -185,7 +185,7 @@ const fatias = computed(() => {
           <b class="tabular-nums">{{ contagem[t] || 0 }}</b>
         </button>
       </div>
-      <p class="p3-sub m-0">Comece pela chama.</p>
+      <p class="p3-sub m-0">Comece pelas oportunidades.</p>
     </section>
 
     <!-- 2. JOGO DO DIA (todos os casos) -->

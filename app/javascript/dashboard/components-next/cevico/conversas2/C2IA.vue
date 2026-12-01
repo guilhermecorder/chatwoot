@@ -12,9 +12,10 @@
 //   2. IA acertou          anel (a definição no title)
 //   3. Quem agendou        rosca IA × Equipe + "N só com a IA"
 //   4. Mensagens da equipe barra Agendamento × Outro assunto + atendentes
-// Busca sozinha (CrmAPI.getTriageIa), com período próprio (Hoje · 7 dias ·
-// 30 dias) e recolhível; as duas escolhas ficam lembradas neste navegador.
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+// Busca sozinha (CrmAPI.getTriageIa) e é recolhível (a escolha fica lembrada
+// neste navegador). Ajuste 442: sem chavinha própria; segue a régua única dos
+// números da tela (prop `periodo`, a mesma do resumo e do mapa).
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import CrmAPI from 'dashboard/api/crm';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import DonutChart from 'dashboard/components-next/cevico/DonutChart.vue';
@@ -24,13 +25,17 @@ import {
   COR_EQUIPE,
   COR_IA,
   IA_ABERTO_CHAVE,
-  PERIODOS_IA,
-  PERIODO_IA_CHAVE,
   blocosIa,
+  chaveDoPeriodo,
   formatar,
-  periodoIaValido,
+  paramsDaIa,
   semDadosIa,
 } from 'dashboard/helper/cevicoConversas2';
+
+const props = defineProps({
+  // { preset, from, to } da régua dos números (PeriodRuler)
+  periodo: { type: Object, required: true },
+});
 
 const ler = (chave, padrao) => {
   try {
@@ -48,7 +53,6 @@ const gravar = (chave, valor) => {
 };
 
 const aberto = ref(ler(IA_ABERTO_CHAVE, '1') !== '0');
-const periodo = ref(periodoIaValido(ler(PERIODO_IA_CHAVE, '')));
 const dados = ref(null);
 const carregando = ref(false);
 // '' | 'falhou' | 'sem_backend' (404: o servidor ainda não tem o endereço)
@@ -60,7 +64,7 @@ const carregar = async () => {
   const meu = seq;
   carregando.value = true;
   try {
-    const { data } = await CrmAPI.getTriageIa({ preset: periodo.value });
+    const { data } = await CrmAPI.getTriageIa(paramsDaIa(props.periodo));
     if (meu !== seq) return;
     dados.value = data || {};
     erro.value = '';
@@ -80,13 +84,15 @@ const alternar = () => {
   gravar(IA_ABERTO_CHAVE, aberto.value ? '1' : '0');
   if (aberto.value && !dados.value) carregar();
 };
-const trocarPeriodo = key => {
-  if (key === periodo.value) return;
-  periodo.value = periodoIaValido(key);
-  gravar(PERIODO_IA_CHAVE, periodo.value);
-  dados.value = null;
-  carregar();
-};
+// a régua mudou: números novos (os antigos saem, para não misturar períodos)
+watch(
+  () => chaveDoPeriodo(props.periodo),
+  () => {
+    dados.value = null;
+    if (aberto.value) carregar();
+    else seq += 1;
+  }
+);
 const tentarDeNovo = () => {
   erro.value = '';
   carregar();
@@ -144,23 +150,6 @@ const pctAgenda = computed(() => {
         </button>
         <span v-if="aberto" class="p3-l2">Quanto ela resolve sozinha.</span>
       </h2>
-      <div
-        v-if="aberto"
-        class="p3-seg"
-        role="group"
-        aria-label="Período dos números da IA"
-      >
-        <button
-          v-for="p in PERIODOS_IA"
-          :key="p.key"
-          type="button"
-          class="p3-seg-item"
-          :aria-pressed="periodo === p.key"
-          @click="trocarPeriodo(p.key)"
-        >
-          {{ p.rotulo }}
-        </button>
-      </div>
     </div>
 
     <div v-if="aberto" id="c2-ia-corpo">

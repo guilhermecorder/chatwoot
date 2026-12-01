@@ -10410,3 +10410,11 @@ Worktree `~/cevico-wt/followup-teto-440` (ramo `feat/followup-teto-440`). Feito 
 **Sem migration.** Specs: `agenda_slots_item441_spec.rb`, `home_kpis_finance_spec.rb`, `cevicoAgendaItem441.spec.js`, `cevicoConversas2.spec.js`, `cevicoPainel3*.spec.js`.
 **Limites:** Painel Clássico/Novo, Agenda, CRM e Financeiro ainda não olham o `cifrao`; `home_booking_people_spec.rb:62` ('marcadas') já falhava antes.
 **Reversão:** imagem anterior (`:3abed4e`).
+
+## 443 — "Oportunidade", Conversas 2.0 com régua nos números, avaliação no bloco 2 e tempo até agendar (30/11/2026)
+**Pedido (Guilherme, 30/11 noite):** "quente" vira "oportunidade"; "as conversas são as conversas" (lista sem filtro), régua só nos números; moldura em volta da lista e da conversa; resumo em dois blocos, "uma informação por bloco"; gráficos dos indicadores menos esticados; gavetas "equivalentes" à de porcentagem; eixo ~50% acima do máximo; macroindicadores sem buraco; "isolar completamente o que vem da OftalmoFácil"; "consulta realizada é o que importa… quero saber a AVALIAÇÃO"; "o tempo médio que leva para a pessoa agendar desde que ela chega".
+- Temperatura `quente` = rótulo "Oportunidade" (ícone joia) em `cevicoPainel3.js`; chave interna igual.
+- Conversas 2.0: `GET crm/triage` = lista sem período (janela fixa de 31 dias); `GET crm/triage?parte=numeros&preset=…` e `crm/triage/ia` seguem a `PeriodRuler` (teto 92 dias); números e faixa da IA só CEVICO (lente da casa); `C2Resumo.vue` (Atendidas + Insight do dia); moldura `c2-moldura`.
+- Jornada (`Crm::JourneyService`, cache v443): `etapas_avaliacao` (confirmaram_av, compareceram_av, faltaram_av — primeira consulta pela data da consulta), `avaliacoes` (taxas sobre as mesmas avaliações) e `tempo_ate_agendar` (mediana, média, faixas, quando chegou, média por dia). A Jornada do painel clássico não muda.
+- Meu Painel 3: bloco 2 = Agendaram / Confirmaram / Compareceram / Faltaram (avaliação), cartão azul = comparecimento; gavetas `GAVETA_P3`; gráfico ao lado do número; `tetoDoEixo` + `CompareLine` `axisHeadroom`; P3Macro com 2º cartão (só com `cifrao`); Painel 3 sempre na lente CEVICO.
+**Sem migration.** **Reversão:** imagem anterior (`:c1cefbc`).

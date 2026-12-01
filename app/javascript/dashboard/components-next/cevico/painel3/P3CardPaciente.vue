@@ -1,6 +1,6 @@
 <script setup>
 // 🧊 MEU PAINEL 3 (item 438) — o CARD de um paciente do vigia do agendamento.
-// À vista só o essencial: a conta de temperatura (chama, sol, floco, com a
+// À vista só o essencial: a conta de temperatura (joia, sol, floco, com a
 // palavra no title), o nome inteiro, uma pílula com o estágio e quem resolve,
 // e "INSTAGRAM 2 · há 2 h". O resto (o resumo e o porquê da temperatura) fica
 // no "ver mais", que abre por clique ou teclado. Três botões redondos:

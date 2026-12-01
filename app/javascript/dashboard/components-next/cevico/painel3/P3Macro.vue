@@ -14,6 +14,13 @@
 // 💎 item 442: barras em gradiente, donut com gradiente e vidro (P3Donut).
 // A zona 3 é o ÚNICO lugar do Painel 3 com valor em R$ (GET
 // crm/acquisition_cost): só aparece com o nó `cifrao` (podeVerDinheiro). Estilo em _cevico-painel3-graficos.scss (p3g-*).
+// 🧱 item 442 (30/11 noite, ele: "ou a gente enquadra melhor, ou adiciona um
+// pouco mais de informação"): a coluna do dinheiro terminava cedo e sobrava
+// um buraco. Ganhou um SEGUNDO cartão com o que o Financeiro já manda:
+//   • Do contato à consulta: "Custo por lead" Google × Meta, com a média;
+//   • Da consulta à cirurgia: "Investido × faturado" e o retorno (3,2×).
+// O anel fica no meio da altura do bloco e as linhas usam o eixo com 50% de
+// folga acima do maior número.
 import { computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
@@ -26,6 +33,9 @@ import {
   barrasAgoraAntes,
   fatiasGasto,
   barrasCusto,
+  custoPorLeadCanal,
+  retornoDoGasto,
+  formatarVezes,
   semNumeros,
   GRADIENTE_BARRA,
 } from 'dashboard/helper/cevicoPainel3Funil';
@@ -57,6 +67,14 @@ const dinheiro = v => formatarDinheiro(v);
 const SERIE_CUSTO = [
   { label: 'Custo', color: GRADIENTE_BARRA.azul, format: dinheiro },
 ];
+const SERIE_VALOR = [
+  { label: 'Valor', color: GRADIENTE_BARRA.azul, format: dinheiro },
+];
+
+const referenciaLead = media =>
+  media === null
+    ? null
+    : { value: media, label: 'média', color: 'var(--p3-tinta, #0f172a)' };
 
 const linhas = computed(() =>
   montarMacro(props.journey).map(m => {
@@ -74,6 +92,9 @@ const linhas = computed(() =>
       custosTitulo: TITULO_CUSTOS[m.custos],
       fatias: m.custos === 'gasto' ? fatiasGasto(custos) : [],
       barrasCusto: m.custos === 'porEtapa' ? barrasCusto(custos) : [],
+      // o segundo cartão da coluna do dinheiro
+      porLead: m.custos === 'gasto' ? custoPorLeadCanal(props.custo) : null,
+      retorno: m.custos === 'porEtapa' ? retornoDoGasto(props.custo) : null,
       // a zona aparece carregando ou com dados; falhou = some
       comCustos: props.podeVerDinheiro && (props.custoCarregando || !!custos),
     };
@@ -138,6 +159,7 @@ const linhas = computed(() =>
               current-label="agora"
               previous-label="antes"
               base-note=""
+              :axis-headroom="1.5"
               :height="120"
               color="#2563eb"
             />
@@ -171,6 +193,36 @@ const linhas = computed(() =>
                 :highlight-max="false"
               />
             </template>
+
+            <!-- o segundo cartão: mais um número para comparar -->
+            <div v-if="m.porLead" class="p3g-extra">
+              <h4 class="p3-rotulo p3g-h4">Custo por lead</h4>
+              <HBars
+                :rows="m.porLead.linhas"
+                :series="SERIE_CUSTO"
+                :format="dinheiro"
+                :label-width="5"
+                :highlight-max="false"
+                :reference="referenciaLead(m.porLead.media)"
+              />
+            </div>
+            <div v-if="m.retorno" class="p3g-extra">
+              <h4 class="p3-rotulo p3g-h4">Investido × faturado</h4>
+              <p
+                class="p3g-soma"
+                title="Receita das cirurgias do período ÷ gasto total (o retorno do Financeiro)."
+              >
+                <span>Retorno</span>
+                <b>{{ formatarVezes(m.retorno.retorno) }}</b>
+              </p>
+              <HBars
+                :rows="m.retorno.barras"
+                :series="SERIE_VALOR"
+                :format="dinheiro"
+                :label-width="6"
+                :highlight-max="false"
+              />
+            </div>
           </template>
           <div v-else class="p3g-esqueleto">
             <SkeletonPiece variant="block" class="p3g-esqueleto-roda" />

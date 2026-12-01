@@ -21,9 +21,18 @@
 //   smooth    = quanto arredonda (0 reta … 1 curva). Padrão 0.3: a linha passa
 //       exatamente em cada número, quase reta, só com a quina macia.
 //   Cada dia ganha a sua bolinha e, havendo espaço, o número em cima.
+//
+// 📏 item 442 (30/11 noite, ele: "o topo dele é 20, mas você está mostrando
+// até o 40. Poderia mostrar até o 30… 50% acima só do topo"):
+//   axisHeadroom = folga do eixo. 0 (padrão) = o teto redondo de sempre (as
+//       outras telas não mudam). > 0 = teto = maior número × folga,
+//       arredondado para cima num número redondo, com 3 a 5 marcas
+//       (tetoDoEixo / marcasDoEixo). O Meu Painel 3 usa 1,5 nos gráficos
+//       grandes e 1,1 nas linhas pequenas dos cartões.
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { smoothSegments } from 'dashboard/helper/cevicoBuckets';
 import { variation } from 'dashboard/helper/cevicoComparison';
+import { tetoDoEixo, marcasDoEixo } from 'dashboard/helper/cevicoPainel3Funil';
 
 const props = defineProps({
   values: { type: Array, default: () => [] },
@@ -53,6 +62,8 @@ const props = defineProps({
   legend: { type: Boolean, default: true },
   // sem eixo nem rótulos: a linha ocupa a caixa toda (cartões pequenos)
   bare: { type: Boolean, default: false },
+  // 0 = teto redondo de sempre; 1.5 = 50% acima do maior número (item 442)
+  axisHeadroom: { type: Number, default: 0 },
 });
 
 const uid = `cl${Math.random().toString(36).slice(2, 8)}`;
@@ -118,17 +129,23 @@ const max = computed(() =>
 // teto "redondo" e linhas de grade
 const ceil = computed(() => {
   const m = max.value;
+  if (props.axisHeadroom > 0) return tetoDoEixo(m, props.axisHeadroom);
   if (m <= 2) return 2;
   if (m <= 4) return 4;
   const pow = 10 ** Math.floor(Math.log10(m));
   return [1, 2, 4, 5, 10].map(f => f * pow).find(v => v >= m) || m;
 });
-const ticks = computed(() =>
-  (ceil.value === 2 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map(f => ({
+const ticks = computed(() => {
+  if (props.axisHeadroom > 0)
+    return marcasDoEixo(ceil.value).map(value => ({
+      value,
+      y: TOP.value + plotH.value * (1 - value / ceil.value),
+    }));
+  return (ceil.value === 2 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map(f => ({
     value: ceil.value * f,
     y: TOP.value + plotH.value * (1 - f),
-  }))
-);
+  }));
+});
 const step = computed(() =>
   N.value <= 1 ? plotW.value : plotW.value / (N.value - 1)
 );
