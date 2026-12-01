@@ -80,9 +80,65 @@ RSpec.describe Crm::MediaReadingService do
 
     expect(HTTParty).to have_received(:post) do |_url, opts|
       body = JSON.parse(opts[:body])
-      expect(body.dig('contents', 0, 'parts', 0, 'text')).to include('Legenda que o paciente escreveu junto: "esse é o pedido do meu médico"')
+      expect(body.dig('contents', 0, 'parts', 0, 'text')).to include('Legenda que o cliente escreveu junto: "esse é o pedido do meu médico"')
       expect(body.dig('contents', 0, 'parts', 1, 'inline_data', 'mime_type')).to eq('image/png')
     end
+  end
+
+  # 📄 01/12 (LIFE): PDF também é lido; conta de luz devolve os números do orçamento
+  describe 'PDF' do
+    def attach_file(message, path, type)
+      message.attachments.create!(account_id: account.id, file_type: :file,
+                                  file: Rack::Test::UploadedFile.new(Rails.root.join(path), type))
+    end
+
+    it 'conta de luz em PDF: lê, guarda os números e entra na conversa do Atendente', :aggregate_failures do
+      pdf = attach_file(incoming(content: 'segue a conta'), 'spec/assets/sample.pdf', 'application/pdf')
+      gemini_answers({ 'tipo' => 'conta_de_luz', 'descricao' => 'Conta de energia da CPFL de outubro.',
+                       'texto' => 'CPFL Paulista · Consumo 350 kWh · Total R$ 289,90',
+                       'conta' => { 'distribuidora' => 'CPFL Paulista', 'consumo_kwh' => 350, 'valor_total' => 289.9,
+                                    'media_kwh' => 342.5, 'mes_referencia' => '10/2026', 'titular' => nil } })
+
+      expect(described_class.readable?(pdf)).to be(true)
+      expect(described_class.message_has_media?(pdf.message)).to be(true)
+      expect(described_class.new(pdf).perform).to be(true)
+      pdf.reload
+      expect(pdf.meta['cevico_media']).to include('status' => 'done', 'tipo' => 'conta_de_luz')
+      expect(pdf.meta['cevico_media']['conta']).to include('consumo_kwh' => 350, 'valor_total' => 289.9)
+      expect(pdf.meta['cevico_media']['conta']).not_to have_key('titular')
+      expect(pdf.meta['transcribed_text']).to include('Conta: consumo 350 kWh, valor R$ 289,90, média 342,5 kWh')
+      expect(described_class.transcript_label(pdf)).to start_with(
+        '[PDF (conta_de_luz): Conta de energia da CPFL de outubro. · conta: consumo 350 kWh, valor R$ 289,90, ' \
+        'média 342,5 kWh, mês 10/2026, distribuidora CPFL Paulista · texto no PDF: "CPFL Paulista'
+      )
+      expect(Crm::AiUsage.where(account: account).last.agent_key).to eq('media_reading')
+
+      expect(HTTParty).to have_received(:post) do |_url, opts|
+        body = JSON.parse(opts[:body])
+        expect(body.dig('contents', 0, 'parts', 1, 'inline_data', 'mime_type')).to eq('application/pdf')
+        expect(body.dig('contents', 0, 'parts', 0, 'text')).to include('PDF', 'CONTA DE LUZ', 'segue a conta')
+      end
+    end
+
+    it 'PDF que não deu para ler pede para o cliente dizer o que mandou' do
+      pdf = attach_file(incoming, 'spec/assets/sample.pdf', 'application/pdf')
+      expect(described_class.transcript_label(pdf)).to include('PDF: não foi possível ler')
+    end
+
+    it 'arquivo que não é PDF continua fora da leitura', :aggregate_failures do
+      other = attach_file(incoming, 'spec/assets/sample.png', 'image/png')
+      expect(described_class.readable?(other)).to be(false)
+      expect(described_class.transcript_label(other)).to eq('[arquivo]')
+    end
+  end
+
+  it 'foto da conta de luz também traz os números', :aggregate_failures do
+    image = attach(incoming, :image)
+    gemini_answers({ 'tipo' => 'conta_de_luz', 'descricao' => 'Foto de uma conta da CPFL.', 'texto' => '',
+                     'conta' => { 'consumo_kwh' => '410', 'valor_total' => '352,4' } })
+    described_class.new(image).perform
+    expect(described_class.transcript_label(image))
+      .to eq('[imagem (conta_de_luz): Foto de uma conta da CPFL. · conta: consumo 410 kWh, valor R$ 352,40]')
   end
 
   it 'Gemini com erro: marca a falha, não insiste a cada mensagem e a conversa pede para escrever', :aggregate_failures do

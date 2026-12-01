@@ -20,6 +20,7 @@ import { onClickOutside } from '@vueuse/core';
 import { useCevicoSpaceName } from 'dashboard/composables/useCevicoSpaceName';
 import { useProposalReady } from 'dashboard/composables/useCevicoProposal';
 import { useCevicoAccess } from 'dashboard/composables/useCevicoAccess';
+import AnexoBalao from 'dashboard/components-next/cevico/conversas/AnexoBalao.vue';
 
 // 🏠 11/11 (LIFE): nome do ambiente da pessoa pelo vocabulário da empresa
 const { spaceName } = useCevicoSpaceName();
@@ -181,18 +182,6 @@ const formatTime = ts => {
   const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   if (sameDay) return time;
   return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${time}`;
-};
-
-const attachmentLabel = fileType => {
-  const map = {
-    image: '🖼️ Imagem',
-    audio: '🎧 Áudio',
-    video: '🎬 Vídeo',
-    file: '📎 Arquivo',
-    location: '📍 Localização',
-    contact: '👤 Contato',
-  };
-  return map[fileType] ?? '📎 Anexo';
 };
 
 const scrollToBottom = async () => {
@@ -747,27 +736,23 @@ watch(conversationId, id => {
 
             <!-- Bolha -->
             <div v-else class="flex" :class="isIncoming(m) ? 'justify-start' : 'justify-end'">
-              <!-- balão enviado: azul royal com gradiente (letra branca) -->
+              <!-- balão enviado: laranja escuro da LIFE com gradiente (letra branca) -->
               <div
                 class="max-w-[80%] rounded-2xl px-3 py-2"
                 :class="isIncoming(m)
                   ? 'bg-n-solid-2 border border-n-weak text-n-slate-12 rounded-bl-sm'
                   : 'text-white rounded-br-sm shadow-sm'"
-                :style="isIncoming(m) ? {} : { background: 'linear-gradient(135deg, #1D4ED8, #2563EB 60%, #3B82F6)' }"
+                :style="isIncoming(m) ? {} : { background: 'linear-gradient(135deg, #9A3412, #C2410C 60%, #EA580C)' }"
               >
                 <p v-if="m.content" class="text-sm whitespace-pre-wrap break-words leading-relaxed">{{ m.content }}</p>
-                <div v-if="m.attachments?.length" class="space-y-1" :class="m.content ? 'mt-1.5' : ''">
-                  <a
+                <!-- 📎 01/12 (LIFE): player de áudio, foto, vídeo e leitor de PDF ali mesmo -->
+                <div v-if="m.attachments?.length" class="space-y-2" :class="m.content ? 'mt-1.5' : ''">
+                  <AnexoBalao
                     v-for="att in m.attachments"
                     :key="att.id"
-                    :href="att.data_url"
-                    target="_blank"
-                    rel="noopener"
-                    class="block text-xs underline"
-                    :class="isIncoming(m) ? 'text-n-brand' : 'text-white/90'"
-                  >
-                    {{ attachmentLabel(att.file_type) }}
-                  </a>
+                    :anexo="att"
+                    :do-cliente="isIncoming(m)"
+                  />
                 </div>
                 <p
                   class="text-[10px] mt-1 text-right"

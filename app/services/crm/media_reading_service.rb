@@ -25,13 +25,20 @@
 #     o modelo (Crm::GeminiModels);
 #   - sem transcrição, o marcador manda a IA SEMPRE responder pedindo para
 #     escrever (pode pedir de novo, com outras palavras) — nunca silêncio.
+#
+# 📄 01/12 (LIFE, Guilherme: "quero que ele identifique quando mandar um PDF… da
+# conta de energia, ele consiga ler a conta de energia"): PDF (anexo 'file' com
+# application/pdf) também é lido pelo Gemini, do mesmo jeito que a foto. Conta de
+# luz (em PDF ou foto) devolve os números da conta em meta['cevico_media']['conta']
+# e entra na conversa do Atendente como "[PDF (conta_de_luz): … · conta: consumo …]".
 class Crm::MediaReadingService # rubocop:disable Metrics/ClassLength
   MODEL = Crm::GeminiModels::DEFAULT
   MAX_BYTES = 15.megabytes
   AGENT_KEY = 'media_reading'.freeze
   KINDS = %w[audio image].freeze
-  # US$ por milhão de tokens (Gemini 2.5 Flash): áudio 1,00 · imagem 0,30 · saída 2,50
-  PRICE_IN = { 'audio' => 1.0, 'image' => 0.3 }.freeze
+  PDF_TYPE = 'application/pdf'.freeze
+  # US$ por milhão de tokens (Gemini 2.5 Flash): áudio 1,00 · imagem e PDF 0,30 · saída 2,50
+  PRICE_IN = { 'audio' => 1.0, 'image' => 0.3, 'pdf' => 0.3 }.freeze
   PRICE_OUT = 2.5
   PROCESSING_TTL = 3.minutes
   # 🔁 item 340: tentativas por anexo (somando o job e o Atendente) e o
@@ -47,21 +54,42 @@ class Crm::MediaReadingService # rubocop:disable Metrics/ClassLength
   OTHER_LABELS = { 'video' => 'vídeo', 'file' => 'arquivo', 'location' => 'localização', 'contact' => 'contato' }.freeze
 
   AUDIO_PROMPT = <<~TXT.freeze
-    Você recebe um áudio enviado por um paciente ao WhatsApp de uma clínica de oftalmologia (português do Brasil).
+    Você recebe um áudio enviado por um cliente ao WhatsApp de uma empresa (português do Brasil).
     Transcreva FIELMENTE tudo o que a pessoa fala, na ordem, sem resumir, sem corrigir o sentido e mantendo números,
     nomes, valores e horários como foram ditos. Se não houver fala compreensível, devolva texto vazio e inaudivel true.
     Responda SOMENTE com um JSON válido, sem comentários:
     {"texto": "...", "idioma": "pt-BR", "inaudivel": false}
   TXT
 
+  # 📄 01/12: a conta de luz (foto ou PDF) devolve os números que o orçamento solar usa
+  BILL_FIELDS = <<~TXT.freeze
+    Se for uma CONTA DE LUZ / energia elétrica, preencha também "conta" com o que estiver escrito (null no que não houver):
+    {"distribuidora": "...", "titular": "...", "endereco": "...", "mes_referencia": "MM/AAAA",
+     "consumo_kwh": numero do mês, "valor_total": numero em reais, "media_kwh": media dos meses do histórico,
+     "historico_kwh": [numeros dos meses do histórico, do mais novo ao mais velho], "classe": "residencial | comercial | rural | ...",
+     "ligacao": "monofasica | bifasica | trifasica"}
+    Se não for conta de luz, "conta": null.
+  TXT
+
   IMAGE_PROMPT = <<~TXT.freeze
-    Você recebe uma imagem enviada por um paciente ao WhatsApp de uma clínica de oftalmologia (português do Brasil).
-    1) "tipo": classifique em UMA palavra: receita | pedido_exame | exame_laudo | foto_olho | print | comprovante | documento | outro.
+    Você recebe uma imagem enviada por um cliente ao WhatsApp de uma empresa (português do Brasil).
+    1) "tipo": classifique em UMA palavra: conta_de_luz | receita | pedido_exame | exame_laudo | foto_olho | foto_telhado | print | comprovante | documento | outro.
     2) "descricao": em até 2 frases, o que a imagem mostra (sem diagnóstico, sem opinar sobre saúde).
-    3) "texto": TODO o texto legível na imagem, copiado literalmente (nomes de exames, graus, médico, datas, valores,
+    3) "texto": TODO o texto legível na imagem, copiado literalmente (nomes, datas, valores, consumo,
        mensagens de um print). Vazio se não houver texto.
+    #{BILL_FIELDS}
     Responda SOMENTE com um JSON válido, sem comentários:
-    {"tipo": "...", "descricao": "...", "texto": "..."}
+    {"tipo": "...", "descricao": "...", "texto": "...", "conta": null}
+  TXT
+
+  PDF_PROMPT = <<~TXT.freeze
+    Você recebe um PDF enviado por um cliente ao WhatsApp de uma empresa (português do Brasil).
+    1) "tipo": classifique em UMA palavra: conta_de_luz | orcamento | comprovante | contrato | documento | outro.
+    2) "descricao": em até 2 frases, o que o documento é.
+    3) "texto": o texto principal do PDF, copiado literalmente (até umas 40 linhas; priorize nomes, datas, valores e consumo).
+    #{BILL_FIELDS}
+    Responda SOMENTE com um JSON válido, sem comentários:
+    {"tipo": "...", "descricao": "...", "texto": "...", "conta": null}
   TXT
 
   # ── uso pelo motor dos Atendentes ─────────────────────────────────────────
@@ -94,7 +122,14 @@ class Crm::MediaReadingService # rubocop:disable Metrics/ClassLength
   end
 
   def self.readable?(attachment)
-    KINDS.include?(attachment.file_type.to_s) && attachment.file.attached?
+    (KINDS.include?(attachment.file_type.to_s) || pdf?(attachment)) && attachment.file.attached?
+  end
+
+  # 📄 01/12: anexo de arquivo que é PDF (pelo tipo do arquivo ou pela extensão)
+  def self.pdf?(attachment)
+    return false unless attachment.file_type.to_s == 'file' && attachment.file.attached?
+
+    attachment.file.content_type.to_s == PDF_TYPE || attachment.file.filename.to_s.downcase.end_with?('.pdf')
   end
 
   # já lido (ou não adianta tentar agora)? retry_now: o job da nova tentativa
@@ -172,7 +207,7 @@ class Crm::MediaReadingService # rubocop:disable Metrics/ClassLength
   end
 
   def self.message_has_media?(message)
-    message.attachments.any? { |a| KINDS.include?(a.file_type.to_s) }
+    message.attachments.any? { |a| KINDS.include?(a.file_type.to_s) || pdf?(a) }
   end
 
   # o que entra na CONVERSA que o Atendente lê (uma linha por anexo)
@@ -188,16 +223,52 @@ class Crm::MediaReadingService # rubocop:disable Metrics/ClassLength
       '[áudio sem transcrição: o sistema não conseguiu ouvir. RESPONDA sempre, com gentileza, pedindo para o paciente ' \
         'escrever o que precisa; se já pediu antes, peça de novo com outras palavras]'
     when 'image'
-      if media['status'] == 'done'
-        parts = ["imagem (#{media['tipo'].presence || 'outro'}): #{media['descricao'].to_s.strip.presence || 'sem descrição'}"]
-        parts << "texto na imagem: \"#{media['texto'].to_s.strip.truncate(900)}\"" if media['texto'].to_s.strip.present?
-        return "[#{parts.join(' · ')}]"
-      end
+      return document_label('imagem', 'texto na imagem', media) if media['status'] == 'done'
 
       '[imagem: não foi possível ler; pergunte ao paciente o que ele enviou]'
+    when 'file'
+      return "[#{OTHER_LABELS['file']}]" unless pdf?(attachment)
+      return document_label('PDF', 'texto no PDF', media) if media['status'] == 'done'
+
+      '[PDF: não foi possível ler; pergunte ao cliente o que ele enviou (se for a conta de luz, peça o valor ou uma foto)]'
     else
       "[#{OTHER_LABELS[attachment.file_type.to_s] || attachment.file_type}]"
     end
+  end
+
+  # "[PDF (conta_de_luz): Conta da CPFL · conta: consumo 350 kWh, valor R$ 289,90 … · texto no PDF: "…"]"
+  def self.document_label(what, text_label, media)
+    parts = ["#{what} (#{media['tipo'].presence || 'outro'}): #{media['descricao'].to_s.strip.presence || 'sem descrição'}"]
+    bill = bill_summary(media['conta'])
+    parts << "conta: #{bill}" if bill.present?
+    parts << "#{text_label}: \"#{media['texto'].to_s.strip.truncate(900)}\"" if media['texto'].to_s.strip.present?
+    "[#{parts.join(' · ')}]"
+  end
+
+  # os números da conta de luz numa linha só (o que vier vazio fica de fora)
+  def self.bill_summary(bill) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    return nil unless bill.is_a?(Hash)
+
+    parts = []
+    parts << "consumo #{number_br(bill['consumo_kwh'])} kWh" if bill['consumo_kwh'].present?
+    parts << "valor R$ #{money_br(bill['valor_total'])}" if bill['valor_total'].present?
+    parts << "média #{number_br(bill['media_kwh'])} kWh" if bill['media_kwh'].present?
+    parts << "mês #{bill['mes_referencia']}" if bill['mes_referencia'].present?
+    parts << "distribuidora #{bill['distribuidora']}" if bill['distribuidora'].present?
+    parts << "titular #{bill['titular']}" if bill['titular'].present?
+    parts << "ligação #{bill['ligacao']}" if bill['ligacao'].present?
+    parts << "classe #{bill['classe']}" if bill['classe'].present?
+    parts << "endereço #{bill['endereco']}" if bill['endereco'].present?
+    parts.join(', ').presence
+  end
+
+  def self.number_br(value)
+    number = value.to_s.tr(',', '.').to_f
+    number == number.round ? number.round.to_s : format('%.1f', number).tr('.', ',')
+  end
+
+  def self.money_br(value)
+    format('%.2f', value.to_s.tr(',', '.').to_f).tr('.', ',')
   end
 
   # ── um anexo por vez ──────────────────────────────────────────────────────
@@ -256,8 +327,9 @@ class Crm::MediaReadingService # rubocop:disable Metrics/ClassLength
 
   private
 
+  # 'audio' | 'image' | 'pdf' (o PDF chega como file_type 'file')
   def kind
-    attachment.file_type.to_s
+    self.class.pdf?(attachment) ? 'pdf' : attachment.file_type.to_s
   end
 
   def api_key
@@ -268,14 +340,17 @@ class Crm::MediaReadingService # rubocop:disable Metrics/ClassLength
     type = attachment.file.content_type.to_s
     return type if type.present? && type != 'application/octet-stream'
 
+    return PDF_TYPE if kind == 'pdf'
+
     kind == 'audio' ? 'audio/ogg' : 'image/jpeg'
   end
 
   def prompt
     return AUDIO_PROMPT if kind == 'audio'
 
+    base = kind == 'pdf' ? PDF_PROMPT : IMAGE_PROMPT
     caption = @message.content.to_s.strip
-    caption.present? ? "#{IMAGE_PROMPT}\nLegenda que o paciente escreveu junto: \"#{caption.truncate(300)}\"" : IMAGE_PROMPT
+    caption.present? ? "#{base}\nLegenda que o cliente escreveu junto: \"#{caption.truncate(300)}\"" : base
   end
 
   def ask_gemini(bytes, mime_type)
@@ -317,8 +392,12 @@ class Crm::MediaReadingService # rubocop:disable Metrics/ClassLength
     else
       descricao = parsed['descricao'].to_s.strip.truncate(600)
       texto = parsed['texto'].to_s.strip.truncate(3000)
-      fields.merge!('tipo' => parsed['tipo'].to_s.strip.downcase.presence || 'outro', 'descricao' => descricao, 'texto' => texto)
-      summary = [descricao.presence, (texto.present? ? "Texto: #{texto}" : nil)].compact.join(' · ')
+      bill = parsed['conta'].is_a?(Hash) ? parsed['conta'].compact.presence : nil
+      fields.merge!('tipo' => parsed['tipo'].to_s.strip.downcase.presence || 'outro', 'descricao' => descricao,
+                    'texto' => texto, 'conta' => bill)
+      bill_line = self.class.bill_summary(bill)
+      summary = [descricao.presence, (bill_line ? "Conta: #{bill_line}" : nil), (texto.present? ? "Texto: #{texto}" : nil)]
+                .compact.join(' · ')
       write!(fields, summary)
     end
   end
