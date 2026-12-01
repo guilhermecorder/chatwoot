@@ -13,6 +13,7 @@ import CrmForms from './CrmForms.vue';
 import CrmCotador from './CrmCotador.vue';
 import CrmIntegrationsPage from './CrmIntegrationsPage.vue';
 import PatientSources from './PatientSources.vue';
+import LifeConversas2Page from '../conversas2/LifeConversas2Page.vue';
 
 export default {
   routes: [
@@ -21,6 +22,14 @@ export default {
       name: 'crm_board',
       meta: { permissions: ['administrator', 'agent'] },
       component: CrmBoard,
+    },
+    // ☀️🚦 01/12 (LIFE): Conversas 2.0 — a IA atende e organiza; a pessoa só
+    // entra no que precisa de gente, do mais quente para o mais frio
+    {
+      path: frontendURL('accounts/:accountId/conversas-2'),
+      name: 'cevico_conversas2',
+      meta: { permissions: ['administrator', 'agent'] },
+      component: LifeConversas2Page,
     },
     {
       path: frontendURL('accounts/:accountId/crm/jornada'),

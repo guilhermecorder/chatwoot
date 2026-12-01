@@ -963,6 +963,22 @@ class CrmAPI extends ApiClient {
     return axios.post(`${this.url}/retro_labels/apply`, data);
   }
 
+  // ☀️🚦 01/12 (LIFE): Conversas 2.0 — a triagem (filas, mapa e números)
+  getLifeTriage(params = {}) {
+    return axios.get(`${this.url}/life_triage`, { params });
+  }
+
+  getLifeTriageRows(params = {}) {
+    return axios.get(`${this.url}/life_triage/rows`, { params });
+  }
+
+  markLifeTriage(conversationId, status) {
+    return axios.post(`${this.url}/life_triage/mark`, {
+      conversation_id: conversationId,
+      status,
+    });
+  }
+
   // Radar: "Atender agora" remove o aviso da fila oficial (-1 p/ todos)
   radarAttend(conversationId) {
     return axios.post(`${this.url}/radar/attend`, {

@@ -15,6 +15,7 @@ export const LEVEL_RANK = { none: 0, view: 1, edit: 2 };
 
 export const ROUTE_NODES = {
   inicio_home: 'inicio',
+  cevico_conversas2: 'conversas', // ☀️🚦 01/12: mesmo nó das Conversas
   crm_board: 'crm',
   crm_journey: 'crm.jornada',
   crm_calls: 'chamadas',
@@ -84,6 +85,7 @@ export const MENU_NODES = {
   Inicio: 'inicio',
   CRM: 'crm',
   Conversation: 'conversas',
+  'Cevico Conversas2': 'conversas', // ☀️🚦 01/12
   'Cevico Calls': 'chamadas',
   Agenda: 'agenda',
   'Cevico Appointments': 'crm.agendamentos',

@@ -144,6 +144,11 @@ namespace :crm do
   # Radar de Oportunidades: "Atender agora" tira o aviso da fila
   # (se o paciente seguir sem resposta, a próxima auditoria recoloca)
   post 'radar/attend', to: 'radar#attend'
+  # 🚦 01/12 (LIFE): Conversas 2.0 — a triagem de toda conversa recente em uma fila, do mais quente para o mais frio
+  resource :life_triage, only: [:show], controller: 'life_triages' do
+    get :rows
+    post :mark
+  end
   resources :forms, only: [:index, :create, :update, :destroy] do
     member do
       get :summary

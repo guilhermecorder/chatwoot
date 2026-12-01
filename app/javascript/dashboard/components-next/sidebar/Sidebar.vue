@@ -28,7 +28,7 @@ import { openNovaConversa } from 'dashboard/helper/cevicoNovaConversa';
 import CrmAPI from 'dashboard/api/crm';
 import { useCevicoAccess } from 'dashboard/composables/useCevicoAccess';
 import { menuNodeFor, routeNodesFor } from 'dashboard/helper/cevicoAccess';
-import { segmentoId } from 'dashboard/helper/segmento';
+import { segmentoId, isClinica } from 'dashboard/helper/segmento';
 import {
   SIDEBAR_SORT_SECTIONS,
   getSidebarSortOptions,
@@ -485,6 +485,7 @@ const DEFAULT_MENU_ORDER = [
   'People',
   'Inbox',
   'Conversation',
+  'Cevico Conversas2',
   'Cevico Calls',
   'Captain',
   'Companies',
@@ -509,6 +510,7 @@ const AGENT_MENU_ORDER = [
   'CRM',
   'Cotador',
   'Conversation',
+  'Cevico Conversas2',
   'Cevico Calls',
   'Agenda',
   'Cevico Appointments',
@@ -653,6 +655,7 @@ const MENU_LAYOUT = [
     icon: 'i-lucide-headset',
     items: [
       'Conversation',
+      'Cevico Conversas2', // ☀️🚦 01/12 (LIFE): Conversas 2.0
       'Cevico Calls',
       'Agenda',
       'Cevico Appointments',
@@ -785,6 +788,7 @@ const leafBadge = item => {
 const TILE_COLORS = {
   Business: '#d4af37', // 👑 dourado da marca
   Conversation: '#34c759',
+  'Cevico Conversas2': '#0a84ff', // ☀️🚦 01/12: azul da IA
   'Cevico Calls': '#5856d6', // 23/09: índigo — a gaveta Atendimento alterna laranja/verde/índigo/vermelho/azul
   Inbox: '#007aff',
   Agenda: '#ff3b30',
@@ -1330,6 +1334,18 @@ const menuItems = computed(() => {
       ],
       to: accountScopedRoute('home'),
     },
+    // ☀️🚦 01/12 (LIFE): Conversas 2.0 — a IA atende e organiza do mais quente
+    // para o mais frio; a pessoa só entra no que precisa de gente
+    ...(isClinica
+      ? []
+      : [
+          {
+            name: 'Cevico Conversas2',
+            label: 'Conversas 2.0',
+            icon: 'i-lucide-sparkles',
+            to: accountScopedRoute('cevico_conversas2'),
+          },
+        ]),
     {
       name: 'Captain',
       icon: 'i-woot-captain',

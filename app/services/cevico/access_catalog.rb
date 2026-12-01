@@ -161,6 +161,7 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
     'crm/clinical_notes' => { node: 'pacientes.notas_clinicas', view: %w[index] },
     'crm/oftalmofacil' => { node: 'pacientes.oftalmofacil', view: %w[overview items patients show] },
     'crm/conversation_summaries' => { node: 'conversas', view: %w[show] },
+    'crm/life_triages' => { node: 'conversas', view: %w[show rows] }, # 🚦 01/12: Conversas 2.0 da LIFE
     'crm/calls' => { node: 'chamadas', view: %w[index overview show recording export permission_status],
                      actions: { 'dashboard' => %w[relatorios.ligacoes view] } },
     # ── Tarefas e metas ──
