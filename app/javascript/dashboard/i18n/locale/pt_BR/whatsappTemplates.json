@@ -1,13 +1,13 @@
 {
   "WHATSAPP_TEMPLATES": {
     "MODAL": {
-      "TITLE": "Templates do Whatsapp",
-      "SUBTITLE": "Selecione o template do whatsapp que você deseja enviar",
+      "TITLE": "Mensagens modelo do WhatsApp",
+      "SUBTITLE": "Abra o grupo, toque no nome do modelo e confira o texto antes de usar",
       "TEMPLATE_SELECTED_SUBTITLE": "Configurar modelo: {templateName}"
     },
     "PICKER": {
       "SEARCH_PLACEHOLDER": "Pesquisar modelos",
-      "NO_TEMPLATES_FOUND": "Não há templates encontrados para",
+      "NO_TEMPLATES_FOUND": "Nenhum modelo encontrado para",
       "HEADER": "Cabeçalho",
       "BODY": "Corpo",
       "FOOTER": "Rodapé",
