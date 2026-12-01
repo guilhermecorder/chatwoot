@@ -354,7 +354,7 @@ const direita = p => (p.parou ? 'parou aqui' : p.etapa);
       :account-id="accountId"
       :right="direita"
       noun="contato"
-      grad="linear-gradient(135deg, #0b1a40, #2563eb)"
+      grad="linear-gradient(135deg, #1c1410, #c2410c)"
       icon="i-lucide-route"
       empty-text="Ninguém nesta etapa no período."
       @close="popup = null"
@@ -450,7 +450,7 @@ const direita = p => (p.parou ? 'parou aqui' : p.etapa);
 }
 .l3n-spark-linha {
   fill: none;
-  stroke: #3b82f6;
+  stroke: #ea580c;
   stroke-width: 2;
   stroke-linejoin: round;
 }

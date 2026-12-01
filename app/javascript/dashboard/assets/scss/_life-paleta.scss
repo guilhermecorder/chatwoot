@@ -1,0 +1,151 @@
+// 🟠⚫ PALETA DA LIFE (01/12/2026). Pedido do Guilherme: "essa cor azul… é muito da
+// clínica CEVICO… talvez um laranja escuro… preto, laranja", no tom do relatório
+// gerencial de novembro (fundo carvão, barras laranja, números em ouro).
+// O kit .p3-* (_cevico-painel3.scss) segue igual ao da CEVICO; aqui só as cores
+// da LIFE, por cima, com a mesma força de seletor (este arquivo entra depois).
+// Vale no Meu Painel 3 e no Conversas 2.0. A temperatura (vermelho, amarelo,
+// cinza) fica em _life-temperatura.scss e não muda.
+
+// ── a sala: fundo quente no claro, carvão no escuro, luz laranja atrás do vidro ──
+.cv-page.p3 {
+  --p3-tinta: #1c1410;
+  --p3-tinta-2: #5b524b;
+  --p3-azul: #e0600b;
+  --p3-azul-rgb: 224 96 11;
+  --p3-anel-cor: #ea580c;
+  background-color: #f6f1ea;
+  background-image:
+    radial-gradient(900px 520px at 6% -8%, rgba(234, 88, 12, 0.16), rgba(234, 88, 12, 0) 62%),
+    radial-gradient(760px 480px at 98% 2%, rgba(245, 158, 11, 0.14), rgba(245, 158, 11, 0) 60%),
+    radial-gradient(860px 560px at 72% 106%, rgba(28, 20, 16, 0.08), rgba(28, 20, 16, 0) 62%);
+}
+.dark .cv-page.p3 {
+  --p3-tinta: #faf7f2;
+  --p3-tinta-2: #b8ada3;
+  background-color: #0c0a09;
+  background-image:
+    radial-gradient(900px 520px at 6% -8%, rgba(234, 88, 12, 0.26), rgba(234, 88, 12, 0) 62%),
+    radial-gradient(760px 480px at 98% 2%, rgba(245, 158, 11, 0.14), rgba(245, 158, 11, 0) 60%),
+    radial-gradient(860px 560px at 72% 106%, rgba(234, 88, 12, 0.1), rgba(234, 88, 12, 0) 62%);
+}
+
+// ── o vidro: sombra neutra (era marinho) e, no escuro, carvão em vez de marinho ──
+.cv-page.p3 .p3-vidro {
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 0 26px rgba(255, 255, 255, 0.18),
+    0 1px 1px rgba(28, 20, 16, 0.05),
+    0 24px 46px -28px rgba(28, 20, 16, 0.4);
+}
+.dark .cv-page.p3 .p3-vidro {
+  background: linear-gradient(155deg, rgba(22, 18, 15, 0.82), rgba(22, 18, 15, 0.66) 55%, rgba(22, 18, 15, 0.76));
+}
+
+// ── o vidro de CONTRASTE do cabeçalho: carvão com brasa laranja no canto ──
+.cv-page.p3 .p3-vidro.p3-vidro-fundo,
+.dark .cv-page.p3 .p3-vidro.p3-vidro-fundo {
+  background:
+    radial-gradient(520px 300px at 100% 0%, rgba(234, 88, 12, 0.42), rgba(234, 88, 12, 0) 70%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01) 55%, rgba(255, 255, 255, 0.04)),
+    linear-gradient(128deg, #0d0b0a 0%, #17120f 46%, #22170f 78%, #2e1a0b 100%);
+  border-color: rgba(251, 146, 60, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -16px 36px rgba(234, 88, 12, 0.06),
+    0 28px 50px -28px rgba(0, 0, 0, 0.75);
+}
+.cv-page.p3 .p3-lente {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.cv-page.p3 button.p3-lente:hover { background: rgba(251, 146, 60, 0.14); }
+
+// ── títulos: a 2ª linha em laranja (claro) e laranja-ouro (escuro e cabeçalho) ──
+.cv-page.p3 .p3-titulo { color: #1c1410; }
+.cv-page.p3 .p3-titulo .p3-l2 {
+  background: linear-gradient(95deg, #c2410c, #ea580c 55%, #f59e0b);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.dark .cv-page.p3 .p3-titulo,
+.cv-page.p3 .p3-vidro-fundo .p3-titulo { color: #fff; }
+.dark .cv-page.p3 .p3-titulo .p3-l2,
+.cv-page.p3 .p3-vidro-fundo .p3-titulo .p3-l2 {
+  background: linear-gradient(95deg, #fb923c, #fbbf24);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+// ── botões, números de ordem, anel e barras: laranja ──
+.cv-page.p3 .p3-botao-principal {
+  background: linear-gradient(135deg, #c2410c, #f97316);
+}
+.cv-page.p3 .p3-botao-principal:hover { background: linear-gradient(135deg, #9a3412, #ea580c); }
+.cv-page.p3 .p3-vidro-fundo .p3-seg-item[aria-pressed='true'],
+.cv-page.p3 .p3-vidro-fundo .p3-botao.p3a-equipe[aria-pressed='true'] { color: #1c1410; }
+.cv-page.p3 .p3-etapa-n { background: linear-gradient(135deg, #c2410c, #f97316); }
+.dark .cv-page.p3 .p3-anel::before { background: #0c0a09; }
+.cv-page.p3 .p3-barra > span { background: linear-gradient(90deg, #ea580c, #f59e0b); }
+
+// o cartão escuro de conversão (números do período)
+.cv-page.p3 .p3-conv {
+  background:
+    radial-gradient(360px 220px at 100% 0%, rgba(234, 88, 12, 0.4), rgba(234, 88, 12, 0) 70%),
+    linear-gradient(150deg, #0d0b0a, #1c140e 70%, #2e1a0b);
+  border-color: rgba(251, 146, 60, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 22px 36px -24px rgba(0, 0, 0, 0.8);
+}
+
+// variação contra o período anterior: verde sobe, vermelho desce (o azul e o laranja saíram)
+.cv-page.p3 .p3-var-sobe { color: #15803d; }
+.cv-page.p3 .p3-var-desce { color: #b91c1c; }
+.dark .cv-page.p3 .p3-var-sobe,
+.cv-page.p3 .p3-conv .p3-var-sobe { color: #86efac; }
+.dark .cv-page.p3 .p3-var-desce,
+.cv-page.p3 .p3-conv .p3-var-desce { color: #fca5a5; }
+
+// ── os gráficos do painel (_cevico-painel3-graficos.scss): anel, pílulas e barras ──
+.cv-page.p3,
+.cvg-painel {
+  .p3g-anel:not(.p3g-tom-temp) {
+    --p3g-cor: #ea580c;
+    --p3g-cor-clara: #fdba74;
+    --p3g-cor-rgb: 234 88 12;
+  }
+  .p3g-var-sobe { color: #15803d; }
+  .p3g-var-desce { color: #b91c1c; }
+  .p3g-vazio {
+    background: rgb(234 88 12 / 0.04);
+    border-color: rgb(234 88 12 / 0.12);
+  }
+  .p3g-vazio-linha { background: rgb(234 88 12 / 0.16); }
+}
+.dark .cv-page.p3,
+.dark .cvg-painel {
+  .p3g-anel:not(.p3g-tom-temp) {
+    --p3g-cor: #f97316;
+    --p3g-cor-clara: #fdba74;
+    --p3g-cor-rgb: 249 115 22;
+  }
+  .p3g-var-sobe { color: #86efac; }
+  .p3g-var-desce { color: #fca5a5; }
+}
+.cvg-painel .p3g-det {
+  .p3g-pilula {
+    background: rgb(234 88 12 / 0.06);
+    border-color: rgb(234 88 12 / 0.18);
+  }
+  .p3g-pilula:hover { background: rgb(234 88 12 / 0.12); }
+  .p3g-pilula[aria-pressed='true'] { background: linear-gradient(135deg, #c2410c, #f97316); }
+  .p3g-como:focus-visible { outline-color: #ea580c; }
+  .p3g-como { border-color: rgb(234 88 12 / 0.24); }
+  .p3g-como:hover { background: rgb(234 88 12 / 0.08); }
+  .p3g-como-texto { background: rgb(234 88 12 / 0.05); }
+  .cv-cline-plot svg { filter: drop-shadow(0 4px 6px rgb(234 88 12 / 0.18)); }
+}
+// as barras do kit (HBars) pintam a calha com --cv-rgb
+.cv-page.p3 .p3g-sat {
+  --cv: #ea580c;
+  --cv-rgb: 234 88 12;
+}

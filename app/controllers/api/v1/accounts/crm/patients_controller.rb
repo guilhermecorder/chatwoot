@@ -75,6 +75,8 @@ class Api::V1::Accounts::Crm::PatientsController < Api::V1::Accounts::BaseContro
   end
 
   # GET /crm/patients/:id/sale_steps — 🧭 18/11 (LIFE): até onde este cliente andou na Jornada da venda
+  # 🎧 01/12: só leitura — a etapa aparece na conversa do Conversas 2.0, então quem atende
+  # (Conversas, sem a Central do cliente) também lê. Marcar etapa segue pedindo Clientes.
   def sale_steps
     render json: Crm::SaleSteps.for(Current.account.contacts.find(params[:id]))
   end
@@ -94,6 +96,13 @@ class Api::V1::Accounts::Crm::PatientsController < Api::V1::Accounts::BaseContro
   end
 
   private
+
+  # 🎧 01/12 (LIFE): a etapa da venda (só leitura) vale para quem vê as Conversas ou os Clientes
+  def cevico_access_requirement
+    return %w[conversas view] if action_name == 'sale_steps' && !cevico_access.view?('pacientes')
+
+    super
+  end
 
   # 📝 11/11: a equipe corrige/completa o resumo do cliente pela Central do cliente
   def profile_response(contact)

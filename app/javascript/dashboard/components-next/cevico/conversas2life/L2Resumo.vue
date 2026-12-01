@@ -198,7 +198,7 @@ const cortado = computed(() => props.numeros?.periodo?.cortado === true);
   font-weight: 800;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
-  color: #0b1a40;
+  color: #1c1410;
 }
 :global(.dark .l2-anel-num) {
   color: #fff;

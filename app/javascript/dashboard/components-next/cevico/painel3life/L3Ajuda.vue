@@ -544,7 +544,7 @@ const fatiasTempo = computed(() => {
   font-size: 0.65rem;
   font-weight: 800;
   color: #fff;
-  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+  background: linear-gradient(135deg, #c2410c, #f97316);
 }
 /* ── os dois donuts: lado a lado quando o painel tem largura ── */
 .p3a-graf {

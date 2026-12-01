@@ -390,6 +390,14 @@ const healthOnly = computed(
   () => segmentoId === 'saude' && !isAdmin.value && canAny(['saude'])
 );
 
+// 🎧 01/12 (LIFE, atendente novo): quem não é administrador e não tem o mundo
+// Saúde liberado entra direto no negócio — sem a porta do HUB na primeira
+// entrada e sem o item HUB no topo. Pedido do Guilherme: "eu quero que ela
+// acesse direto o ambiente de negócios… não tem que definir hub".
+const hubForMe = computed(
+  () => segmentoId === 'saude' && (isAdmin.value || canAny(['saude']))
+);
+
 // 🏢 Meus negócios (21/10): o item só aparece para o dono (e-mail em
 // MEUS_NEGOCIOS_DONOS, decidido no servidor) — uma consulta leve ao abrir
 const negociosDono = ref(false);
@@ -1138,7 +1146,8 @@ const visibleMenuItems = computed(() => {
   // mundo 1 — Negócios: Saúde mora no mundo 2 (não aparece aqui);
   // o HUB fica no topo pra transitar entre os mundos
   if (segmentoId === 'saude') {
-    items = [hubItem(), ...items.filter(i => i.name !== 'Health')];
+    const semSaude = items.filter(i => i.name !== 'Health');
+    items = hubForMe.value ? [hubItem(), ...semSaude] : semSaude;
   }
   const denominator = Math.max(items.length - 1, 1);
   return items.map((item, index) => ({
@@ -1167,7 +1176,7 @@ onMounted(() => {
   window.addEventListener('hub:mode', onHubModeChange);
   // primeira entrada sem mundo escolhido → porta de entrada do HUB
   if (
-    segmentoId === 'saude' &&
+    hubForMe.value &&
     !localStorage.getItem('hub_mode') &&
     router.currentRoute.value.name !== 'hub_home'
   ) {

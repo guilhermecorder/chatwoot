@@ -102,7 +102,9 @@ export const MENU_NODES = {
   Forms: 'crm.formularios',
   Cotador: 'crm.cotador',
   'Creatives Center': 'marketing.criativos',
-  Builder: 'inicio',
+  // 🎧 01/12 (LIFE): o Construtor vai junto com o Painel completo — o atendente
+  // com o Meu Painel enxuto não vê o construtor de painéis
+  Builder: 'inicio.indicadores',
   Strategy: 'estrategia',
   Finance: 'financeiro',
   // Conteúdos (pai) e filhos

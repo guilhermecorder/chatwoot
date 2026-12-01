@@ -155,6 +155,18 @@ export const PALETTES = [
     ['#111827', '#374151', '#4B5563', '#5B6472', '#6B7280'],
     ['#FFC300', '#FFF176']
   ),
+  // ── 🟠⚫ LIFE (01/12): carvão e laranja escuro, do relatório gerencial de
+  //    novembro — "essa cor azul… é muito da clínica CEVICO… preto, laranja" ──
+  P(
+    'life',
+    'imac',
+    'LIFE · Carvão e laranja',
+    '',
+    '#E0600B',
+    ['#0D0B0A', '#9A3412', '#F97316'],
+    ['#1C1410', '#9A3412', '#C2410C', '#E0600B', '#F97316'],
+    ['#F5B800', '#FFE27A']
+  ),
   // ── frutas da Apple (ideia dele, 13/09): cada fruta é um tema e uma cor ──
   P(
     'laranja',

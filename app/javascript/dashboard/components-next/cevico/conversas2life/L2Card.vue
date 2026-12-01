@@ -294,7 +294,7 @@ const menu = event => ({
   background: var(--p3-tinta);
 }
 :global(.dark .l2-alerta) {
-  color: #0b1a40;
+  color: #1c1410;
   background: #f8fafc;
 }
 .l2-esperando {

@@ -18,6 +18,10 @@ export const notifyCevicoForbidden = error => {
   const status = error?.response?.status;
   if (status !== 403) return false;
   if (!isCevicoRequest(error?.config?.url)) return false;
+  // 🎧 01/12 (LIFE, atendente com acesso enxuto): leitura de fundo (contadores do
+  // menu, funis, tarefas) negada não vira aviso — só o que a pessoa FEZ (salvar,
+  // enviar, mover). As telas sem acesso já somem do menu e da rota.
+  if (String(error?.config?.method ?? '').toLowerCase() === 'get') return false;
   const message = error?.response?.data?.error;
   if (!message || typeof message !== 'string') return false;
   const now = Date.now();

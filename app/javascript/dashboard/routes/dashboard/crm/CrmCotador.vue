@@ -46,7 +46,7 @@ const router = useRouter();
 // conversa e da Central do cliente abrirem já nele.
 const route = useRoute();
 const cliente = ref(null);
-const { canEdit, isAdmin } = useCevicoAccess();
+const { canEdit, canView, isAdmin } = useCevicoAccess();
 const podeCotar = computed(() => canEdit('crm.cotador'));
 
 const REDES = [
@@ -1234,14 +1234,17 @@ const TXT = {
     <div
       class="cot-top flex items-center gap-3 px-6 py-4 flex-shrink-0 flex-wrap"
     >
-      <button
-        class="flex items-center gap-1 text-sm text-n-slate-11 hover:text-n-slate-12"
-        @click="router.push({ name: 'crm_board' })"
-      >
-        <span class="i-lucide-arrow-left" />
-        {{ TXT.crm }}
-      </button>
-      <span class="text-n-slate-8">/</span>
+      <!-- 🎧 01/12: quem atende sem o CRM (só Gerador) não vê o atalho para o quadro -->
+      <template v-if="canView('crm')">
+        <button
+          class="flex items-center gap-1 text-sm text-n-slate-11 hover:text-n-slate-12"
+          @click="router.push({ name: 'crm_board' })"
+        >
+          <span class="i-lucide-arrow-left" />
+          {{ TXT.crm }}
+        </button>
+        <span class="text-n-slate-8">/</span>
+      </template>
       <h1
         class="text-base font-semibold text-n-slate-12 flex items-center gap-2"
       >
