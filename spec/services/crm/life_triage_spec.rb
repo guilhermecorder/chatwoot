@@ -139,6 +139,80 @@ RSpec.describe Crm::LifeTriage do
     end
   end
 
+  describe 'cortesia não é espera' do
+    it 'agradecimento, votos e emoji depois de a LIFE falar vão para "Só agradeceu"', :aggregate_failures do
+      votos = lead('Agrimaldo', stage: 'Orçamento Enviado')
+      ai(votos, now - 5.hours, content: 'Segue o seu orçamento. Qualquer dúvida, é só chamar.')
+      msg(votos, now - 4.hours, content: 'Um ótimo e abençoado final de ano')
+      joia = lead('Castelinho', stage: 'Solicitação da Conta')
+      ai(joia, now - 5.hours)
+      msg(joia, now - 4.hours, content: '👍')
+
+      expect(row_of(votos)).to include(fila: 'follow_up', sub: 'cortesia', rotulo: 'Só agradeceu', precisa_gente: false)
+      expect(row_of(joia)).to include(fila: 'follow_up', sub: 'cortesia')
+      expect(payload[:filas].find { |f| f[:key] == 'follow_up' }[:sub].find { |s| s[:key] == 'cortesia' }[:total]).to eq(2)
+    end
+
+    it 'pergunta, resposta curta, cumprimento de abertura e primeiro contato continuam esperando', :aggregate_failures do
+      { 'Obrigado! Mas quanto fica a parcela?' => 'pergunta', 'Sim' => 'sim', 'Pode mandar' => 'pode', 'Bom dia' => 'abertura',
+        'Ok, minha conta vem 450' => 'número' }.each do |texto, nome|
+        conv = lead(nome, stage: 'Orçamento Enviado')
+        ai(conv, now - 5.hours)
+        msg(conv, now - 1.hour, content: texto)
+        expect(row_of(conv)).to include(fila: 'sem_atendimento'), "esperava espera para #{texto.inspect}"
+      end
+      primeiro = lead('Primeiro contato')
+      msg(primeiro, now - 1.hour, content: 'ok')
+      expect(row_of(primeiro)).to include(fila: 'sem_atendimento')
+    end
+
+    it '"ok" ou 👍 depois de uma pergunta nossa é resposta; agradecimento vale sempre', :aggregate_failures do
+      consentiu = lead('Consentiu', stage: 'Solicitação da Conta')
+      ai(consentiu, now - 5.hours, content: 'Posso te mandar o orçamento por aqui?')
+      msg(consentiu, now - 1.hour, content: 'Ok')
+      joia = lead('Joia', stage: 'Solicitação da Conta')
+      ai(joia, now - 5.hours, content: 'Podemos marcar a vistoria para terça?')
+      msg(joia, now - 1.hour, content: '👍')
+      agradeceu = lead('Agradeceu', stage: 'Orçamento Enviado')
+      ai(agradeceu, now - 5.hours, content: 'Ficou alguma dúvida?')
+      msg(agradeceu, now - 1.hour, content: 'Um ótimo e abençoado final de ano')
+
+      expect(row_of(consentiu)).to include(fila: 'sem_atendimento')
+      expect(row_of(joia)).to include(fila: 'sem_atendimento')
+      expect(row_of(agradeceu)).to include(fila: 'follow_up', sub: 'cortesia')
+    end
+
+    it 'foto ou áudio nunca é cortesia' do
+      conv = lead('Com foto', stage: 'Solicitação da Conta')
+      ai(conv, now - 5.hours)
+      foto = msg(conv, now - 1.hour, content: '')
+      foto.attachments.create!(account_id: account.id, file_type: :image, external_url: 'https://example.com/conta.jpg')
+
+      expect(row_of(conv)).to include(fila: 'sem_atendimento')
+    end
+
+    it 'o pedido de gente da IA continua valendo mesmo se o cliente só agradeceu' do
+      conv = lead('Pediu gente', stage: 'Orçamento Enviado')
+      msg(conv, now - 4.hours, content: 'Consegue um desconto?')
+      call_human(conv, now - 3.hours)
+      ai(conv, now - 170.minutes, content: 'Já chamei uma pessoa da equipe.')
+      msg(conv, now - 160.minutes, content: 'Obrigado')
+
+      expect(row_of(conv)).to include(fila: 'para_voce', motivo: 'ia_chamou')
+    end
+
+    it 'reconhece cortesia sem confundir com resposta', :aggregate_failures do
+      c = Crm::LifeTriage::Courtesy
+      ['Obrigado!', 'ok', 'Muito obrigada, bom dia pra você também', 'Amém, igualmente 🙏', 'Combinado, até mais', 'kkkk valeu',
+       '👍', ''].each { |t| expect(c.courtesy?(t)).to be(true), "esperava cortesia: #{t.inspect}" }
+      expect(c.courtesy?('ok', after_question: true)).to be(false)
+      expect(c.courtesy?('👍', after_question: true)).to be(false)
+      expect(c.courtesy?('Obrigado', after_question: true)).to be(true)
+      ['Bom dia', 'Oi', 'Sim', 'Não', 'Pode', 'Quero', 'Ok, pode mandar', 'Obrigado, vou ver com minha esposa', 'Qual o valor?',
+       '400', 'https://exemplo.com', 'Fechado'].each { |t| expect(c.courtesy?(t)).to be(false), "não é cortesia: #{t.inspect}" }
+    end
+  end
+
   describe 'a ordem: o mais quente primeiro' do
     it 'quente antes de morno antes de frio; perto de fechar antes; visto por último', :aggregate_failures do
       frio = lead('Frio', stage: 'Novos Contatos')

@@ -118,21 +118,33 @@ export const tempoEsperando = minutos => {
 };
 
 // ── COMO RESPONDER: a dica de cada etapa da venda ────────────────────────
+// 🤝 01/12/2026 (Guilherme: "é importante a gente dar uma intenção para a
+// nossa resposta de ajuda: eu vou te ajudar com esse orçamento, vou te ajudar
+// com a questão da energia solar… é só um ar, uma intenção"): toda dica
+// começa pela AJUDA. Quem atende entra na conversa para ajudar, não para
+// cobrar.
 export const DICAS_LIFE = {
-  leads: 'Dê boas-vindas e peça a conta de luz. É só ela que falta.',
-  sondagem: 'Peça a conta de luz. Com ela, o orçamento sai na hora.',
-  conta: 'A conta já veio. Gere o orçamento no Gerador e mande.',
+  leads: 'Diga que vai ajudar com o orçamento e peça a conta de luz.',
+  sondagem:
+    'Diga que vai ajudar com o orçamento: com a conta de luz ele sai na hora.',
+  conta:
+    'A conta já veio. Diga que vai ajudar com o orçamento, gere no Gerador e mande.',
   enviado:
-    'Pergunte se ficou alguma dúvida no orçamento e mostre a economia por mês.',
+    'Diga que vai ajudar a entender o orçamento. Pergunte a dúvida e mostre a economia por mês.',
   investimento:
-    'Mostre as formas de pagamento: à vista, cartão ou financiamento.',
-  pagamento: 'Confirme a forma de pagamento e peça o CPF para a simulação.',
-  credito: 'Peça o CPF e diga quando sai a resposta do crédito.',
-  proposta: 'Retome a proposta de fechamento e ofereça a vistoria técnica.',
-  vistoria: 'Confirme o dia e o horário da vistoria.',
-  fechado: 'Cliente da casa. Resolva a dúvida e agradeça.',
-  instalado: 'Cliente da casa. Resolva a dúvida e agradeça.',
-  padrao: 'Leia o que o cliente disse, ajuste a resposta sugerida e mande.',
+    'Diga que vai ajudar a achar a melhor forma de pagar: à vista, cartão ou financiamento.',
+  pagamento:
+    'Diga que vai ajudar com o pagamento. Confirme a forma e peça o CPF para a simulação.',
+  credito:
+    'Diga que vai ajudar com o crédito. Peça o CPF e diga quando sai a resposta.',
+  proposta:
+    'Diga que vai ajudar a fechar. Retome a proposta e ofereça a vistoria técnica.',
+  vistoria: 'Diga que vai ajudar com a vistoria. Confirme o dia e o horário.',
+  fechado: 'Cliente da casa. Diga que vai ajudar, resolva a dúvida e agradeça.',
+  instalado:
+    'Cliente da casa. Diga que vai ajudar, resolva a dúvida e agradeça.',
+  padrao:
+    'Comece dizendo que vai ajudar. Leia o que o cliente disse, ajuste a resposta sugerida e mande.',
 };
 export const dicaLife = w => DICAS_LIFE[w?.etapa_key] || DICAS_LIFE.padrao;
 

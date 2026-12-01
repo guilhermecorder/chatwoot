@@ -10,6 +10,7 @@ import {
   periodParams,
   periodRangeFor,
 } from 'dashboard/helper/cevicoPeriod';
+import { primeiroNome } from 'dashboard/helper/cevicoPainel3';
 import { DICAS_LIFE, tempoEsperando } from 'dashboard/helper/lifePainel3';
 
 // ── PERÍODO: só os NÚMEROS têm período; a lista é o que está na fila agora ──
@@ -128,6 +129,13 @@ const GRUPO_IA = {
       rotulo: 'Pediu um tempo',
       icone: 'i-lucide-hourglass',
       depois: true,
+    },
+    // 🙏 01/12: a última fala do cliente foi só "obrigado", "ok", 👍 ou votos
+    {
+      fila: 'follow_up',
+      sub: 'cortesia',
+      rotulo: 'Só agradeceu',
+      icone: 'i-lucide-heart-handshake',
     },
   ],
 };
@@ -495,9 +503,63 @@ export const dicaDaLinha = row =>
   DICAS_LIFE[row?.etapa_key] ||
   (row?.etapa_key === 'sem' ? DICAS_LIFE.leads : DICAS_LIFE.padrao);
 
-// a resposta que já vai escrita: a sugerida pela análise, quando existe
-export const sugestaoDaLinha = row =>
-  ehDeTrabalho(row?.fila) ? row?.sugestao || '' : '';
+// ── A MENSAGEM QUE JÁ VAI ESCRITA ────────────────────────────────────────
+// 🤝 01/12/2026 (Guilherme: "eu vou te ajudar com esse orçamento, vou te
+// ajudar com a questão da energia solar… é como se nós estivéssemos ajudando
+// ele"): toda mensagem sugerida abre com a intenção de AJUDAR. Quando a
+// análise já deixou uma resposta na conversa, vale ela; sem ela, vale a
+// mensagem da etapa da venda. Só preenche: quem envia é sempre a pessoa.
+const SUGESTOES_LIFE = {
+  leads:
+    'Vou te ajudar com o seu orçamento de energia solar. Me manda uma foto da sua conta de luz?',
+  sondagem:
+    'Vou te ajudar com o seu orçamento de energia solar. Me manda uma foto da sua conta de luz?',
+  conta:
+    'Vou te ajudar com o seu orçamento de energia solar. Já estou com a sua conta de luz e te mando os valores em seguida.',
+  enviado:
+    'Vou te ajudar com o orçamento que você recebeu. Qual dúvida eu posso esclarecer para você?',
+  investimento:
+    'Vou te ajudar com a forma de pagamento da sua energia solar. Você prefere à vista, no cartão ou financiado?',
+  pagamento:
+    'Vou te ajudar com a forma de pagamento da sua energia solar. Você prefere à vista, no cartão ou financiado?',
+  credito:
+    'Vou te ajudar com o financiamento da sua energia solar. Me passa o seu CPF para eu fazer a simulação?',
+  proposta:
+    'Vou te ajudar a fechar a sua energia solar. Podemos marcar a vistoria técnica?',
+  vistoria:
+    'Vou te ajudar com a sua vistoria técnica. Qual o melhor dia e horário para você?',
+  fechado: 'Vou te ajudar com o que você precisa. Me conta o que aconteceu?',
+  instalado: 'Vou te ajudar com o que você precisa. Me conta o que aconteceu?',
+  padrao: 'Vou te ajudar com a sua energia solar. Me conta o que você precisa?',
+};
+
+// "Oi, Ana! Aqui é o Rogério, da LIFE. Vou te ajudar com…"
+export const sugestaoDaEtapa = (row, atendente = '') => {
+  const nome = primeiroNome(row?.name);
+  const eu = primeiroNome(atendente);
+  const chave = row?.etapa_key === 'sem' ? 'leads' : row?.etapa_key;
+  return [
+    nome ? `Oi, ${nome}!` : 'Oi!',
+    eu ? `Aqui é ${eu}, da LIFE.` : 'Aqui é da LIFE.',
+    SUGESTOES_LIFE[chave] || SUGESTOES_LIFE.padrao,
+  ].join(' ');
+};
+
+// As respostas que a análise deixou gravadas foram escritas em nome do
+// Fernando. Quem atende agora é outra pessoa: o nome dela entra no lugar.
+const APRESENTACAO_ANTIGA = /\b[Aa]qui é o Fernando\b/g;
+export const comMeuNome = (texto, atendente = '') => {
+  const eu = primeiroNome(atendente);
+  if (!eu || eu === 'Fernando') return texto || '';
+  return String(texto || '').replace(APRESENTACAO_ANTIGA, `Aqui é ${eu}`);
+};
+
+export const sugestaoDaLinha = (row, atendente = '') => {
+  if (!ehDeTrabalho(row?.fila)) return '';
+  return row?.sugestao
+    ? comMeuNome(row.sugestao, atendente)
+    : sugestaoDaEtapa(row, atendente);
+};
 
 // ── O BALÃO / A CONVERSA ─────────────────────────────────────────────────
 // o "contato" que o ConversationChatModal espera (o mesmo do Meu Painel 3)

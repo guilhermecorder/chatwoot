@@ -6,7 +6,8 @@
 #   2. para_voce        a IA pediu gente e nenhuma pessoa respondeu; ou o cliente falou por último com a IA parada
 #                       (equipe assumiu, IA desligada de vez)
 #   3. fechou           cliente da casa (contrato, instalação, pós-venda) sem nada esperando resposta
-#   4. follow_up        pediu um tempo, ou a empresa falou por último e o cliente está calado há 3 h ou mais
+#   4. follow_up        pediu um tempo; ou a última fala do cliente é só cortesia (obrigado, ok, 👍, votos) depois de
+#                       a LIFE já ter falado; ou a empresa falou por último e o cliente está calado há 3 h ou mais
 #   5. ia_cuidando      a IA (ou uma pessoa) está no meio da conversa
 #   6. sem_atendimento  o resto: o cliente falou por último e ninguém é dono da conversa
 #
@@ -29,7 +30,7 @@ class Crm::LifeTriage::Classifier # rubocop:disable Metrics/ClassLength
     'ninguem_respondeu' => 'Ninguém respondeu', 'ia_chamou' => 'A IA chamou você', 'com_a_equipe' => 'Com a equipe',
     'ia_desligada' => 'IA desligada',
     'ia_conversando' => 'IA conversando', 'equipe_conversando' => 'Equipe conversando',
-    'sem_resposta' => 'Sem resposta', 'adiou' => 'Pediu um tempo',
+    'sem_resposta' => 'Sem resposta', 'adiou' => 'Pediu um tempo', 'cortesia' => 'Só agradeceu',
     'recusou' => 'Não quis', 'encerrada' => 'Conversa encerrada',
     'so_ia' => 'Só com a IA', 'com_pessoa' => 'Com uma pessoa'
   }.freeze
@@ -42,6 +43,7 @@ class Crm::LifeTriage::Classifier # rubocop:disable Metrics/ClassLength
     'equipe_conversando' => 'Uma pessoa da equipe está conversando com o cliente.',
     'adiou' => 'O cliente pediu um tempo; a LIFE chama de volta.',
     'sem_resposta' => 'A LIFE falou por último e o cliente ainda não respondeu.',
+    'cortesia' => 'O cliente só agradeceu ou se despediu. Não há pergunta esperando resposta.',
     'recusou' => 'O cliente disse que não quer.',
     'encerrada' => 'A conversa foi encerrada.',
     'so_ia' => 'Cliente da casa. Fechou só com a IA, sem nenhuma pessoa.',
@@ -171,6 +173,7 @@ class Crm::LifeTriage::Classifier # rubocop:disable Metrics/ClassLength
       return set(item, 'follow_up', sub: 'adiou', desde: parse_time(reading['at']) || last_public_at(fact),
                                     proximo: parse_time(reading['reativar_em']))
     end
+    return set(item, 'follow_up', sub: 'cortesia', desde: fact.last_in_at) if fact.courtesy
     return nil unless clinic_last?(fact) && fact.last_out_at && fact.last_out_at <= @ctx.now - CLINIC_TALKING
 
     set(item, 'follow_up', sub: 'sem_resposta', desde: fact.last_out_at)
@@ -248,8 +251,9 @@ class Crm::LifeTriage::Classifier # rubocop:disable Metrics/ClassLength
     @ctx.ai_covers?(fact.inbox_id, fact.stage_id)
   end
 
+  # o cliente falou por último E espera resposta (cortesia depois de a LIFE falar não é espera)
   def client_last?(fact)
-    fact.last_kind == 'cliente'
+    fact.last_kind == 'cliente' && !fact.courtesy
   end
 
   def clinic_last?(fact)

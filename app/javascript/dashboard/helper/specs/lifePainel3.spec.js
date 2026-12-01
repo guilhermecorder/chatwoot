@@ -60,6 +60,7 @@ describe('Meu Painel 3 da LIFE (30/11)', () => {
     expect(tempoEsperando(2700)).toBe('5 dias úteis');
     expect(dicaLife({ etapa_key: 'sondagem' })).toMatch(/conta de luz/);
     expect(dicaLife({})).toMatch(/resposta sugerida/);
+    expect(dicaLife({ etapa_key: 'enviado' })).toMatch(/vai ajudar/);
   });
 
   it('monta o bloco com a conversão e a variação contra antes', () => {

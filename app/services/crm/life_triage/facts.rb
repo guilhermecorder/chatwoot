@@ -7,17 +7,19 @@
 #   5. as mensagens, agregadas (quem falou por último, se alguma PESSOA escreveu, a última fala de gente)
 #   6. quem mandou a última mensagem pública
 #   7. os pedidos de gente da IA (nota "pediu ATENDIMENTO HUMANO") que nenhuma pessoa respondeu ainda
+#   8. (só quando o cliente falou por último, depois de a LIFE já ter falado) o texto dessa última fala e o da última
+#      fala da LIFE, para saber se é só cortesia (Crm::LifeTriage::Courtesy); com anexo nunca é
 # "Pessoa" = a mesma régua da Equipe no horário comercial (Crm::TeamResponse::HUMAN_SQL): enviada por um usuário sem
 # carimbo de automação, ou escrita no celular (eco do app do WhatsApp).
 # O texto das mensagens nunca vem em lote: o trecho é lido só para as linhas que vão para a tela.
-class Crm::LifeTriage::Facts
+class Crm::LifeTriage::Facts # rubocop:disable Metrics/ClassLength
   SLICE = 2_000
 
   Fact = Struct.new(
     :id, :display_id, :contact_id, :inbox_id, :open, :last_activity_at, :simulated, :leitura, :wa_state, :ig_state,
     :triagem, :sugestao, :phone, :blocked, :test_contact, :labels, :stage_id, :quote_entered,
-    :last_public_id, :last_in_id, :last_in_at, :last_out_at, :teve_pessoa, :last_human_at, :last_clinic_id, :last_kind,
-    :request_at, :requests,
+    :last_public_id, :last_in_id, :last_in_at, :last_out_at, :last_out_id, :teve_pessoa, :last_human_at, :last_clinic_id, :last_kind,
+    :request_at, :requests, :courtesy,
     keyword_init: true
   )
 
@@ -72,7 +74,7 @@ class Crm::LifeTriage::Facts
     Fact.new(id: id, display_id: display_id, contact_id: contact_id, inbox_id: inbox_id, open: [0, 'open'].include?(status),
              last_activity_at: last_activity_at, simulated: simulated.to_s == 'true', leitura: hashify(leitura),
              wa_state: hashify(wa), ig_state: hashify(ig), triagem: hashify(triagem), sugestao: sugestao.to_s.presence,
-             labels: [], teve_pessoa: false, quote_entered: false, requests: 0)
+             labels: [], teve_pessoa: false, quote_entered: false, requests: 0, courtesy: false)
   end
 
   def load_slice(facts)
@@ -89,6 +91,7 @@ class Crm::LifeTriage::Facts
       fill(fact, contacts, labels, cards, quoted, messages, kinds)
       fill_request(fact, requests[fact.id])
     end
+    fill_courtesy(facts)
     facts
   end
 
@@ -110,6 +113,21 @@ class Crm::LifeTriage::Facts
     open = Array(times).select { |at| fact.last_human_at.nil? || at > fact.last_human_at }
     fact.request_at = open.min
     fact.requests = open.size
+  end
+
+  # a última fala é do cliente, a LIFE já tinha falado antes e a mensagem é só texto de cortesia (ou só emoji)
+  def fill_courtesy(facts) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    candidates = facts.select { |f| f.last_kind == 'cliente' && f.last_out_at.present? && f.last_public_id }
+    return if candidates.empty?
+
+    ids = candidates.map(&:last_public_id)
+    texts = Message.unscope(:order).where(id: ids + candidates.filter_map(&:last_out_id)).pluck(:id, :content).to_h
+    with_media = Attachment.where(message_id: ids).distinct.pluck(:message_id).to_set
+    candidates.each do |fact|
+      asked = texts[fact.last_out_id].to_s.include?('?')
+      fact.courtesy = with_media.exclude?(fact.last_public_id) &&
+                      Crm::LifeTriage::Courtesy.courtesy?(texts[fact.last_public_id], after_question: asked)
+    end
   end
 
   # { contact_id => [telefone, IA desligada de vez?, celular de teste?] }
@@ -168,6 +186,7 @@ class Crm::LifeTriage::Facts
         MAX(messages.id) FILTER (WHERE messages.private = false AND messages.message_type = #{IN}) AS last_in_id,
         MAX(messages.created_at) FILTER (WHERE messages.private = false AND messages.message_type = #{IN}) AS last_in_at,
         MAX(messages.created_at) FILTER (WHERE #{PUBLIC_OUT_SQL}) AS last_out_at,
+        MAX(messages.id) FILTER (WHERE #{PUBLIC_OUT_SQL}) AS last_out_id,
         COALESCE(BOOL_OR(#{PERSON_SQL}), false) AS teve_pessoa,
         MAX(messages.created_at) FILTER (WHERE #{PERSON_SQL}) AS last_human_at,
         MAX(messages.id) FILTER (WHERE #{CLINIC_SQL}) AS last_clinic_id
@@ -179,9 +198,9 @@ class Crm::LifeTriage::Facts
   end
 
   def message_fact(row)
-    _cid, last_public_id, last_in_id, last_in_at, last_out_at, person, human_at, clinic_id = row
+    _cid, last_public_id, last_in_id, last_in_at, last_out_at, last_out_id, person, human_at, clinic_id = row
     { last_public_id: last_public_id&.to_i, last_in_id: last_in_id&.to_i, last_in_at: to_time(last_in_at),
-      last_out_at: to_time(last_out_at), teve_pessoa: [true, 't', 'true'].include?(person),
+      last_out_at: to_time(last_out_at), last_out_id: last_out_id&.to_i, teve_pessoa: [true, 't', 'true'].include?(person),
       last_human_at: to_time(human_at), last_clinic_id: clinic_id&.to_i }
   end
 

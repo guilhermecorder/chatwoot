@@ -81,6 +81,11 @@ const painelCompleto = computed(
 const podePessoa = computed(() => canView('pacientes'));
 const { spaceName } = useCevicoSpaceName();
 const caixas = useMapGetter('inboxes/getInboxes');
+// quem está atendendo: o nome entra na mensagem sugerida
+const eu = useMapGetter('getCurrentUser');
+const atendente = computed(
+  () => eu.value?.available_name || eu.value?.name || ''
+);
 
 // ── a triagem: a LISTA (filas + filas de trabalho), sem período ──
 const triagem = ref(null);
@@ -326,7 +331,13 @@ const limparCabecalho = () => {
 const recorte = computed(() => rotuloDoRecorte(filtro.value, etapas.value));
 
 // ── as filas de trabalho (já vêm na triagem, na ordem do servidor) ──
-const rowsTrabalho = computed(() => triagem.value?.rows || []);
+// cada linha de trabalho já leva a mensagem sugerida com o tom de ajuda
+const rowsTrabalho = computed(() =>
+  (triagem.value?.rows || []).map(row => ({
+    ...row,
+    sugestao: sugestaoDaLinha(row, atendente.value),
+  }))
+);
 const totalAbertos = computed(() => listaDeTrabalho(rowsTrabalho.value).length);
 const totalVistos = computed(
   () => listaDeTrabalho(rowsTrabalho.value, { vistos: true }).length
@@ -436,7 +447,7 @@ const pontoDe = event =>
   event && Number.isFinite(event.clientX)
     ? { x: event.clientX, y: event.clientY }
     : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-const sugestaoDe = row => sugestaoDaLinha(row);
+const sugestaoDe = row => sugestaoDaLinha(row, atendente.value);
 
 const balao = ref(null);
 const selecionar = (row, event) => {

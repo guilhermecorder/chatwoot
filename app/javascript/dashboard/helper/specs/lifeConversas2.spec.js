@@ -3,6 +3,7 @@ import {
   abaDaFila,
   alternarExtra,
   chaveDoFiltro,
+  comMeuNome,
   combina,
   contarAbertas,
   contatoDaLinha,
@@ -28,6 +29,7 @@ import {
   proximaAberta,
   respostaDela,
   rotuloDoRecorte,
+  sugestaoDaEtapa,
   sugestaoDaLinha,
 } from '../lifeConversas2';
 
@@ -215,6 +217,7 @@ describe('lifeConversas2 — o card', () => {
     expect(dicaDaLinha({ etapa_key: 'xyz' })).toMatch(/Leia o que o cliente/);
     expect(sugestaoDaLinha(linha(1, { sugestao: 'Oi!' }))).toBe('Oi!');
     expect(sugestaoDaLinha({ fila: 'follow_up', sugestao: 'Oi!' })).toBe('');
+    expect(dicaDaLinha({ etapa_key: 'enviado' })).toMatch(/vai ajudar/);
   });
 
   it('monta o contato do balão com a caixa da linha', () => {
@@ -342,5 +345,80 @@ describe('lifeConversas2 — os filtros do cabeçalho', () => {
       'ia',
       'ultimo',
     ]);
+  });
+});
+
+describe('lifeConversas2 — a mensagem sugerida abre com a intenção de ajudar', () => {
+  it('sem resposta gravada, vale a mensagem da etapa com os dois nomes', () => {
+    expect(
+      sugestaoDaEtapa(
+        { name: 'ana paula rocha', etapa_key: 'sem' },
+        'Rogério Silva'
+      )
+    ).toBe(
+      'Oi, Ana! Aqui é Rogério, da LIFE. Vou te ajudar com o seu orçamento de energia solar. Me manda uma foto da sua conta de luz?'
+    );
+    expect(sugestaoDaEtapa({ name: '.', etapa_key: 'enviado' })).toBe(
+      'Oi! Aqui é da LIFE. Vou te ajudar com o orçamento que você recebeu. Qual dúvida eu posso esclarecer para você?'
+    );
+    expect(sugestaoDaEtapa({ name: 'Zé', etapa_key: 'outro' })).toMatch(
+      /Vou te ajudar com a sua energia solar/
+    );
+  });
+
+  it('toda etapa tem a palavra ajudar', () => {
+    [
+      'leads',
+      'sondagem',
+      'conta',
+      'enviado',
+      'investimento',
+      'pagamento',
+      'credito',
+      'proposta',
+      'vistoria',
+      'fechado',
+      'instalado',
+      'qualquer',
+    ].forEach(etapa => {
+      expect(sugestaoDaEtapa({ name: 'Ana', etapa_key: etapa })).toMatch(
+        /Vou te ajudar/
+      );
+      expect(dicaDaLinha({ etapa_key: etapa })).toMatch(/ajudar/);
+    });
+  });
+
+  it('a resposta gravada em nome do Fernando sai com o nome de quem atende', () => {
+    const gravada =
+      'Oi, Dashyel! Aqui é o Fernando, da Life. O banco já deu retorno?';
+    expect(comMeuNome(gravada, 'Rogério')).toBe(
+      'Oi, Dashyel! Aqui é Rogério, da Life. O banco já deu retorno?'
+    );
+    expect(comMeuNome(gravada, 'Fernando Srair')).toBe(gravada);
+    expect(comMeuNome(gravada, '')).toBe(gravada);
+    expect(sugestaoDaLinha(linha(1, { sugestao: gravada }), 'Rogério')).toMatch(
+      /Aqui é Rogério, da Life/
+    );
+  });
+
+  it('na fila de trabalho sem resposta gravada, usa a da etapa; fora dela, nada', () => {
+    expect(
+      sugestaoDaLinha(
+        linha(1, { name: 'Bia', etapa_key: 'vistoria' }),
+        'Rogério'
+      )
+    ).toMatch(
+      /Oi, Bia! Aqui é Rogério, da LIFE\. Vou te ajudar com a sua vistoria/
+    );
+    expect(sugestaoDaLinha({ fila: 'follow_up', name: 'Bia' }, 'Rogério')).toBe(
+      ''
+    );
+  });
+
+  it('o mapa mostra quem só agradeceu', () => {
+    const ia = gruposDaEtapa({ key: 'orcamento', sub: { cortesia: 4 } }).find(
+      g => g.key === 'ia'
+    );
+    expect(ia.linhas.find(l => l.sub === 'cortesia').total).toBe(4);
   });
 });

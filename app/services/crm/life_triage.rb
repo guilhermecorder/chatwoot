@@ -14,7 +14,7 @@
 #   sem_atendimento  o cliente falou por último e ninguém é dono da conversa
 #   para_voce        precisa de uma pessoa (a IA chamou, a equipe assumiu, IA desligada)
 #   ia_cuidando      a IA (ou uma pessoa) está no meio da conversa
-#   follow_up        estacionada: sem resposta do cliente, ou ele pediu um tempo
+#   follow_up        estacionada: sem resposta do cliente, ele pediu um tempo, ou só agradeceu (cortesia)
 #   encerrada        não quis / conversa encerrada
 #   fechou           cliente da casa (contrato, instalação, pós-venda) sem nada esperando
 # As duas primeiras são as filas de trabalho e chegam ORDENADAS: aberto antes de visto, quente → morno → frio, perto
@@ -29,7 +29,7 @@
 #   Crm::LifeTriage.mark!(account:, conversation:, status:, user:)   "Visto" / "Voltar para aberto"
 class Crm::LifeTriage # rubocop:disable Metrics/ClassLength
   STAMP = 'life_triagem'.freeze
-  CACHE_VERSION = 'life:triage:v1'.freeze
+  CACHE_VERSION = 'life:triage:v2'.freeze
   CACHE_TTL = 45.seconds
   LONG_CACHE_TTL = 10.minutes
   LIST_DAYS = 31
@@ -47,7 +47,7 @@ class Crm::LifeTriage # rubocop:disable Metrics/ClassLength
     ['sem_atendimento', 'Sem atendimento', []],
     ['para_voce', 'Para você', []],
     ['ia_cuidando', 'IA cuidando', [['ia_conversando', 'IA conversando'], ['equipe_conversando', 'Equipe conversando']]],
-    ['follow_up', 'Em follow-up', [['sem_resposta', 'Sem resposta'], ['adiou', 'Pediu um tempo']]],
+    ['follow_up', 'Em follow-up', [['sem_resposta', 'Sem resposta'], ['adiou', 'Pediu um tempo'], ['cortesia', 'Só agradeceu']]],
     ['encerrada', 'Encerradas', [['recusou', 'Não quis'], ['encerrada', 'Conversa encerrada']]],
     ['fechou', 'Fecharam', [['so_ia', 'Só com a IA'], ['com_pessoa', 'Com uma pessoa']]]
   ].freeze
