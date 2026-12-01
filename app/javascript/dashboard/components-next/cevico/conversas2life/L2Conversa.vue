@@ -34,8 +34,12 @@ import {
   themeVars,
   themeClasses,
 } from 'dashboard/helper/cevicoBubbleThemes';
-import { TEMP_INFO } from 'dashboard/helper/cevicoPainel3';
+import CrmAPI from 'dashboard/api/crm';
+import PatientSpaceIcon from 'dashboard/routes/dashboard/patient/PatientSpaceIcon.vue';
+import { useProposalReady } from 'dashboard/composables/useCevicoProposal';
+import { TEMP_INFO } from 'dashboard/helper/lifePainel3';
 import {
+  crmDaLinha,
   dicaDaLinha,
   etapaDaLinha,
   respostaDela,
@@ -47,9 +51,54 @@ const props = defineProps({
   trabalho: { type: Boolean, default: false },
   sugestao: { type: String, default: '' },
   ocupado: { type: Boolean, default: false },
+  // o bonequinho (Central do cliente) só para quem tem esse acesso
+  podePessoa: { type: Boolean, default: false },
+  nomeDoEspaco: { type: String, default: 'Central do cliente' },
 });
 
-const emit = defineEmits(['visto', 'aberto', 'abrir', 'enviou']);
+const emit = defineEmits(['visto', 'aberto', 'abrir', 'enviou', 'pessoa']);
+
+// 🧭 01/12 (Guilherme: "eu também preciso do bonequinho, das informações, do
+// ambiente do CRM que a pessoa tá, o estágio"): a mesma faixa do balão da
+// conversa (27/11) — coluna do CRM, etapa da venda, CPF, o bonequinho e o
+// "Gerar orçamento". A etapa da venda e o CPF vêm de crm/patients/:id/sale_steps;
+// sem acesso a esse endereço, a faixa mostra só o CRM.
+const venda = ref(null);
+let vendaSeq = 0;
+const carregarVenda = async contactId => {
+  vendaSeq += 1;
+  const meu = vendaSeq;
+  venda.value = null;
+  if (!contactId) return;
+  try {
+    const { data } = await CrmAPI.getSaleSteps(contactId);
+    if (meu === vendaSeq) venda.value = data;
+  } catch {
+    if (meu === vendaSeq) venda.value = null;
+  }
+};
+const passoIndice = computed(() =>
+  (venda.value?.steps || []).findIndex(s => s.current)
+);
+const passoDaVenda = computed(
+  () => venda.value?.steps?.[passoIndice.value] || null
+);
+// o CPF entra na conversa a partir da forma de pagamento
+const PASSO_DO_PAGAMENTO = 5;
+const cpf = computed(() => {
+  if (!venda.value) return null;
+  if (venda.value.cpf) return { ok: true, texto: 'CPF recebido' };
+  return passoIndice.value >= PASSO_DO_PAGAMENTO
+    ? { ok: false, texto: 'Falta o CPF' }
+    : null;
+});
+const {
+  canMakeProposal,
+  proposalReady,
+  proposalHint,
+  proposalLabel,
+  openWhenReady,
+} = useProposalReady(() => props.row?.contact_id);
 
 const store = useStore();
 const conversaPorId = useMapGetter('getConversationById');
@@ -127,6 +176,11 @@ const abrir = async id => {
 watch(
   () => props.row.conversation_id,
   id => abrir(id),
+  { immediate: true }
+);
+watch(
+  () => props.row.contact_id,
+  id => carregarVenda(id),
   { immediate: true }
 );
 
@@ -213,12 +267,33 @@ const usarSugestao = async () => {
         </span>
         <div class="flex flex-col gap-1.5 min-w-0">
           <h3 class="p3-cartao-nome m-0">{{ row.name }}</h3>
-          <span class="p3-pilula p3-gente self-start" title="Etapa da venda">
-            <span class="i-lucide-milestone" aria-hidden="true" />
-            {{ etapaDaLinha(row) }}
-          </span>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2 ml-auto">
+          <button
+            v-if="podePessoa && row.contact_id"
+            type="button"
+            class="p3-botao l2-pessoa"
+            :title="nomeDoEspaco"
+            :aria-label="nomeDoEspaco"
+            @click="emit('pessoa')"
+          >
+            <PatientSpaceIcon :size="22" />
+          </button>
+          <button
+            v-if="canMakeProposal && row.contact_id"
+            type="button"
+            class="p3-botao"
+            :class="proposalReady ? 'l2-orcamento' : ''"
+            :title="proposalHint"
+            :aria-disabled="!proposalReady"
+            @click="openWhenReady"
+          >
+            <span
+              :class="proposalReady ? 'i-lucide-file-text' : 'i-lucide-lock'"
+              aria-hidden="true"
+            />
+            {{ proposalLabel }}
+          </button>
           <button
             v-if="trabalho && emAberto"
             type="button"
@@ -246,6 +321,38 @@ const usarSugestao = async () => {
         </div>
       </div>
 
+      <div class="l2-chips">
+        <span class="l2-chip" :title="`Coluna do CRM: ${crmDaLinha(row)}`">
+          <span
+            class="l2-ponto"
+            :style="{ backgroundColor: row.etapa_cor || '#6B7280' }"
+            aria-hidden="true"
+          />
+          <span class="l2-chip-rotulo">CRM</span>
+          <template v-if="row.funil">{{ row.funil }} ·</template>
+          <b>{{ etapaDaLinha(row) }}</b>
+        </span>
+        <span
+          v-if="passoDaVenda"
+          class="l2-chip l2-chip-venda"
+          :title="passoDaVenda.hint || 'Etapa da venda'"
+        >
+          <span class="i-lucide-route" aria-hidden="true" />
+          {{ passoDaVenda.label }}
+          <template v-if="venda.payment">· {{ venda.payment }}</template>
+        </span>
+        <span
+          v-if="cpf"
+          class="l2-chip"
+          :class="cpf.ok ? 'l2-chip-ok' : 'l2-chip-falta'"
+        >
+          <span
+            :class="cpf.ok ? 'i-lucide-badge-check' : 'i-lucide-id-card'"
+            aria-hidden="true"
+          />
+          {{ cpf.texto }}
+        </span>
+      </div>
       <p v-if="trabalho" class="l2-dica m-0">
         <span class="i-lucide-lightbulb flex-none" aria-hidden="true" />
         {{ dicaDaLinha(row) }}
@@ -318,6 +425,78 @@ const usarSugestao = async () => {
 }
 :global(.dark .l2-barra-topo) {
   border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+.l2-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.l2-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  color: var(--p3-tinta);
+  background: rgb(var(--p3-azul-rgb) / 0.08);
+  border: 1px solid rgb(var(--p3-azul-rgb) / 0.16);
+  overflow-wrap: break-word;
+}
+:global(.dark .l2-chip) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.l2-chip-rotulo {
+  flex: none;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--p3-tinta-2);
+}
+.l2-ponto {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+}
+.l2-chip-venda {
+  font-weight: 700;
+  color: #7a5200;
+  background: #fff4d6;
+  border-color: #f2d98a;
+}
+:global(.dark .l2-chip-venda) {
+  color: #ffd666;
+  background: #3a2c00;
+  border-color: #5c4700;
+}
+.l2-chip-ok {
+  font-weight: 700;
+  color: #15803d;
+  background: rgb(34 197 94 / 0.14);
+  border-color: rgb(34 197 94 / 0.35);
+}
+.l2-chip-falta {
+  font-weight: 700;
+  color: #b91c1c;
+  background: rgb(239 68 68 / 0.1);
+  border-color: rgb(239 68 68 / 0.3);
+}
+:global(.dark .l2-chip-ok) {
+  color: #86efac;
+}
+:global(.dark .l2-chip-falta) {
+  color: #fca5a5;
+}
+.cv-page.p3 .p3-botao.l2-pessoa {
+  padding: 0 8px;
+}
+.cv-page.p3 .p3-botao.l2-orcamento {
+  color: #3a2a00;
+  background: #ffcc00;
+  border-color: #e6b800;
 }
 .l2-dica {
   display: flex;

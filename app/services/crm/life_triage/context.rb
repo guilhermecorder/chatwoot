@@ -45,7 +45,7 @@ class Crm::LifeTriage::Context
     end
   end
 
-  # { nome:, key: (cor da Jornada), position: } da coluna
+  # { nome:, key: (cor da Jornada), position:, cor:, funil: (o ambiente do CRM) } da coluna
   def stage(stage_id)
     stages[stage_id]
   end
@@ -58,9 +58,9 @@ class Crm::LifeTriage::Context
 
   def load_stages
     @stages = Crm::Stage.joins(:pipeline).where(crm_pipelines: { account_id: account.id })
-                        .pluck('crm_stages.id', 'crm_stages.name', 'crm_stages.position')
-                        .to_h do |id, name, position|
-      [id, { nome: name, key: Crm::TeamResponse::ConversationMap.key_for(name), position: position }]
+                        .pluck('crm_stages.id', 'crm_stages.name', 'crm_stages.position', 'crm_stages.color', 'crm_pipelines.name')
+                        .to_h do |id, name, position, color, pipeline|
+      [id, { nome: name, key: Crm::TeamResponse::ConversationMap.key_for(name), position: position, cor: color, funil: pipeline }]
     end
     @quote_stage_ids = @stages.select { |_id, s| s[:key] == QUOTE_KEY }.keys
   end

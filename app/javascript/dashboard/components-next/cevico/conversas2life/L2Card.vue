@@ -10,8 +10,10 @@
 // visto: o card mostra a última mensagem e há quanto tempo.
 import { ref, computed } from 'vue';
 import { vCvMenu } from 'dashboard/composables/useCevicoContextMenu';
-import { TEMP_INFO } from 'dashboard/helper/cevicoPainel3';
+import PatientSpaceIcon from 'dashboard/routes/dashboard/patient/PatientSpaceIcon.vue';
+import { TEMP_INFO } from 'dashboard/helper/lifePainel3';
 import {
+  crmDaLinha,
   dicaDaLinha,
   ehDeTrabalho,
   estaAberta,
@@ -24,9 +26,19 @@ const props = defineProps({
   selecionado: { type: Boolean, default: false },
   ocupado: { type: Boolean, default: false },
   agora: { type: Date, required: true },
+  // o bonequinho (Central do cliente) só para quem tem esse acesso
+  podePessoa: { type: Boolean, default: false },
+  nomeDoEspaco: { type: String, default: 'Central do cliente' },
 });
 
-const emit = defineEmits(['responder', 'abrir', 'visto', 'aberto', 'copiar']);
+const emit = defineEmits([
+  'responder',
+  'abrir',
+  'visto',
+  'aberto',
+  'copiar',
+  'pessoa',
+]);
 
 const trabalho = computed(() => ehDeTrabalho(props.row.fila));
 const info = computed(() =>
@@ -56,6 +68,15 @@ const menu = event => ({
       icon: 'i-lucide-external-link',
       action: () => emit('abrir'),
     },
+    ...(props.podePessoa && props.row.contact_id
+      ? [
+          {
+            label: props.nomeDoEspaco,
+            icon: 'i-lucide-user-round',
+            action: () => emit('pessoa'),
+          },
+        ]
+      : []),
     ...(trabalho.value
       ? [
           aberta.value
@@ -101,9 +122,13 @@ const menu = event => ({
         <h3 class="p3-cartao-nome m-0">{{ row.name }}</h3>
         <span
           class="p3-pilula p3-gente self-start l2-pilula"
-          title="Etapa da venda"
+          :title="`CRM: ${crmDaLinha(row)}`"
         >
-          <span class="i-lucide-milestone" aria-hidden="true" />
+          <span
+            class="l2-ponto"
+            :style="{ backgroundColor: row.etapa_cor || '#6B7280' }"
+            aria-hidden="true"
+          />
           {{ etapaDaLinha(row) }}
         </span>
         <p v-if="meta" class="p3-cartao-meta m-0">{{ meta }}</p>
@@ -152,6 +177,16 @@ const menu = event => ({
         <span class="i-lucide-external-link text-base" aria-hidden="true" />
       </button>
       <button
+        v-if="podePessoa && row.contact_id"
+        type="button"
+        class="p3-botao l2-pessoa"
+        :title="nomeDoEspaco"
+        :aria-label="nomeDoEspaco"
+        @click="emit('pessoa')"
+      >
+        <PatientSpaceIcon :size="20" />
+      </button>
+      <button
         v-if="trabalho && aberta"
         type="button"
         class="p3-botao"
@@ -198,6 +233,10 @@ const menu = event => ({
         <span :class="info.icone" aria-hidden="true" />
         {{ info.rotulo }}: {{ row.temperatura_motivo }}
       </p>
+      <p class="m-0">
+        <b>CRM:</b>
+        {{ crmDaLinha(row) }}
+      </p>
       <p v-if="row.resumo" class="m-0">{{ row.resumo }}</p>
       <p v-if="row.ia_disse" class="m-0">
         <b>A IA disse:</b>
@@ -231,6 +270,15 @@ const menu = event => ({
   box-shadow:
     0 0 0 2px rgb(var(--p3-azul-rgb)),
     0 14px 28px -18px rgb(var(--p3-azul-rgb) / 0.9);
+}
+.l2-ponto {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+}
+.cv-page.p3 .p3-botao.l2-pessoa {
+  padding: 0;
 }
 .l2-alerta {
   display: inline-flex;

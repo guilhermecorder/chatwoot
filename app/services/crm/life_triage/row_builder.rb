@@ -60,6 +60,7 @@ class Crm::LifeTriage::RowBuilder
       name: @names[fact.contact_id].to_s.presence || 'Cliente',
       inbox: inbox_name, inbox_id: fact.inbox_id, channel_type: channel_type,
       fila: item.fila, sub: item.sub, etapa: item.etapa, etapa_nome: item.etapa_nome, etapa_key: item.etapa_key,
+      etapa_cor: item.etapa_cor, funil: item.funil,
       fundo: item.fundo == true, status: item.status,
       motivo: item.motivo, rotulo: item.rotulo, precisa_gente: item.precisa_gente == true,
       resumo: item.resumo, desde: iso(item.desde), minutos: item.minutos,

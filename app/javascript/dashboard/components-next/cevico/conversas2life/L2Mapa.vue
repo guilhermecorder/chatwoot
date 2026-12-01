@@ -5,9 +5,10 @@
 // coluna, o que aconteceu com quem está ali, em grupos que dizem QUEM cuida
 // (gente, a IA, já resolvido). Linha com zero fica apagada, mas fica (o mapa
 // não muda de forma). Tocar numa linha filtra a lista, que fica acima.
-// As cores dizem onde tocar primeiro: VERDE = precisa de gente; cor da IA =
-// a IA está cuidando; VERMELHO discreto = já resolvido; azul = cliente da
-// casa. Toda cor vem com ícone e palavra.
+// As cores dizem onde tocar primeiro, no padrão da temperatura da LIFE
+// (01/12): VERMELHO = precisa de gente; cor da IA = a IA está cuidando;
+// CINZA = já resolvido; azul = cliente da casa. Toda cor vem com ícone e
+// palavra.
 import { computed } from 'vue';
 import {
   formatar,
@@ -34,13 +35,13 @@ const GRUPO_ICONE = {
 
 // a legendinha de uma linha no topo do mapa
 const LEGENDA = [
-  { tom: 'verde', icone: 'i-lucide-hand', texto: 'Verde: toque primeiro' },
-  { tom: 'amarelo', icone: 'i-lucide-hourglass', texto: 'Amarelo: depois' },
   {
-    tom: 'vermelho',
-    icone: 'i-lucide-circle-check',
-    texto: 'Vermelho: por último',
+    tom: 'primeiro',
+    icone: 'i-lucide-hand',
+    texto: 'Vermelho: toque primeiro',
   },
+  { tom: 'amarelo', icone: 'i-lucide-hourglass', texto: 'Amarelo: depois' },
+  { tom: 'ultimo', icone: 'i-lucide-circle-check', texto: 'Cinza: por último' },
   { tom: 'ia', icone: 'i-lucide-bot', texto: 'IA cuidando' },
 ];
 
@@ -59,7 +60,7 @@ const colunas = computed(() =>
   <section aria-labelledby="l2-mapa-titulo">
     <h2 id="l2-mapa-titulo" class="p3-titulo mb-3">
       Como a IA organizou
-      <span class="p3-l2">Comece pelo verde.</span>
+      <span class="p3-l2">Comece pelo vermelho.</span>
     </h2>
 
     <ul class="l2-legenda" aria-label="O que cada cor quer dizer">
@@ -133,17 +134,17 @@ const colunas = computed(() =>
 
 <style scoped>
 /* ── as cores de orientação (cada uma com ícone e palavra na tela) ── */
-.l2-tom-verde {
-  --l2-rgb: 13 148 136;
-  --l2-letra: #0f766e;
+.l2-tom-primeiro {
+  --l2-rgb: 220 38 38;
+  --l2-letra: #b91c1c;
 }
 .l2-tom-amarelo {
   --l2-rgb: 212 165 12;
   --l2-letra: #8a6a00;
 }
-.l2-tom-vermelho {
-  --l2-rgb: 220 38 38;
-  --l2-letra: #b91c1c;
+.l2-tom-ultimo {
+  --l2-rgb: 100 116 139;
+  --l2-letra: #475569;
 }
 .l2-tom-ia {
   --l2-rgb: 99 102 241;
@@ -153,17 +154,17 @@ const colunas = computed(() =>
   --l2-rgb: 37 99 235;
   --l2-letra: #1e40af;
 }
-:global(.dark .l2-tom-verde) {
-  --l2-rgb: 20 184 166;
-  --l2-letra: #5eead4;
+:global(.dark .l2-tom-primeiro) {
+  --l2-rgb: 239 68 68;
+  --l2-letra: #fca5a5;
 }
 :global(.dark .l2-tom-amarelo) {
   --l2-rgb: 232 190 22;
   --l2-letra: #fde68a;
 }
-:global(.dark .l2-tom-vermelho) {
-  --l2-rgb: 239 68 68;
-  --l2-letra: #fca5a5;
+:global(.dark .l2-tom-ultimo) {
+  --l2-rgb: 148 163 184;
+  --l2-letra: #cbd5e1;
 }
 :global(.dark .l2-tom-ia) {
   --l2-rgb: 129 140 248;
@@ -297,11 +298,11 @@ const colunas = computed(() =>
   font-weight: 700;
 }
 
-/* VERDE (precisa de gente): o convite para tocar primeiro */
-.l2-tom-verde {
+/* VERMELHO (precisa de gente): o convite para tocar primeiro */
+.l2-tom-primeiro {
   gap: 6px;
 }
-.l2-tom-verde .l2-linha {
+.l2-tom-primeiro .l2-linha {
   min-height: 52px;
   padding: 8px 12px;
   border: 1.5px solid rgb(var(--l2-rgb) / 0.55);
@@ -309,13 +310,13 @@ const colunas = computed(() =>
   color: var(--p3-tinta);
   font-weight: 700;
 }
-.l2-tom-verde .l2-linha:hover {
+.l2-tom-primeiro .l2-linha:hover {
   background: rgb(var(--l2-rgb) / 0.2);
   border-color: rgb(var(--l2-rgb) / 0.9);
   transform: translateY(-1px);
   box-shadow: 0 10px 20px -14px rgb(var(--l2-rgb) / 0.9);
 }
-.l2-tom-verde .l2-linha-ic {
+.l2-tom-primeiro .l2-linha-ic {
   display: grid;
   place-items: center;
   width: 30px;
@@ -324,13 +325,13 @@ const colunas = computed(() =>
   color: #fff;
   background: rgb(var(--l2-rgb));
 }
-.l2-tom-verde .l2-linha-num {
+.l2-tom-primeiro .l2-linha-num {
   font-size: 1.6rem;
   font-weight: 800;
   line-height: 1;
   color: var(--l2-letra);
 }
-.l2-tom-verde .l2-linha-zero {
+.l2-tom-primeiro .l2-linha-zero {
   border-style: dashed;
   background: rgb(var(--l2-rgb) / 0.04);
 }
@@ -353,14 +354,14 @@ const colunas = computed(() =>
   background: rgb(var(--l2-rgb) / 0.18);
 }
 
-/* VERMELHO discreto (a IA resolveu): por último */
-.l2-tom-vermelho .l2-linha {
+/* CINZA (já resolvido): por último */
+.l2-tom-ultimo .l2-linha {
   background: rgb(var(--l2-rgb) / 0.04);
 }
-.l2-tom-vermelho .l2-linha:hover {
+.l2-tom-ultimo .l2-linha:hover {
   background: rgb(var(--l2-rgb) / 0.1);
 }
-.l2-tom-vermelho .l2-linha-num {
+.l2-tom-ultimo .l2-linha-num {
   color: var(--l2-letra);
 }
 
@@ -400,7 +401,7 @@ const colunas = computed(() =>
   .l2-linha {
     transition: none;
   }
-  .l2-tom-verde .l2-linha:hover {
+  .l2-tom-primeiro .l2-linha:hover {
     transform: none;
   }
 }

@@ -7,7 +7,10 @@
 //     blocos, contra o período anterior de mesmo tamanho.
 // Lógica pura: as telas (components-next/cevico/painel3life) passam os dados
 // e recebem o pronto. O visual é o mesmo kit .p3-* (_cevico-painel3.scss).
-import { TEMPERATURAS, TEMP_INFO } from 'dashboard/helper/cevicoPainel3';
+import {
+  TEMPERATURAS,
+  TEMP_INFO as TEMP_INFO_BASE,
+} from 'dashboard/helper/cevicoPainel3';
 import { periodDateStr, periodRangeFor } from 'dashboard/helper/cevicoPeriod';
 import {
   formatarTaxa,
@@ -15,7 +18,34 @@ import {
   variacaoPontos,
 } from 'dashboard/helper/cevicoPainel3Funil';
 
-export { TEMPERATURAS, TEMP_INFO, formatarTaxa };
+// 🔥☕🧊 01/12/2026 (Guilherme: "deixar realmente o foguinho vermelho… o morno
+// um amarelo… o sol não é uma boa, tipo um chazinho, uma xicrinha… o frio eu
+// deixaria até um cinza"): na LIFE o quente é a chama VERMELHA, o morno é a
+// xícara AMARELA e o frio é o gelo CINZA. As cores moram em
+// _life-temperatura.scss (por cima do kit .p3-*); aqui, os ícones e as
+// palavras. As chaves (quente | morno | frio) e as classes não mudam.
+export const TEMP_INFO = {
+  quente: {
+    ...TEMP_INFO_BASE.quente,
+    rotulo: 'Quente',
+    plural: 'Quentes',
+    icone: 'i-lucide-flame',
+  },
+  morno: {
+    ...TEMP_INFO_BASE.morno,
+    rotulo: 'Morno',
+    plural: 'Mornos',
+    icone: 'i-lucide-coffee',
+  },
+  frio: {
+    ...TEMP_INFO_BASE.frio,
+    rotulo: 'Frio',
+    plural: 'Frios',
+    icone: 'i-lucide-snowflake',
+  },
+};
+
+export { TEMPERATURAS, formatarTaxa };
 
 // ── TEMPERATURA de quem espera ───────────────────────────────────────────
 // `minutes` do Radar = minutos em HORÁRIO COMERCIAL desde que a IA chamou
@@ -106,8 +136,8 @@ export const DICAS_LIFE = {
 };
 export const dicaLife = w => DICAS_LIFE[w?.etapa_key] || DICAS_LIFE.padrao;
 
-// ── ORDEM DE TOQUE (item 442 da CEVICO, 30/11 noite): verde = quente = 1º,
-// amarelo = morno = 2º, vermelho = frio = 3º. O que fazer em cada uma, na
+// ── ORDEM DE TOQUE (01/12): vermelho = quente = 1º, amarelo = morno = 2º,
+// cinza = frio = 3º. O que fazer em cada uma, na
 // língua da venda de energia solar.
 export const ORIENTACAO_LIFE = {
   quente: 'Responda agora e puxe para a vistoria',

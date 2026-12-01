@@ -5,7 +5,7 @@
 // mais quente para o mais frio. Metade esquerda = os cards (filtro de
 // temperatura); metade direita = L3Ajuda (termômetro, jogo do dia,
 // orientações e donuts). No celular os cards vêm primeiro. Cor = ordem de
-// toque (item 442 da CEVICO): verde (quente) primeiro, amarelo, vermelho.
+// toque (item 442 da CEVICO): vermelho (quente) primeiro, amarelo, cinza (01/12).
 // "Responder aqui" abre o balão da conversa com a resposta sugerida já
 // escrita; nada é enviado sozinho. Respondeu: o card sai da lista com uma
 // pipoca de ✅; zerou os quentes, chuva de festa.
@@ -206,7 +206,7 @@ const copiar = async row => {
   <section aria-labelledby="l3-acao-titulo">
     <h2 id="l3-acao-titulo" class="p3-titulo mb-6">
       Quem responder agora
-      <span class="p3-l2">Comece pelos quentes, os verdes.</span>
+      <span class="p3-l2">Comece pelos quentes, os vermelhos.</span>
     </h2>
 
     <div

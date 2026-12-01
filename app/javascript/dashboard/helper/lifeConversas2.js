@@ -80,15 +80,16 @@ export const filaPorChave = (filas, key) =>
   (filas || []).find(f => f?.key === key) || null;
 
 // ── O MAPA: as etapas da venda, e o que houve com cada pessoa ────────────
-// Cada grupo leva um TOM que diz onde tocar primeiro:
-//   verde    = precisa de gente (toque primeiro)
+// Cada grupo leva um TOM que diz onde tocar primeiro, no mesmo padrão da
+// temperatura da LIFE (01/12: vermelho = quente = primeiro; cinza = por último):
+//   primeiro = precisa de gente (vermelho, toque primeiro)
 //   ia       = a IA está cuidando (não precisa tocar)
-//   vermelho = já resolvido (por último)
+//   ultimo   = já resolvido (cinza, por último)
 //   marca    = cliente da casa (só leitura)
 const GRUPO_GENTE = {
   key: 'gente',
   titulo: 'Precisa de gente',
-  tom: 'verde',
+  tom: 'primeiro',
   linhas: [
     {
       fila: 'sem_atendimento',
@@ -133,7 +134,7 @@ const GRUPO_IA = {
 const GRUPO_RESOLVEU = {
   key: 'resolveu',
   titulo: 'Já resolvido',
-  tom: 'vermelho',
+  tom: 'ultimo',
   linhas: [
     {
       fila: 'encerrada',
@@ -251,17 +252,96 @@ export const rotuloDoRecorte = (filtro, etapas) => {
     .join(' · ');
 };
 
+// ── OS FILTROS DO CABEÇALHO (01/12, Guilherme: "que outros filtros valem a
+// pena… para que a pessoa tenha a garantia de que vai atender realmente as
+// pessoas mais importantes") ─────────────────────────────────────────────
+// Valem só nas filas de trabalho ("Para você"). A etapa da venda usa o
+// mesmo recorte do mapa; os outros são chaves de ligar e desligar e somam
+// (ligar dois = a pessoa passa nos dois).
+export const ETAPAS_FILTRO = [
+  { key: '', rotulo: 'Todas' },
+  { key: 'novo_contato', rotulo: 'Novo contato' },
+  { key: 'orcamento', rotulo: 'Orçamento enviado' },
+  { key: 'negociacao', rotulo: 'Vistoria e proposta' },
+  { key: 'fechou', rotulo: 'Cliente da casa' },
+];
+export const FILTROS_EXTRAS = [
+  {
+    key: 'fundo',
+    rotulo: 'Perto de fechar',
+    icone: 'i-lucide-target',
+    dica: 'Já passou do orçamento: vistoria, pagamento ou proposta',
+    teste: row => row?.fundo === true,
+  },
+  {
+    key: 'cliente',
+    rotulo: 'Cliente escreveu por último',
+    icone: 'i-lucide-message-circle-warning',
+    dica: 'A última mensagem da conversa é do cliente',
+    teste: row => row?.cliente_esperando === true,
+  },
+  {
+    key: 'ia_chamou',
+    rotulo: 'A IA chamou',
+    icone: 'i-lucide-bot',
+    dica: 'A IA pediu uma pessoa e ninguém respondeu ainda',
+    teste: row => row?.motivo === 'ia_chamou',
+  },
+  {
+    key: 'sem_dono',
+    rotulo: 'Ninguém respondeu',
+    icone: 'i-lucide-triangle-alert',
+    dica: 'O cliente falou e ninguém cuidou, nem a IA',
+    teste: row => row?.fila === 'sem_atendimento',
+  },
+];
+export const passaNosExtras = (row, ativos) =>
+  (ativos || []).every(key => {
+    const filtro = FILTROS_EXTRAS.find(f => f.key === key);
+    return !filtro || filtro.teste(row);
+  });
+// liga ou desliga uma chave, sem repetir
+export const alternarExtra = (ativos, key) =>
+  (ativos || []).includes(key)
+    ? ativos.filter(k => k !== key)
+    : [...(ativos || []), key];
+
+// os números do cabeçalho, sempre das ABERTAS de trabalho (quem espera agora)
+export const contarAbertas = rows => {
+  const abertas = (rows || []).filter(
+    r => FILAS_DE_TRABALHO.includes(r?.fila) && r?.status !== 'visto'
+  );
+  const temperatura = { quente: 0, morno: 0, frio: 0 };
+  const etapa = { '': abertas.length };
+  const extras = {};
+  FILTROS_EXTRAS.forEach(f => {
+    extras[f.key] = 0;
+  });
+  abertas.forEach(r => {
+    if (r.temperatura in temperatura) temperatura[r.temperatura] += 1;
+    etapa[r.etapa] = (etapa[r.etapa] || 0) + 1;
+    FILTROS_EXTRAS.forEach(f => {
+      if (f.teste(r)) extras[f.key] += 1;
+    });
+  });
+  return { total: abertas.length, temperatura, etapa, extras };
+};
+
 // ── AS FILAS DE TRABALHO ─────────────────────────────────────────────────
 export const estaAberta = row => row?.status !== 'visto';
 
 // a lista "Para você": na ordem do servidor (quente → morno → frio), abertos
 // ou vistos
-export const listaDeTrabalho = (rows, { vistos = false, filtro } = {}) =>
+export const listaDeTrabalho = (
+  rows,
+  { vistos = false, filtro, extras = [] } = {}
+) =>
   (rows || []).filter(
     row =>
       ehDeTrabalho(row?.fila) &&
       estaAberta(row) === !vistos &&
-      combina(row, filtro)
+      combina(row, filtro) &&
+      passaNosExtras(row, extras)
   );
 
 // depois de responder: a PRÓXIMA aberta abaixo da atual (ou a primeira)
@@ -379,6 +459,9 @@ export const diaMes = iso => {
 // ── O CARD ───────────────────────────────────────────────────────────────
 // a pílula: a etapa da venda (a coluna do cartão); sem cartão, "Novo contato"
 export const etapaDaLinha = row => row?.etapa_nome || 'Novo contato';
+// "Life · Orçamento Enviado": o ambiente do CRM (o funil) e a coluna
+export const crmDaLinha = row =>
+  [row?.funil, etapaDaLinha(row)].filter(Boolean).join(' · ');
 
 // a linha de baixo do card
 export const metaDaLinha = (row, now = new Date()) => {

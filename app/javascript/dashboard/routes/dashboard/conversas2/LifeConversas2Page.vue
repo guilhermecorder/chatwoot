@@ -6,7 +6,9 @@
 // aquela tecnologia da CEVICO". É a Conversas 2.0 da CEVICO (item 439) com
 // as filas, as etapas e as palavras da venda de energia solar.
 // De cima para baixo:
-//   1. o título e UMA frase do que fazer agora;
+//   1. o cabeçalho em dois blocos (L2Cabecalho): quem espera agora, por
+//                   temperatura, e os filtros (etapa da venda, perto de
+//                   fechar…); para o painel completo, a régua de período;
 //   2. o trabalho   a lista (L2Lista) e, na tela larga, a conversa inteira ao
 //                   lado (L2Conversa), dentro de UMA moldura de vidro; na
 //                   tela estreita, o balão. A lista rola POR DENTRO. Sem
@@ -14,8 +16,8 @@
 //                   para o mais frio (a ordem vem do servidor);
 //   3. o mapa       como a IA organizou cada etapa da venda (L2Mapa); tocar
 //                   numa linha filtra a lista;
-//   4. os números   só para o administrador: UMA régua de período manda no
-//                   resumo (L2Resumo) e no mapa.
+//   4. os números   só para o "Painel completo" (nó inicio.indicadores): a
+//                   régua do cabeçalho manda no resumo (L2Resumo) e no mapa.
 // Dados: CrmAPI.getLifeTriage() (a lista), getLifeTriage({ parte: 'numeros',
 // …régua }) (os números), getLifeTriageRows (as outras filas, sob demanda) e
 // markLifeTriage (visto / voltar para aberto). A lista atualiza a cada 60 s
@@ -32,19 +34,21 @@ import { frontendURL } from 'dashboard/helper/URLHelper';
 import { copyTextToClipboard } from 'shared/helpers/clipboard';
 import CrmAPI from 'dashboard/api/crm';
 import EmojiFx from 'dashboard/components-next/cevico/EmojiFx.vue';
-import PeriodRuler from 'dashboard/components-next/cevico/PeriodRuler.vue';
-import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import ConversationChatModal from 'dashboard/routes/dashboard/crm/components/ConversationChatModal.vue';
+import L2Cabecalho from 'dashboard/components-next/cevico/conversas2life/L2Cabecalho.vue';
 import L2Mapa from 'dashboard/components-next/cevico/conversas2life/L2Mapa.vue';
 import L2Lista from 'dashboard/components-next/cevico/conversas2life/L2Lista.vue';
 import L2Conversa from 'dashboard/components-next/cevico/conversas2life/L2Conversa.vue';
 import L2Resumo from 'dashboard/components-next/cevico/conversas2life/L2Resumo.vue';
-import { TEMPERATURAS } from 'dashboard/helper/cevicoPainel3';
+import { useCevicoSpaceName } from 'dashboard/composables/useCevicoSpaceName';
+import { TEMPERATURAS } from 'dashboard/helper/lifePainel3';
 import {
   ABAS,
   PERIODO_CHAVE,
+  alternarExtra,
   chaveDoFiltro,
   chaveDoPeriodo,
+  contarAbertas,
   contatoDaLinha,
   ehDeTrabalho,
   estaAberta,
@@ -53,7 +57,6 @@ import {
   filtroDaFila,
   filtroDaLinha,
   filtroInicial,
-  fraseDoAgora,
   lerPeriodoNumeros,
   listaDeTrabalho,
   mesmaLinha,
@@ -67,10 +70,16 @@ import {
 
 const route = useRoute();
 const router = useRouter();
-// os números do período ficam só para o administrador; a equipe vê a lista
-// e o mapa do que está nas filas agora
-const { isAdmin } = useCevicoAccess();
-const painelCompleto = computed(() => isAdmin.value);
+// 🎛️ os números do período ficam para quem tem o "Painel completo" (nó
+// inicio.indicadores da tela Acessos; o administrador tem sempre). Quem tem
+// o acesso limitado vê o cabeçalho, a lista e o mapa do que está nas filas.
+const { isAdmin, canView } = useCevicoAccess();
+const painelCompleto = computed(
+  () => isAdmin.value || canView('inicio.indicadores')
+);
+// o bonequinho (Central do cliente) só para quem tem esse acesso
+const podePessoa = computed(() => canView('pacientes'));
+const { spaceName } = useCevicoSpaceName();
 const caixas = useMapGetter('inboxes/getInboxes');
 
 // ── a triagem: a LISTA (filas + filas de trabalho), sem período ──
@@ -238,16 +247,14 @@ const mostraNumeros = computed(
     !['sem_backend', 'sem_acesso'].includes(erro.value)
 );
 
-// a frase do topo: o que fazer agora (só as abertas, na ordem do servidor)
-const agoraFrase = computed(() =>
-  triagem.value ? fraseDoAgora(triagem.value.rows) : null
-);
 const iaDesligada = computed(() => triagem.value?.config?.ia_ligada === false);
 
 // ── filtro da lista ──
 const filtro = ref(filtroInicial());
 const vistos = ref(false);
 const temp = ref('todos');
+// as chaves do cabeçalho (perto de fechar, cliente escreveu por último…)
+const extras = ref([]);
 const trabalho = computed(() => filtro.value.aba === 'para_voce');
 
 const trabalhoEl = ref(null);
@@ -283,6 +290,39 @@ const irParaFila = fila => {
   irParaLista();
 };
 const limparRecorte = () => usarFiltro(filtroDaAba(filtro.value.aba));
+
+// ── os filtros do cabeçalho (valem na fila "Para você") ──
+const contagem = computed(() =>
+  triagem.value ? contarAbertas(triagem.value.rows) : null
+);
+const etapaDoCabecalho = computed(() =>
+  filtro.value.aba === 'para_voce' && !filtro.value.fila && !filtro.value.sub
+    ? filtro.value.etapa
+    : ''
+);
+const filtrarTemp = valor => {
+  if (filtro.value.aba !== 'para_voce') usarFiltro(filtroDaAba('para_voce'));
+  vistos.value = false;
+  temp.value = valor;
+  irParaLista();
+};
+const filtrarEtapa = etapa => {
+  const guardado = temp.value;
+  usarFiltro({ ...filtroDaAba('para_voce'), etapa });
+  temp.value = guardado;
+};
+const alternarChave = key => {
+  if (filtro.value.aba !== 'para_voce') usarFiltro(filtroDaAba('para_voce'));
+  extras.value = alternarExtra(extras.value, key);
+};
+const temFiltroNoCabecalho = computed(
+  () =>
+    temp.value !== 'todos' || !!etapaDoCabecalho.value || !!extras.value.length
+);
+const limparCabecalho = () => {
+  extras.value = [];
+  usarFiltro(filtroDaAba('para_voce'));
+};
 const recorte = computed(() => rotuloDoRecorte(filtro.value, etapas.value));
 
 // ── as filas de trabalho (já vêm na triagem, na ordem do servidor) ──
@@ -295,6 +335,7 @@ const listaTrabalhoSemTemp = computed(() =>
   listaDeTrabalho(rowsTrabalho.value, {
     vistos: vistos.value,
     filtro: filtro.value,
+    extras: extras.value,
   })
 );
 const contagemTemp = computed(() =>
@@ -412,6 +453,12 @@ const selecionar = (row, event) => {
   };
 };
 
+const abrirPessoa = row => {
+  if (!row?.contact_id) return;
+  router.push(
+    frontendURL(`accounts/${route.params.accountId}/patient/${row.contact_id}`)
+  );
+};
 const abrirClassico = row => {
   router.push(
     frontendURL(
@@ -490,56 +537,42 @@ const aoEnviarNoBalao = () => {
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
   <div class="cv-page p3 h-full w-full overflow-y-auto">
     <div class="p3-raiz l2-raiz max-w-none mx-auto p-4 sm:p-6 2xl:px-10">
-      <header class="p3-secao" aria-labelledby="l2-titulo">
-        <h1 id="l2-titulo" class="p3-titulo m-0 mb-4">
-          Conversas 2.0
-          <span class="p3-l2">O mais quente primeiro.</span>
-          <span class="p3-l2">Você só no que importa.</span>
-        </h1>
-        <div
-          v-if="!triagem && carregando"
-          class="p3-vidro p3-vidro-pad"
-          aria-busy="true"
-        >
-          <SkeletonPiece variant="block" class="h-40" :order="1" />
-        </div>
-        <p
-          v-else-if="erro === 'sem_backend'"
-          class="p3-vidro p3-vidro-pad p3-sub"
-        >
-          As Conversas 2.0 ainda estão chegando. Por enquanto, use as Conversas
-          de sempre.
-        </p>
-        <p
-          v-else-if="erro === 'sem_acesso'"
-          class="p3-vidro p3-vidro-pad p3-sub"
-        >
-          As Conversas 2.0 não estão liberadas para você.
-        </p>
-        <div
-          v-else-if="erro === 'falhou'"
-          class="p3-vidro p3-vidro-pad flex flex-wrap items-center gap-3"
-        >
-          <p class="p3-sub m-0">Não consegui carregar as conversas.</p>
-          <button type="button" class="p3-botao" @click="tentarDeNovo">
-            <span class="i-lucide-refresh-cw" aria-hidden="true" />
-            Tentar de novo
-          </button>
-        </div>
-        <p v-if="agoraFrase" class="p3-dica l2-agora" aria-live="polite">
-          <span
-            :class="agoraFrase.icone"
-            class="text-lg flex-none"
-            aria-hidden="true"
-          />
-          {{ agoraFrase.texto }}
-        </p>
-        <p v-if="iaDesligada" class="p3-dica mt-3">
-          <span class="i-lucide-bot-off text-lg flex-none" aria-hidden="true" />
-          A IA que atende está desligada agora. As conversas novas esperam por
-          você.
-        </p>
-      </header>
+      <L2Cabecalho
+        v-model:periodo="periodo"
+        class="p3-secao"
+        :carregando="!triagem && carregando"
+        :contagem="contagem"
+        :temp="trabalho ? temp : 'todos'"
+        :etapa="etapaDoCabecalho"
+        :extras="extras"
+        :tem-filtro="temFiltroNoCabecalho"
+        :ia-desligada="iaDesligada"
+        :mostra-periodo="mostraNumeros"
+        @temp="filtrarTemp"
+        @etapa="filtrarEtapa"
+        @extra="alternarChave"
+        @limpar="limparCabecalho"
+      >
+        <template v-if="!triagem && !carregando">
+          <p v-if="erro === 'sem_backend'" class="p3-sub m-0">
+            As Conversas 2.0 ainda estão chegando. Por enquanto, use as
+            Conversas de sempre.
+          </p>
+          <p v-else-if="erro === 'sem_acesso'" class="p3-sub m-0">
+            As Conversas 2.0 não estão liberadas para você.
+          </p>
+          <div
+            v-else-if="erro === 'falhou'"
+            class="flex flex-wrap items-center gap-3"
+          >
+            <p class="p3-sub m-0">Não consegui carregar as conversas.</p>
+            <button type="button" class="p3-botao" @click="tentarDeNovo">
+              <span class="i-lucide-refresh-cw" aria-hidden="true" />
+              Tentar de novo
+            </button>
+          </div>
+        </template>
+      </L2Cabecalho>
 
       <template v-if="triagem">
         <section
@@ -571,6 +604,9 @@ const aoEnviarNoBalao = () => {
                   :selecionada-id="largo ? selecionada?.conversation_id : null"
                   :ocupado-id="ocupadoId"
                   :agora="agora"
+                  :pode-pessoa="podePessoa"
+                  :nome-do-espaco="spaceName"
+                  @pessoa="abrirPessoa"
                   @aba="escolherAba"
                   @vistos="valor => (vistos = valor)"
                   @temp="valor => (temp = valor)"
@@ -592,6 +628,9 @@ const aoEnviarNoBalao = () => {
                   :trabalho="ehDeTrabalho(selecionada.fila)"
                   :sugestao="sugestaoDe(selecionada)"
                   :ocupado="ocupadoId === selecionada.conversation_id"
+                  :pode-pessoa="podePessoa"
+                  :nome-do-espaco="spaceName"
+                  @pessoa="abrirPessoa(selecionada)"
                   @visto="event => marcar(selecionada, 'visto', pontoDe(event))"
                   @aberto="marcar(selecionada, 'aberto')"
                   @abrir="abrirClassico(selecionada)"
@@ -622,13 +661,10 @@ const aoEnviarNoBalao = () => {
       <!-- os NÚMEROS: uma régua só, logo acima deles; só o administrador -->
       <template v-if="mostraNumeros">
         <section class="p3-secao" aria-labelledby="l2-numeros-titulo">
-          <div class="l2-numeros-topo">
-            <h2 id="l2-numeros-titulo" class="p3-titulo m-0">
-              Os números
-              <span class="p3-l2">Do período que você escolher.</span>
-            </h2>
-            <PeriodRuler v-model="periodo" glass />
-          </div>
+          <h2 id="l2-numeros-titulo" class="p3-titulo mb-4">
+            Os números
+            <span class="p3-l2">Do período escolhido lá em cima.</span>
+          </h2>
           <L2Resumo
             :numeros="numeros"
             :carregando="numCarregando"
@@ -663,10 +699,6 @@ const aoEnviarNoBalao = () => {
 </template>
 
 <style scoped>
-.cv-page.p3 .p3-dica.l2-agora {
-  font-size: 1rem;
-  font-weight: 700;
-}
 /* menos ar entre as faixas, para a lista chegar mais cedo na tela */
 .cv-page.p3 .l2-raiz > .p3-secao {
   margin-bottom: 28px;
@@ -692,19 +724,6 @@ const aoEnviarNoBalao = () => {
 }
 .cv-page.p3 .l2-moldura .p3-vidro {
   border-radius: 22px;
-}
-/* os números: o título e a régua na mesma linha (a régua desce no celular) */
-.l2-numeros-topo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 16px;
-  margin-bottom: 16px;
-}
-.l2-numeros-topo > :last-child {
-  min-width: 0;
-  max-width: 100%;
 }
 /* retorno de 30/11 ("a barra de scroll fica muito longa; dentro dessa coluna
    vai girando" e "não ficar esse espaçamento de baixo"):

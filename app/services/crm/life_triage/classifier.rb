@@ -49,7 +49,7 @@ class Crm::LifeTriage::Classifier # rubocop:disable Metrics/ClassLength
   }.freeze
 
   Item = Struct.new(
-    :fact, :fila, :sub, :etapa, :etapa_nome, :etapa_key, :fundo, :status, :motivo, :rotulo, :precisa_gente, :resumo,
+    :fact, :fila, :sub, :etapa, :etapa_nome, :etapa_key, :etapa_cor, :funil, :fundo, :status, :motivo, :rotulo, :precisa_gente, :resumo,
     :desde, :minutos, :temperatura, :temperatura_motivo, :quem_falou, :ia_ativa, :proximo_toque, :visto_por, :visto_at,
     keyword_init: true
   ) do
@@ -97,6 +97,7 @@ class Crm::LifeTriage::Classifier # rubocop:disable Metrics/ClassLength
     stage = @ctx.stage(fact.stage_id) || {}
     key = stage[:key] || 'sem'
     item = Item.new(fact: fact, ia_ativa: ai_active?(fact), quem_falou: fact.last_kind, etapa_nome: stage[:nome],
+                    etapa_cor: stage[:cor], funil: stage[:funil],
                     etapa_key: key, fundo: Crm::LifeTriage::Context::FUNDO_KEYS.include?(key))
     place(item, fact)
     item.etapa = Crm::LifeTriage::Context::ETAPA_BY_KEY[key] || (fact.quote_entered ? 'orcamento' : 'novo_contato')

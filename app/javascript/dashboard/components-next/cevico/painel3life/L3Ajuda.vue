@@ -1,7 +1,7 @@
 <script setup>
 // ☀️🧊 MEU PAINEL 3 da LIFE — a metade de AJUDA ao lado dos cards, igual ao
 // P3Ajuda da CEVICO depois do item 442 (30/11 noite): cor = ORDEM DE TOQUE
-// (verde = quente = 1º, amarelo = morno = 2º, vermelho = frio = 3º).
+// (vermelho = quente = 1º, amarelo = morno = 2º, cinza = frio = 3º; 01/12).
 //   1. Termômetro: quentes · mornos · frios em aberto (cada trecho filtra);
 //   2. Jogo do dia: o anel grande = pedidos de gente de HOJE já respondidos;
 //      os três pequenos = quanto de cada temperatura há na fila agora;
@@ -129,7 +129,7 @@ const fatiasTempo = computed(() => {
         class="p3-sub m-0"
         title="Quente: esperando até 4 h úteis (ou até 1 dia útil, quem já passou do orçamento). Morno: até 3 dias úteis (5, perto de fechar). Frio: mais que isso."
       >
-        Comece pelos verdes.
+        Comece pelos vermelhos.
       </p>
     </section>
 

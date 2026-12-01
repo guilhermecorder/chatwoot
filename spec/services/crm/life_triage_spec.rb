@@ -64,7 +64,8 @@ RSpec.describe Crm::LifeTriage do
 
       row = row_of(conv)
       expect(row).to include(fila: 'para_voce', motivo: 'ia_chamou', etapa: 'orcamento', etapa_nome: 'Orçamento Enviado',
-                             temperatura: 'quente', pedidos: 1, cliente_esperando: false)
+                             funil: 'Life', etapa_cor: stages['Orçamento Enviado'].color, temperatura: 'quente', pedidos: 1,
+                             cliente_esperando: false)
       expect(row[:minutos]).to eq(120)
     end
 
@@ -219,6 +220,24 @@ RSpec.describe Crm::LifeTriage do
       result = described_class.list(account: account, now: Time.current).rows(fila: 'follow_up', etapa: 'orcamento')
       expect(result[:total]).to eq(1)
       expect(result[:rows].first).to include(name: 'Orçado', fila: 'follow_up', sub: 'sem_resposta')
+    end
+  end
+
+  describe 'o acesso limitado (painel simples)' do
+    it 'o "Painel completo" só vale com marcação própria e o menu das Conversas de sempre pode ser tirado', :aggregate_failures do
+      expect(Cevico::AccessCatalog.explicit?('inicio.indicadores')).to be(true)
+      expect(Cevico::AccessCatalog.default_level('inicio.indicadores')).to eq('none')
+      expect(Cevico::AccessCatalog.default_level('conversas.classico')).to eq('view')
+
+      settings = CrmSetting.find_or_create_by!(account: account)
+      settings.update!(agent_permissions: { 'tree' => { atendente.id.to_s => { 'inicio' => 'view', 'conversas' => 'edit',
+                                                                               'conversas.classico' => 'none', 'crm' => 'none' } } })
+      access = Cevico::Access.for(account, atendente)
+      expect(access.level('inicio')).to eq('view')
+      expect(access.level('inicio.indicadores')).to eq('none')
+      expect(access.level('conversas')).to eq('edit')
+      expect(access.level('conversas.classico')).to eq('none')
+      expect(access.level('crm')).to eq('none')
     end
   end
 end

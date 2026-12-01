@@ -16,6 +16,9 @@ import L3Numeros from './L3Numeros.vue';
 defineProps({
   nome: { type: String, default: '' },
   estilo: { type: String, default: 'v3' },
+  // 🎛️ 01/12: sem o "Painel completo" (nó inicio.indicadores) a pessoa vê só
+  // o cabeçalho e quem responder agora, e não troca de estilo
+  completo: { type: Boolean, default: true },
 });
 
 const emit = defineEmits(['trocarEstilo']);
@@ -27,9 +30,10 @@ const emit = defineEmits(['trocarEstilo']);
       class="p3-secao"
       :nome="nome"
       :estilo="estilo"
+      :pode-trocar="completo"
       @trocar-estilo="key => emit('trocarEstilo', key)"
     />
     <L3Acao class="p3-secao" />
-    <L3Numeros />
+    <L3Numeros v-if="completo" />
   </div>
 </template>

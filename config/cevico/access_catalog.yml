@@ -24,12 +24,29 @@
   hint: a tela de abertura, com os indicadores e avisos de cada pessoa
   levels: [view]
   default: view
+  children:
+    # 🎛️ 01/12 (LIFE, Guilherme: "para o funcionário, eu quero um acesso bem limitado… só essa primeira
+    # parte do meu painel, o Conversas 2.0"; o mesmo nó do item 442 da CEVICO): sem esta marcação a
+    # pessoa vê o painel SIMPLES (cabeçalho + quem responder agora)
+    - key: indicadores
+      label: Painel completo (indicadores e gráficos)
+      hint: "ver = Meu Painel e Conversas 2.0 com indicadores, jornada e gráficos; sem isso, só a parte operacional (quem responder agora)"
+      levels: [view]
+      default: none
+      explicit: true
 
 - key: conversas
   label: Conversas
   hint: "ver = lê as conversas das caixas em que está; editar = responde {{paciente_plural}}"
   levels: [view, edit]
   default: edit
+  children:
+    # 🚦 01/12 (LIFE): quem atende só pelo Conversas 2.0 não precisa do menu das Conversas de sempre
+    - key: classico
+      label: Conversas de sempre (todas as conversas)
+      hint: "ver = o menu Conversas aparece; sem isso, a pessoa atende só pelo Conversas 2.0 (a fila do mais quente para o mais frio)"
+      levels: [view]
+      default: view
 
 - key: chamadas
   label: Chamadas (ligações pelo WhatsApp)

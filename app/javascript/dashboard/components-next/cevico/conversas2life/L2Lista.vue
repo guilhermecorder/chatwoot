@@ -9,7 +9,7 @@
 import { computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import L2Card from 'dashboard/components-next/cevico/conversas2life/L2Card.vue';
-import { TEMPERATURAS, TEMP_INFO } from 'dashboard/helper/cevicoPainel3';
+import { TEMPERATURAS, TEMP_INFO } from 'dashboard/helper/lifePainel3';
 import { formatar } from 'dashboard/helper/lifeConversas2';
 
 const props = defineProps({
@@ -32,6 +32,8 @@ const props = defineProps({
   selecionadaId: { type: [Number, String], default: null },
   ocupadoId: { type: [Number, String], default: null },
   agora: { type: Date, required: true },
+  podePessoa: { type: Boolean, default: false },
+  nomeDoEspaco: { type: String, default: 'Central do cliente' },
 });
 
 const emit = defineEmits([
@@ -44,6 +46,7 @@ const emit = defineEmits([
   'visto',
   'aberto',
   'copiar',
+  'pessoa',
   'mais',
   'tentar',
 ]);
@@ -175,6 +178,9 @@ const cliqueNoCard = (row, event) => {
             :selecionado="selecionadaId === row.conversation_id"
             :ocupado="ocupadoId === row.conversation_id"
             :agora="agora"
+            :pode-pessoa="podePessoa"
+            :nome-do-espaco="nomeDoEspaco"
+            @pessoa="emit('pessoa', row)"
             @responder="event => emit('selecionar', row, event)"
             @abrir="emit('abrir', row)"
             @visto="event => emit('visto', row, event)"

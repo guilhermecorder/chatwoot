@@ -1,9 +1,12 @@
 import {
   ABAS,
   abaDaFila,
+  alternarExtra,
   chaveDoFiltro,
   combina,
+  contarAbertas,
   contatoDaLinha,
+  crmDaLinha,
   dicaDaLinha,
   ehDeTrabalho,
   etapaDaLinha,
@@ -21,6 +24,7 @@ import {
   paramsDaFila,
   paramsDosNumeros,
   partesAtendimento,
+  passaNosExtras,
   proximaAberta,
   respostaDela,
   rotuloDoRecorte,
@@ -284,5 +288,59 @@ describe('lifeConversas2 — ela respondeu?', () => {
         opcoes
       )
     ).toBe(null);
+  });
+});
+
+describe('lifeConversas2 — os filtros do cabeçalho', () => {
+  const rows = [
+    linha(1, { fundo: true, cliente_esperando: true, motivo: 'ia_chamou' }),
+    linha(2, { temperatura: 'morno', etapa: 'novo_contato' }),
+    linha(3, {
+      fila: 'sem_atendimento',
+      temperatura: 'frio',
+      etapa: 'novo_contato',
+      cliente_esperando: true,
+    }),
+    linha(4, { status: 'visto', fundo: true }),
+    linha(5, { fila: 'follow_up' }),
+  ];
+
+  it('conta só quem espera agora (abertas das filas de trabalho)', () => {
+    const c = contarAbertas(rows);
+    expect(c.total).toBe(3);
+    expect(c.temperatura).toEqual({ quente: 1, morno: 1, frio: 1 });
+    expect(c.etapa).toMatchObject({ '': 3, orcamento: 1, novo_contato: 2 });
+    expect(c.extras).toEqual({
+      fundo: 1,
+      cliente: 2,
+      ia_chamou: 1,
+      sem_dono: 1,
+    });
+  });
+
+  it('as chaves somam: ligar duas exige passar nas duas', () => {
+    expect(passaNosExtras(rows[0], ['fundo', 'cliente'])).toBe(true);
+    expect(passaNosExtras(rows[2], ['fundo', 'cliente'])).toBe(false);
+    expect(passaNosExtras(rows[2], [])).toBe(true);
+    expect(
+      listaDeTrabalho(rows, { extras: ['cliente'] }).map(r => r.conversation_id)
+    ).toEqual([1, 3]);
+    expect(alternarExtra(['fundo'], 'cliente')).toEqual(['fundo', 'cliente']);
+    expect(alternarExtra(['fundo', 'cliente'], 'fundo')).toEqual(['cliente']);
+  });
+
+  it('o CRM da linha junta o funil e a coluna', () => {
+    expect(crmDaLinha({ funil: 'Life', etapa_nome: 'Orçamento Enviado' })).toBe(
+      'Life · Orçamento Enviado'
+    );
+    expect(crmDaLinha({})).toBe('Novo contato');
+  });
+
+  it('o mapa usa os tons do padrão novo (primeiro e por último)', () => {
+    expect(gruposDaEtapa({ key: 'orcamento' }).map(g => g.tom)).toEqual([
+      'primeiro',
+      'ia',
+      'ultimo',
+    ]);
   });
 });

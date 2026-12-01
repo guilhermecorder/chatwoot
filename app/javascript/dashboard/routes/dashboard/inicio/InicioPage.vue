@@ -157,7 +157,17 @@ watch(
 // elogio e números de hoje, quem responder agora em cards, a jornada em 3 blocos). A chavinha "Novo | 3" do
 // cabeçalho volta para o Meu Painel de antes; a escolha fica por pessoa, numa chave própria da LIFE.
 const estiloLife = ref(uiSettings.value?.life_home_estilo || 'v3');
-const estiloV3 = computed(() => !isClinic.value && estiloLife.value === 'v3');
+// 🎛️ 01/12/2026 (Guilherme: "para o funcionário, eu quero um acesso bem limitado… só essa primeira parte
+// do meu painel"): sem o nó inicio.indicadores ("Painel completo" na tela Acessos) a pessoa fica no Painel 3
+// SIMPLES (cabeçalho + quem responder agora), sem a chavinha para o painel de antes e sem o resto da tela.
+const painelCompleto = computed(
+  () => isAdmin.value || cevicoCan('inicio.indicadores')
+);
+const estiloV3 = computed(
+  () =>
+    !isClinic.value && (estiloLife.value === 'v3' || !painelCompleto.value)
+);
+const painelSimples = computed(() => estiloV3.value && !painelCompleto.value);
 const PAINEL3_TXT = {
   botao: 'Painel 3',
   dica: 'Painel 3, na ponta dos dedos',
@@ -5307,7 +5317,12 @@ onUnmounted(() => {
   >
     <!-- 28/09 (pedido: "no desktop quero poder usar todo esse espaço para
          montar meus dashboards"): sem teto de largura — o painel ocupa a tela -->
-    <div class="max-w-none mx-auto p-4 sm:p-8 2xl:px-12">
+    <!-- 🎛️ 01/12 (LIFE): painel SIMPLES (sem "Painel completo" nos Acessos): só o cabeçalho e quem responder
+         agora. O resto da tela (jornada, follow-up, custos, tarefas, equipe) nem é montado. -->
+    <div v-if="painelSimples" class="max-w-none mx-auto p-4 sm:p-8 2xl:px-12">
+      <L3Painel :nome="firstName" :estilo="estiloLife" :completo="false" />
+    </div>
+    <div v-else class="max-w-none mx-auto p-4 sm:p-8 2xl:px-12">
       <!-- Boas-vindas (varredura de design 12/09): cabeçalho moderno — chips
            de vidro com o dia e o painel, saudação grande, lead do painel, o
            PULSO do momento em vidros clicáveis e o olho CEVICO como marca
@@ -5319,6 +5334,7 @@ onUnmounted(() => {
         v-if="estiloV3 && !organizeMode"
         :nome="firstName"
         :estilo="estiloLife"
+        :completo="painelCompleto"
         @trocar-estilo="setEstiloLife"
       />
       <div

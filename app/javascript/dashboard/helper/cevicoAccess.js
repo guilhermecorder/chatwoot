@@ -84,7 +84,7 @@ export const MENU_NODES = {
   Business: 'empresario',
   Inicio: 'inicio',
   CRM: 'crm',
-  Conversation: 'conversas',
+  Conversation: 'conversas.classico', // 🚦 01/12: o menu de sempre tem nó próprio
   'Cevico Conversas2': 'conversas', // ☀️🚦 01/12
   'Cevico Calls': 'chamadas',
   Agenda: 'agenda',

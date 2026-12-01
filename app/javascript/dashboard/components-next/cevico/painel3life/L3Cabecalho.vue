@@ -18,6 +18,8 @@ const props = defineProps({
   nome: { type: String, default: '' },
   // 'novo' | 'v3'
   estilo: { type: String, default: 'v3' },
+  // 🎛️ 01/12: quem tem o painel simples não volta para o Meu Painel de antes
+  podeTrocar: { type: Boolean, default: true },
 });
 
 const emit = defineEmits(['trocarEstilo']);
@@ -137,6 +139,7 @@ onUnmounted(() => clearInterval(timer));
           <span class="p3-l2">{{ elogio.linha2 }}</span>
         </h1>
         <div
+          v-if="podeTrocar"
           class="p3-seg l3-mini"
           role="group"
           aria-label="Estilo do Meu Painel"

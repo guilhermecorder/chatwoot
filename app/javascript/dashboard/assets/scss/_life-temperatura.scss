@@ -1,0 +1,12 @@
+// 🔥☕🧊 TEMPERATURA DA LIFE (01/12/2026). Pedido do Guilherme: "deixar realmente o
+// foguinho vermelho… o morno pode ser um amarelo… o frio eu deixaria até um cinza".
+// O kit .p3-* (_cevico-painel3.scss) vem igual ao da CEVICO, onde quente é verde
+// e frio é vermelho. Aqui só as CORES da LIFE, por cima, com a mesma força de
+// seletor (este arquivo entra depois). Vale no Meu Painel 3 e no Conversas 2.0.
+// A cor vai sempre com ícone e palavra: chama, xícara e floco (lifePainel3.js).
+.cv-page.p3 .p3-quente { --p3-t: #dc2626; --p3-t-rgb: 220 38 38; --p3-t-letra: #b91c1c; --p3-t-borda: 220 38 38; }
+.cv-page.p3 .p3-morno  { --p3-t: #e8be16; --p3-t-rgb: 232 190 22; --p3-t-letra: #8a6a00; --p3-t-borda: 212 165 12; }
+.cv-page.p3 .p3-frio   { --p3-t: #64748b; --p3-t-rgb: 100 116 139; --p3-t-letra: #475569; --p3-t-borda: 100 116 139; }
+.dark .cv-page.p3 .p3-quente { --p3-t: #ef4444; --p3-t-rgb: 239 68 68; --p3-t-letra: #fca5a5; --p3-t-borda: 239 68 68; }
+.dark .cv-page.p3 .p3-morno  { --p3-t-letra: #fde68a; --p3-t-borda: 232 190 22; }
+.dark .cv-page.p3 .p3-frio   { --p3-t: #94a3b8; --p3-t-rgb: 148 163 184; --p3-t-letra: #cbd5e1; --p3-t-borda: 148 163 184; }
