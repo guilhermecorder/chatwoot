@@ -66,6 +66,7 @@ export const ETAPA_ORIGEM = {
   conversaram: 'conversaram',
   orcamento: 'orcamento',
   agendaram: 'agendaram',
+  avaliacoes_av: 'avaliacoes_av',
   confirmaram: 'confirmaram',
   confirmaram_av: 'confirmaram_av',
   compareceram: 'compareceram',
@@ -267,6 +268,7 @@ const ROTULO_ETAPA = {
   confirmaram: 'Confirmaram',
   compareceram: 'Compareceram',
   faltaram: 'Faltaram',
+  avaliacoes_av: 'Avaliações',
   confirmaram_av: 'Confirmaram',
   compareceram_av: 'Compareceram',
   faltaram_av: 'Faltaram',
@@ -286,10 +288,10 @@ const rotuloTaxa = (t, padrao) => {
   return `${ROTULO_ETAPA[de]} → ${ROTULO_ETAPA[para].toLowerCase()}`;
 };
 // as taxas da AVALIAÇÃO (txAv) usam as etapas próprias da avaliação
-// (confirmaram_av, compareceram_av, faltaram_av); 'total' não tem origem
+// (confirmaram_av, compareceram_av, faltaram_av); 'total' = avaliacoes_av (item 449)
 const daAvaliacao = t => {
   if (!t?.avaliacoes) return t;
-  const av = k => (k === 'total' ? k : `${k}_av`);
+  const av = k => (k === 'total' ? 'avaliacoes_av' : `${k}_av`);
   return {
     ...t,
     de: Array.isArray(t.de) ? t.de.map(av) : av(t.de),

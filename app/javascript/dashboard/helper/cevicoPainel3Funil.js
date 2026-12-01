@@ -49,7 +49,9 @@ export const BLOCOS_P3 = [
     de: 'Agendamento',
     para: 'Consulta realizada',
     etapas: [
-      { chave: 'agendaram', rotulo: 'Agendaram' },
+      // 📅 item 449 (01/12): o volume de avaliações NA AGENDA no período (não
+      // quem agendou no período — esse fica no bloco de cima)
+      { chave: 'avaliacoes_av', rotulo: 'Avaliações' },
       { chave: 'confirmaram_av', rotulo: 'Confirmaram' },
       { chave: 'compareceram_av', rotulo: 'Compareceram' },
       // fora do caminho (não é degrau do funil) e cair é bom
@@ -759,6 +761,7 @@ const ROTULO_CURTO = {
   faltas: 'Faltaram',
   reagendamentos: 'Remarcaram',
   cancelamentos: 'Cancelaram',
+  avaliacoes_av: 'Avaliações',
   confirmaram_av: 'Confirmaram',
   compareceram_av: 'Compareceram',
   faltaram_av: 'Faltaram',
@@ -840,16 +843,25 @@ export const GAVETA_P3 = {
   },
   agendamento: {
     agendaram: GAVETA_AGENDARAM,
+    avaliacoes_av: {
+      ligadas: ['agendaram', 'confirmaram_av', 'compareceram_av'],
+      taxas: [CONFIRMACAO, COMPARECIMENTO, FALTA],
+    },
     confirmaram_av: {
-      ligadas: ['avaliacoes', 'agendaram', 'compareceram_av'],
+      ligadas: ['avaliacoes_av', 'agendaram', 'compareceram_av'],
       taxas: [CONFIRMACAO, COMPARECIMENTO, FALTA],
     },
     compareceram_av: {
-      ligadas: ['avaliacoes', 'confirmaram_av', 'faltaram_av', 'sem_registro'],
+      ligadas: [
+        'avaliacoes_av',
+        'confirmaram_av',
+        'faltaram_av',
+        'sem_registro',
+      ],
       taxas: [COMPARECIMENTO, CONFIRMACAO, FALTA],
     },
     faltaram_av: {
-      ligadas: ['avaliacoes', 'compareceram_av', 'sem_registro'],
+      ligadas: ['avaliacoes_av', 'compareceram_av', 'sem_registro'],
       taxas: [FALTA, COMPARECIMENTO, CONFIRMACAO],
     },
   },

@@ -68,7 +68,12 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
   # 🩺 item 443 (30/11, ele: "consulta realizada é o que importa. Eu quero saber a
   # AVALIAÇÃO. Ponto"): a primeira consulta, contada pela DATA DA CONSULTA. Ficam num
   # campo à parte (`etapas_avaliacao`) para não mudar a Jornada do painel clássico.
+  # 📅 item 449 (01/12, ele: "o dado útil é o volume de agendamentos do período da
+  # agenda… o volume de avaliações que teriam no dia de hoje"): o 1º quadro do bloco
+  # "Agendamento" do Meu Painel 3 é o volume de avaliações NA AGENDA no período.
   EVALUATION_STEPS = [
+    ['avaliacoes_av', 'Avaliações', 'na agenda', 'i-lucide-stethoscope', nil,
+     'Avaliações (primeira consulta) marcadas na Agenda com data no período, só da clínica CEVICO (o OftalmoFácil fica fora). Canceladas fora.'],
     ['confirmaram_av', 'Confirmaram', 'avaliações', 'i-lucide-check-check', nil,
      'Avaliações (primeira consulta) com data no período em que o paciente respondeu SIM ao lembrete. Canceladas fora.'],
     ['compareceram_av', 'Compareceram', 'avaliações', 'i-lucide-user-check', nil,
@@ -358,7 +363,8 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
     scope = case key
             when 'confirmaram_av' then scope.where.not(confirmed_at: nil)
             when 'compareceram_av' then scope.where(attendance: 'attended')
-            else scope.where(attendance: 'missed')
+            when 'faltaram_av' then scope.where(attendance: 'missed')
+            else scope # avaliacoes_av: todas as avaliações do período
             end
     scope.pluck(:contact_id, :due_at)
   end

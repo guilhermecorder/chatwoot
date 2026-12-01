@@ -76,6 +76,7 @@ const journey = {
   ],
   // item 442: só a AVALIAÇÃO, pela data da consulta
   etapas_avaliacao: [
+    etapa('avaliacoes_av', 30, 25, { medida: 'consultas' }),
     etapa('confirmaram_av', 18, 10, { medida: 'consultas' }),
     etapa('compareceram_av', 20, 15, { medida: 'consultas' }),
     etapa('faltaram_av', 5, 5, { medida: 'consultas' }),
@@ -249,8 +250,9 @@ describe('cevicoPainel3Funil', () => {
   // 🩺 item 442: "consulta realizada é o que importa… a AVALIAÇÃO"
   it('monta o bloco do agendamento só com a avaliação, sem passar de 100%', () => {
     const b = montarBloco(journey, BLOCOS_P3[1]);
+    // item 449: o 1º quadro é o volume de avaliações NA AGENDA no período
     expect(b.tiles.map(t => [t.chave, t.rotulo, t.valor])).toEqual([
-      ['agendaram', 'Agendaram', 40],
+      ['avaliacoes_av', 'Avaliações', 30],
       ['confirmaram_av', 'Confirmaram', 18],
       ['compareceram_av', 'Compareceram', 20],
       ['faltaram_av', 'Faltaram', 5],
@@ -258,7 +260,7 @@ describe('cevicoPainel3Funil', () => {
     // Faltaram: fora do caminho e cair é bom
     expect(b.tiles[3].bomQuandoSobe).toBe(false);
     expect(b.funil.map(f => f.key)).toEqual([
-      'agendaram',
+      'avaliacoes_av',
       'confirmaram_av',
       'compareceram_av',
     ]);
@@ -679,9 +681,10 @@ describe('cevicoPainel3Funil', () => {
       ['Confirmação', 60],
       ['Falta', 20],
     ]);
-    // avaliações e sem registro não têm linha por dia
+    // sem registro não tem linha por dia; avaliações (item 449) tem
     expect(comp.linhas.map(l => l.chave)).toEqual([
       'compareceram_av',
+      'avaliacoes_av',
       'confirmaram_av',
       'faltaram_av',
     ]);
@@ -713,7 +716,8 @@ describe('cevicoPainel3Funil', () => {
       rotulos: ['01/11', '02/11', '03/11'],
       tempo_ate_agendar: tempo,
     };
-    const b = montarBloco(j, BLOCOS_P3[1]);
+    // item 449: Agendaram mora só no bloco de cima
+    const b = montarBloco(j, BLOCOS_P3[0]);
     const g = montarGaveta(j, b, 'agendaram');
     expect(g.aneis.map(a => a.rotulo)).toEqual([
       'Chegaram → agendaram',
@@ -747,7 +751,8 @@ describe('cevicoPainel3Funil', () => {
     expect(semAntes.medianaAntes).toBeNull();
     expect(semAntes.variacao.sentido).toBe('sem_base');
     expect(montarTempoAteAgendar({})).toBeNull();
-    expect(montarGaveta(journey, b, 'confirmaram_av').tempo).toBeNull();
+    const ag = montarBloco(journey, BLOCOS_P3[1]);
+    expect(montarGaveta(journey, ag, 'confirmaram_av').tempo).toBeNull();
   });
 
   it('escreve os dias sem jargão', () => {

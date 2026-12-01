@@ -214,7 +214,7 @@ RSpec.describe Crm::JourneyService do
     payload = journey
 
     av = payload[:etapas_avaliacao].to_h { |e| [e[:key], e[:valor]] }
-    expect(av).to eq('confirmaram_av' => 1, 'compareceram_av' => 1, 'faltaram_av' => 1) # o pós-op do Caio fica fora
+    expect(av).to eq('avaliacoes_av' => 2, 'confirmaram_av' => 1, 'compareceram_av' => 1, 'faltaram_av' => 1) # o pós-op do Caio fica fora
     expect(payload[:avaliacoes]).to include(total: 2, confirmaram: 1, compareceram: 1, faltaram: 1, sem_registro: 0)
     expect(payload[:avaliacoes][:anterior]).to include(total: 1, compareceram: 1)
     expect(payload[:etapas].map { |e| e[:key] }).not_to include('compareceram_av') # a Jornada clássica não muda

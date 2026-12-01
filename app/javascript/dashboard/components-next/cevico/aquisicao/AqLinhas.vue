@@ -7,11 +7,19 @@
 //   retenção do vídeo, de 0 a 100%).
 //   compacto = a linhazinha do cabeçalho da coluna (sem legenda nem balão).
 // A matemática mora em helper/cevicoAquisicao.js (pontosDaSerie, caminhoSuave).
+// 🧭 item 448 (retorno dele: o gráfico "quase vazio, um ponto só"): série
+// com menos de 2 pontos, ou toda em zero, não é desenhada (some da legenda);
+// sem nenhuma, fica a frase calma no lugar. Legenda com o total do período
+// (s.total) e datas maiores.
 import { ref, computed, onMounted, onBeforeUnmount, useId } from 'vue';
-import { caminhoSuave, pontosDaSerie } from 'dashboard/helper/cevicoAquisicao';
+import {
+  caminhoSuave,
+  pontosDaSerie,
+  serieDesenhavel,
+} from 'dashboard/helper/cevicoAquisicao';
 
 const props = defineProps({
-  // [{ key, label, values: [n|null], cor, format }]
+  // [{ key, label, values: [n|null], cor, format, total? }]
   series: { type: Array, default: () => [] },
   labels: { type: Array, default: () => [] },
   altura: { type: Number, default: 180 },
@@ -43,23 +51,25 @@ onBeforeUnmount(() => observer?.disconnect());
 const pad = computed(() =>
   props.compacto
     ? { cima: 3, baixo: 3, esq: 2, dir: 2 }
-    : { cima: 14, baixo: 22, esq: 8, dir: 8 }
+    : { cima: 16, baixo: 26, esq: 12, dir: 12 }
 );
 
 const valoresDe = s =>
   (s.values || []).map(v => (v === null ? null : Number(v)));
-const temDado = computed(() =>
-  props.series.some(s => valoresDe(s).some(v => v !== null && v > 0))
+// só as séries que dá para desenhar (2 pontos ou mais, algo acima de zero)
+const validas = computed(() =>
+  props.series.filter(s => serieDesenhavel(valoresDe(s)))
 );
+const temDado = computed(() => validas.value.length > 0);
 const tetoComum = computed(() =>
   Math.max(
     props.teto || 0,
-    ...props.series.flatMap(s => valoresDe(s).filter(v => v !== null))
+    ...validas.value.flatMap(s => valoresDe(s).filter(v => v !== null))
   )
 );
 
 const desenho = computed(() =>
-  props.series.map((s, k) => {
+  validas.value.map((s, k) => {
     const vals = valoresDe(s);
     const teto =
       props.escala === 'comum'
@@ -84,7 +94,7 @@ const desenho = computed(() =>
 // ── o balão ──
 const foco = ref(null);
 const total = computed(() =>
-  Math.max(0, ...props.series.map(s => (s.values || []).length))
+  Math.max(0, ...validas.value.map(s => (s.values || []).length))
 );
 const passo = computed(() =>
   total.value > 1
@@ -110,7 +120,7 @@ const balao = computed(() => {
   if (foco.value === null) return null;
   return {
     titulo: props.labels[foco.value] ?? '',
-    linhas: props.series.map(s => ({
+    linhas: validas.value.map(s => ({
       key: s.key,
       label: s.label,
       cor: s.cor,
@@ -140,7 +150,7 @@ const marcas = computed(() => {
 const aria = computed(
   () =>
     props.descricao ||
-    props.series
+    validas.value
       .map(s => s.label)
       .filter(Boolean)
       .join(' × ')
@@ -150,10 +160,14 @@ const aria = computed(
 <template>
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
   <div class="aq-linhas" :class="{ 'aq-linhas-compacto': compacto }">
-    <ul v-if="!compacto && series.length > 1" class="aq-linhas-legenda">
-      <li v-for="s in series" :key="s.key">
+    <ul
+      v-if="!compacto && (validas.length > 1 || validas[0]?.total)"
+      class="aq-linhas-legenda"
+    >
+      <li v-for="s in validas" :key="s.key">
         <span class="aq-linhas-traco" :style="{ background: s.cor }" />
         {{ s.label }}
+        <b v-if="s.total">{{ s.total }}</b>
       </li>
     </ul>
     <div
@@ -205,16 +219,9 @@ const aria = computed(
             :d="d.linha"
             fill="none"
             :stroke="d.cor"
-            :stroke-width="compacto ? 2 : 2.6"
+            :stroke-width="compacto ? 2 : 3"
             stroke-linecap="round"
             stroke-linejoin="round"
-          />
-          <circle
-            v-if="d.pts.length === 1"
-            :cx="d.pts[0].x"
-            :cy="d.pts[0].y"
-            r="3.5"
-            :fill="d.cor"
           />
         </template>
         <template v-if="foco !== null">
@@ -242,7 +249,7 @@ const aria = computed(
           :key="m.i"
           class="aq-linhas-data"
           :x="m.x"
-          :y="altura - 6"
+          :y="altura - 7"
           :text-anchor="m.ancora"
         >
           {{ m.texto }}
@@ -275,14 +282,19 @@ const aria = computed(
   margin: 0 0 8px;
   padding: 0;
   list-style: none;
-  font-size: 0.74rem;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 700;
   color: var(--p3-tinta-2);
 }
 .aq-linhas-legenda li {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.aq-linhas-legenda b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3-tinta);
 }
 .aq-linhas-traco {
   width: 14px;
@@ -302,12 +314,17 @@ const aria = computed(
   place-items: center;
   height: 100%;
   margin: 0;
-  font-size: 0.8rem;
+  padding: 0 12px;
+  font-size: 0.84rem;
+  text-align: center;
   color: var(--p3-tinta-2);
+  border-radius: 16px;
+  background: rgb(var(--p3-azul-rgb, 37 99 235) / 0.05);
 }
 .aq-linhas-chao {
-  stroke: rgb(var(--p3-azul-rgb, 37 99 235) / 0.14);
-  stroke-width: 1;
+  stroke: rgb(var(--p3-azul-rgb, 37 99 235) / 0.22);
+  stroke-width: 1.5;
+  stroke-linecap: round;
 }
 .aq-linhas-guia {
   stroke: rgb(var(--p3-azul-rgb, 37 99 235) / 0.35);
@@ -319,8 +336,8 @@ const aria = computed(
   stroke-width: 2;
 }
 .aq-linhas-data {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
   fill: var(--p3-tinta-2);
 }
 .aq-linhas-balao {
@@ -363,5 +380,15 @@ const aria = computed(
 }
 :global(.dark .aq-linhas-ponto) {
   stroke: #0f172a;
+}
+:global(.dark .aq-linhas-vazio) {
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.05);
+}
+:global(.dark .aq-linhas-data) {
+  fill: #cbd5e1;
+}
+:global(.dark .aq-linhas-chao) {
+  stroke: rgba(255, 255, 255, 0.2);
 }
 </style>

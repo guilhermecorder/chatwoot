@@ -4,11 +4,13 @@
 // fonte (tom claro → forte), o nome inteiro (nada de cortar nome) e o número
 // à direita. A primeira ganha o troféu + "melhor" (nunca só a cor). Tocar
 // numa barra escolhe aquela linha (o gráfico do lado muda junto).
+// 🧭 item 448: nome em até 2 linhas (o inteiro no balão do title), número
+// mais forte e uma linha miúda opcional (l.sub, ex.: o custo da palavra).
 import { computed } from 'vue';
 import { clarear } from 'dashboard/helper/cevicoPainel3Funil';
 
 const props = defineProps({
-  // [{ key, label, valor, texto, cor, melhor }]
+  // [{ key, label, valor, texto, sub?, cor, melhor }]
   linhas: { type: Array, default: () => [] },
   escolhido: { type: [String, Number], default: null },
   clicavel: { type: Boolean, default: false },
@@ -41,13 +43,16 @@ const fundo = l =>
       >
         <span class="aq-barras-topo">
           <span class="aq-barras-nome">
-            {{ l.label }}
+            <span class="aq-barras-rotulo" :title="l.label">{{ l.label }}</span>
             <span v-if="l.melhor" class="aq-barras-melhor">
               <span class="i-lucide-trophy" aria-hidden="true" />
               melhor
             </span>
           </span>
-          <b class="aq-barras-num">{{ l.texto }}</b>
+          <span class="aq-barras-valor">
+            <b class="aq-barras-num">{{ l.texto }}</b>
+            <small v-if="l.sub">{{ l.sub }}</small>
+          </span>
         </span>
         <span class="aq-barras-trilho">
           <span :style="{ width: largura(l), background: fundo(l) }" />
@@ -97,15 +102,37 @@ button.aq-barras-item:hover {
   font-size: 0.8rem;
 }
 .aq-barras-nome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
   min-width: 0;
-  font-weight: 600;
+  font-weight: 700;
+}
+.aq-barras-rotulo {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.aq-barras-valor {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 6px;
+}
+.aq-barras-valor small {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--p3-tinta-2);
+  white-space: nowrap;
 }
 .aq-barras-melhor {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-left: 6px;
   padding: 1px 7px;
   border-radius: 9999px;
   font-size: 0.66rem;
@@ -114,7 +141,8 @@ button.aq-barras-item:hover {
   background: rgb(37 99 235 / 0.1);
 }
 .aq-barras-num {
-  flex: none;
+  font-size: 0.95rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

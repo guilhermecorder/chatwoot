@@ -11,7 +11,7 @@ class Crm::Acquisition::People
     'confirmaram' => 'confirmaram', 'compareceram' => 'compareceram', 'faltaram' => 'faltas', 'indicacoes' => 'indicacoes',
     'fecharam' => 'fecharam', 'operaram' => 'operaram',
     # só a AVALIAÇÃO (1ª consulta), pela data da consulta — o bloco "Agendamento" do Meu Painel 3
-    'confirmaram_av' => 'confirmaram_av', 'compareceram_av' => 'compareceram_av', 'faltaram_av' => 'faltaram_av'
+    'avaliacoes_av' => 'avaliacoes_av', 'confirmaram_av' => 'confirmaram_av', 'compareceram_av' => 'compareceram_av', 'faltaram_av' => 'faltaram_av'
   }.freeze
   KEYS = JOURNEY_KEYS.keys.freeze
   NO_INBOX = ['sem_caixa', 'Sem conversa'].freeze

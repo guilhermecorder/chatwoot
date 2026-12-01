@@ -3,9 +3,14 @@
 // mostra de ONDE vem cada pessoa da jornada (Google anúncio, Meta anúncio,
 // Instagram orgânico, Google orgânico, Outros), quanto custou e quanto
 // voltou; e "ambientes completos de análise" por campanha e por anúncio.
-// Aqui: cores/ícones das fontes, as células da Visão geral, o "O que
-// importa observar" (gargalos e oportunidades tirados dos números), as
-// colunas das tabelas da Visão detalhada e a matemática das linhas.
+// Aqui: cores/ícones das fontes, o "O que importa observar" (gargalos e
+// oportunidades tirados dos números) e a matemática das linhas.
+// 🧭 item 448 (01/12/2026), retorno dele: "muito poluído… o que for zero a
+// gente pode tirar… adicionar e tirar… sanfona… a visão de planilha eu não
+// tenho interesse, me interessa a visão de dashboard, os indicadores". A
+// grade virou CARTÕES por fonte (zero some), as tabelas viraram cartões de
+// campanha/anúncio em ranking, e o que a pessoa liga/desliga/abre/fecha
+// fica guardado neste navegador (GUARDA).
 // Dados: GET crm/acquisition/board e crm/acquisition/detail (contrato em
 // tmp/item446_contrato.md). Campo sem dado = null → "—".
 import {
@@ -16,6 +21,7 @@ import {
   formatarDinheiro,
   formatarTaxa,
   formatarVezes,
+  textoVariacao,
   variacao,
 } from 'dashboard/helper/cevicoPainel3Funil';
 
@@ -144,71 +150,298 @@ export const colunasDoBoard = board => {
   }));
 };
 
-// uma célula de etapa: número, variação e a barrinha
-//   total → quanto da entrada chegou até aqui (o funil afinando);
-//   fonte → quanto do total daquela etapa veio dela
-export const celulaEtapa = (board, colKey, etapaKey) => {
-  const col = board?.colunas?.[colKey] || {};
-  const e = col.etapas?.[etapaKey] || {};
-  const valor = num(e.valor);
-  const anterior = num(e.anterior);
-  const total = board?.colunas?.total?.etapas || {};
-  const base =
-    colKey === 'total'
-      ? num(total.chegaram?.valor)
-      : num(total[etapaKey]?.valor);
-  const barra =
-    valor !== null && base
-      ? Math.min(100, Math.round((valor / base) * 100))
-      : 0;
-  return { valor, anterior, variacao: variacao(valor, anterior), barra };
+// ── o que fica GUARDADO neste navegador (item 448) ──────────────────────
+// fontes: { tirar: [...], por: [...] } — tirar = fonte com dados que a
+//   pessoa escondeu; por = fonte SEM dados que a pessoa quis ver mesmo assim
+// indicadores: [keys] — os números que aparecem nos cartões
+// abertas: { secao: true|false } — cada sanfona aberta ou fechada
+// fonte: a aba escolhida no Detalhe por fonte
+export const GUARDA = {
+  fontes: 'cevico.aquisicao.fontes',
+  indicadores: 'cevico.aquisicao.indicadores',
+  abertas: 'cevico.aquisicao.abertas',
+  fonte: 'cevico.aquisicao.fonte',
+};
+export const lerGuardado = (chave, padrao) => {
+  try {
+    const texto = window.localStorage.getItem(chave);
+    if (texto === null || texto === undefined) return padrao;
+    const v = JSON.parse(texto);
+    return v === null || v === undefined ? padrao : v;
+  } catch {
+    return padrao;
+  }
+};
+export const guardar = (chave, valor) => {
+  try {
+    window.localStorage.setItem(chave, JSON.stringify(valor));
+  } catch {
+    // sem armazenamento (janela anônima): vale só nesta visita
+  }
 };
 
-// variação curtinha para a célula: seta + % (a palavra vai no title/aria)
-export const varCurta = v => {
-  if (!v || v.sentido === 'sem_base') return null;
-  if (v.sentido === 'igual')
-    return {
-      icone: 'i-lucide-equal',
-      texto: '0%',
-      palavra: 'igual',
-      classe: 'p3-var-igual',
-    };
-  const sobe = v.sentido === 'sobe';
+// ── SANFONA: aberta ou fechada (padrão = aberta) ────────────────────────
+const ehMapa = v => !!v && typeof v === 'object' && !Array.isArray(v);
+export const estaAberta = (mapa, id, padrao = true) =>
+  ehMapa(mapa) && typeof mapa[id] === 'boolean' ? mapa[id] : padrao;
+export const comSecao = (mapa, id, aberta) => ({
+  ...(ehMapa(mapa) ? mapa : {}),
+  [id]: !!aberta,
+});
+
+// ── o que é ZERO some ───────────────────────────────────────────────────
+const positivo = v => (num(v) || 0) > 0;
+
+// a fonte tem alguma coisa no período (gente em alguma etapa ou verba)?
+export const fonteTemDados = (board, key) => {
+  const d = board?.colunas?.[key];
+  if (!d) return false;
+  if (positivo(d.investimento)) return true;
+  return Object.values(d.etapas || {}).some(e => positivo(e?.valor));
+};
+
+const soTextos = v =>
+  Array.isArray(v) ? v.filter(k => typeof k === 'string') : [];
+export const normalizarEscolha = v => ({
+  tirar: soTextos(v?.tirar),
+  por: soTextos(v?.por),
+});
+const visivelNa = (e, key, temDados) =>
+  e.por.includes(key) || (temDados && !e.tirar.includes(key));
+
+// as fontes com a marca de "tem dados" e "aparece" (padrão = as com dados)
+export const fontesVisiveis = (board, escolha) => {
+  const e = normalizarEscolha(escolha);
+  return fontesDoBoard(board).map(f => {
+    const temDados = fonteTemDados(board, f.key);
+    return { ...f, temDados, visivel: visivelNa(e, f.key, temDados) };
+  });
+};
+
+// "adicionar e tirar": tocar no chip da fonte
+export const alternarFonte = (escolha, key, temDados) => {
+  const e = normalizarEscolha(escolha);
+  const tirar = e.tirar.filter(k => k !== key);
+  const por = e.por.filter(k => k !== key);
+  if (visivelNa(e, key, temDados))
+    return { tirar: temDados ? [...tirar, key] : tirar, por };
+  return { tirar, por: temDados ? por : [...por, key] };
+};
+
+// ── os INDICADORES dos cartões (a pessoa liga e desliga) ────────────────
+// agendamento é fixo: é a conversão principal (~R$ 150 cada, o maior
+// compromisso)
+export const INDICADORES = [
+  {
+    key: 'chegaram',
+    label: 'Novos contatos',
+    icone: 'i-lucide-user-plus',
+    tipo: 'etapa',
+    padrao: true,
+  },
+  {
+    key: 'orcamento',
+    label: 'Orçamentos',
+    icone: 'i-lucide-file-text',
+    tipo: 'etapa',
+  },
+  {
+    key: 'agendaram',
+    label: 'Agendamentos',
+    icone: 'i-lucide-calendar-check',
+    tipo: 'etapa',
+    fixo: true,
+  },
+  {
+    key: 'confirmaram',
+    label: 'Confirmações',
+    icone: 'i-lucide-badge-check',
+    tipo: 'etapa',
+  },
+  {
+    key: 'compareceram',
+    label: 'Compareceram',
+    icone: 'i-lucide-door-open',
+    tipo: 'etapa',
+    padrao: true,
+  },
+  {
+    key: 'indicacoes',
+    label: 'Indicações',
+    icone: 'i-lucide-stethoscope',
+    tipo: 'etapa',
+  },
+  {
+    key: 'fecharam',
+    label: 'Fecharam',
+    icone: 'i-lucide-handshake',
+    tipo: 'etapa',
+    padrao: true,
+  },
+  {
+    key: 'operaram',
+    label: 'Cirurgias',
+    icone: 'i-lucide-eye',
+    tipo: 'etapa',
+    padrao: true,
+  },
+  {
+    key: 'investimento',
+    label: 'Investido',
+    icone: 'i-lucide-wallet',
+    tipo: 'dinheiro',
+    padrao: true,
+  },
+  {
+    key: 'custo_agendamento',
+    label: 'Custo por agend.',
+    icone: 'i-lucide-target',
+    tipo: 'dinheiro',
+    padrao: true,
+  },
+  {
+    key: 'roas',
+    label: 'Retorno',
+    icone: 'i-lucide-trending-up',
+    tipo: 'dinheiro',
+    padrao: true,
+  },
+];
+export const indicadoresPadrao = () =>
+  INDICADORES.filter(i => i.padrao || i.fixo).map(i => i.key);
+export const normalizarIndicadores = v => {
+  const validos = soTextos(v).filter(k => INDICADORES.some(i => i.key === k));
+  const lista = validos.length ? [...new Set(validos)] : indicadoresPadrao();
+  return lista.includes('agendaram') ? lista : [...lista, 'agendaram'];
+};
+export const alternarIndicador = (lista, key) => {
+  const atual = normalizarIndicadores(lista);
+  if (INDICADORES.find(i => i.key === key)?.fixo) return atual;
+  return atual.includes(key) ? atual.filter(k => k !== key) : [...atual, key];
+};
+
+// a variação em palavras (subiu 12% / caiu 8%); neutra = gastar mais não é
+// bom nem ruim (a seta fica cinza, a palavra continua)
+const varDe = (valor, anterior, neutra = false) => {
+  const v = variacao(valor, anterior);
+  if (v.sentido === 'sem_base') return null;
+  const t = textoVariacao(v);
+  return neutra ? { ...t, classe: 'p3-var-igual' } : t;
+};
+
+// ── o CARTÃO de uma fonte (ou do total) na Visão geral ──────────────────
+// principal = agendamentos (sempre, mesmo 0: é o que importa); os outros
+// números só entram se ligados e maiores que zero; o dinheiro só na fonte
+// com verba.
+export const cartaoFonte = (board, fonte, indicadores) => {
+  const d = board?.colunas?.[fonte?.key] || {};
+  const on = new Set(normalizarIndicadores(indicadores));
+  const etapa = k => d.etapas?.[k] || {};
+  const ag = etapa('agendaram');
+  const agendaram = num(ag.valor) ?? 0;
+
+  const metricas = INDICADORES.filter(
+    i => i.tipo === 'etapa' && !i.fixo && on.has(i.key)
+  )
+    .map(i => {
+      const e = etapa(i.key);
+      const v = num(e.valor);
+      if (!v) return null;
+      return {
+        key: i.key,
+        label: i.label,
+        icone: i.icone,
+        texto: formatarNumero(v),
+        variacao: varDe(v, e.anterior),
+      };
+    })
+    .filter(Boolean);
+
+  const dinheiro = [];
+  const inv = num(d.investimento);
+  if (inv > 0) {
+    if (on.has('investimento'))
+      dinheiro.push({
+        key: 'investimento',
+        label: 'Investido',
+        icone: 'i-lucide-wallet',
+        texto: formatarDinheiro(inv),
+        variacao: varDe(inv, d.investimento_anterior, true),
+      });
+    const custo =
+      num(d.custo_por?.agendaram) ?? (agendaram ? inv / agendaram : null);
+    const invAntes = num(d.investimento_anterior);
+    const agAntes = num(ag.anterior);
+    const custoAntes = invAntes > 0 && agAntes > 0 ? invAntes / agAntes : null;
+    if (on.has('custo_agendamento') && custo > 0)
+      dinheiro.push({
+        key: 'custo_agendamento',
+        label: 'Custo por agend.',
+        icone: 'i-lucide-target',
+        texto: formatarDinheiro(custo),
+        variacao: varDe(custo, custoAntes, true),
+        chave: true,
+      });
+    const roas = num(d.roas);
+    if (on.has('roas') && roas > 0)
+      dinheiro.push({
+        key: 'roas',
+        label: 'Retorno',
+        icone: 'i-lucide-trending-up',
+        texto: formatarVezes(roas),
+        sub: positivo(d.receita) ? formatarDinheiro(d.receita) : '',
+        variacao: null,
+      });
+  }
+
   return {
-    icone: sobe ? 'i-lucide-arrow-up' : 'i-lucide-arrow-down',
-    texto: `${v.pct}%`,
-    palavra: `${sobe ? 'subiu' : 'caiu'} ${v.pct}% contra o período anterior`,
-    classe: sobe ? 'p3-var-sobe' : 'p3-var-desce',
+    key: fonte?.key,
+    label: fonte?.label,
+    cor: fonte?.cor,
+    icone: fonte?.icone,
+    total: !!fonte?.total,
+    temDados: fonteTemDados(board, fonte?.key),
+    principal: {
+      valor: agendaram,
+      texto: formatarNumero(agendaram),
+      variacao: varDe(agendaram, ag.anterior),
+    },
+    metricas,
+    dinheiro,
   };
 };
 
-export const CUSTOS = [
-  { key: 'chegaram', label: 'Custo por contato' },
-  { key: 'agendaram', label: 'Custo por agendamento', chave: true },
-  { key: 'compareceram', label: 'Custo por comparecimento' },
-  { key: 'fecharam', label: 'Custo por fechamento' },
-];
+// ── o FUNIL de uma fonte: etapas com gente, barras arredondadas ─────────
+// largura = contra a maior etapa; pct = quanto da entrada chegou até ali
+// (só quando a entrada, "Novos contatos", tem gente). Menos de 2 etapas
+// com gente = nada para desenhar.
+export const funilDaFonte = (board, key) => {
+  const d = board?.colunas?.[key] || {};
+  const passos = etapasDoBoard(board)
+    .map(e => ({ ...e, valor: num(d.etapas?.[e.key]?.valor) }))
+    .filter(p => p.valor > 0);
+  if (passos.length < 2) return [];
+  const topo = Math.max(...passos.map(p => p.valor));
+  const entrada = num(d.etapas?.chegaram?.valor);
+  return passos.map(p => ({
+    key: p.key,
+    label: p.label,
+    icone: p.icone,
+    chave: p.chave,
+    valor: p.valor,
+    texto: formatarNumero(p.valor),
+    largura: Math.max(8, Math.round((p.valor / topo) * 100)),
+    pct:
+      entrada > 0 && p.key !== 'chegaram'
+        ? formatarTaxa((p.valor / entrada) * 100)
+        : null,
+  }));
+};
 
-// a faixa do retorno: ROAS de cada coluna e a barra contra o maior
-export const faixaRoas = board => {
-  const cols = colunasDoBoard(board);
-  const maior = Math.max(
-    0,
-    ...cols.filter(c => !c.total).map(c => num(c.dados.roas) || 0)
-  );
-  return cols.map(c => {
-    const roas = num(c.dados.roas);
-    return {
-      key: c.key,
-      roas,
-      receita: num(c.dados.receita),
-      barra:
-        roas && maior
-          ? Math.max(6, Math.round((Math.min(roas, maior) / maior) * 100))
-          : 0,
-    };
-  });
+// um gráfico de linha só vale com 2 pontos ou mais e algo acima de zero
+export const serieDesenhavel = values => {
+  const v = (values || []).map(num).filter(x => x !== null);
+  return v.length >= 2 && v.some(x => x > 0);
 };
 
 // fatias do donut por fonte ('agendaram' | 'chegaram' | 'investimento')
@@ -460,73 +693,83 @@ export const observacoes = board => {
   return [...gargalos.slice(0, 3), ...oportunidades].slice(0, 5);
 };
 
-// ── VISÃO DETALHADA: as colunas das tabelas ─────────────────────────────
-// dinheiro: some na fonte sem R$ · chave: a coluna que importa (agendamento)
+// ── DIVISÃO POR FONTE: só os gráficos que têm o que mostrar ─────────────
+// donut com 1 fatia só não compara nada (some); a linha precisa de 2 dias
+// ou mais com algo acima de zero
+export const graficosVisaoGeral = (board, chavesVisiveis) => {
+  const so = new Set(chavesVisiveis || []);
+  const filtra = lista =>
+    chavesVisiveis ? lista.filter(s => so.has(s.key)) : lista;
+  const agend = filtra(fatiasPorFonte(board, 'agendaram'));
+  const verba = filtra(fatiasPorFonte(board, 'investimento'));
+  const s = board?.colunas?.total?.serie || [];
+  const inv = s.map(p => num(p.investimento) ?? 0);
+  const ag = s.map(p => num(p.agendaram) ?? 0);
+  const series = [
+    {
+      key: 'investimento',
+      label: 'Investido',
+      values: inv,
+      cor: COR_VERBA,
+      format: formatarDinheiro,
+      total: formatarDinheiro(inv.reduce((a, b) => a + b, 0)),
+    },
+    {
+      key: 'agendaram',
+      label: 'Agendamentos',
+      values: ag,
+      cor: COR_AGENDAMENTO,
+      format: formatarNumero,
+      total: formatarNumero(ag.reduce((a, b) => a + b, 0)),
+    },
+  ].filter(x => serieDesenhavel(x.values));
+  return {
+    agendamentos: agend.length >= 2 ? agend : null,
+    verba: verba.length >= 2 ? verba : null,
+    linha: series.length
+      ? { labels: s.map(p => rotuloDia(p.dia)), series }
+      : null,
+  };
+};
+
+// ── DETALHE POR FONTE: campanhas e anúncios em CARTÕES (nada de planilha) ─
+// os números de cada cartão (agendamento vai grande, fora desta lista)
+// chave = o custo por agendamento (o que mais importa depois do agendamento)
 export const CAMPOS_CAMPANHA = [
-  { key: 'objetivo', label: 'Objetivo', tipo: 'texto' },
-  { key: 'investimento', label: 'Investido', tipo: 'dinheiro', dinheiro: true },
-  { key: 'leads', label: 'Leads' },
-  {
-    key: 'cpl',
-    label: 'CPL',
-    tipo: 'dinheiro',
-    dinheiro: true,
-    menorMelhor: true,
-  },
-  { key: 'ctr', label: 'CTR', tipo: 'pct' },
-  { key: 'agendaram', label: 'Agendam.', chave: true },
+  { key: 'investimento', label: 'Investido', tipo: 'dinheiro' },
   {
     key: 'custo_agendamento',
     label: 'Custo/agend.',
     tipo: 'dinheiro',
-    dinheiro: true,
     chave: true,
-    menorMelhor: true,
   },
-  { key: 'compareceram', label: 'Compar.' },
+  { key: 'leads', label: 'Leads' },
+  { key: 'conversas', label: 'Conversas' },
+  { key: 'cpl', label: 'CPL', tipo: 'dinheiro' },
+  { key: 'ctr', label: 'CTR', tipo: 'pct' },
+  { key: 'compareceram', label: 'Compareceram' },
+  { key: 'fecharam', label: 'Fecharam' },
   { key: 'operaram', label: 'Cirurgias' },
-  { key: 'roas', label: 'ROAS', tipo: 'vezes', dinheiro: true },
+  { key: 'roas', label: 'Retorno', tipo: 'vezes' },
 ];
 export const CAMPOS_ANUNCIO = [
-  { key: 'investimento', label: 'Investido', tipo: 'dinheiro', dinheiro: true },
+  { key: 'investimento', label: 'Investido', tipo: 'dinheiro' },
+  {
+    key: 'custo_agendamento',
+    label: 'Custo/agend.',
+    tipo: 'dinheiro',
+    chave: true,
+  },
   { key: 'ctr_link', label: 'CTR', tipo: 'pct' },
   { key: 'gancho', label: 'Gancho', tipo: 'pct' },
   { key: 'retencao_media', label: 'Retenção', tipo: 'pct' },
   { key: 'leads', label: 'Leads' },
-  { key: 'agendaram', label: 'Agendam.', chave: true },
-  {
-    key: 'custo_agendamento',
-    label: 'Custo/agend.',
-    tipo: 'dinheiro',
-    dinheiro: true,
-    chave: true,
-    menorMelhor: true,
-  },
   { key: 'operaram', label: 'Cirurgias' },
-];
-export const CAMPOS_PALAVRA = [
-  { key: 'cliques', label: 'Cliques' },
-  { key: 'custo', label: 'Custo', tipo: 'dinheiro', dinheiro: true },
-  { key: 'leads', label: 'Leads', chave: true },
 ];
 
 const vazio = v => v === null || v === undefined || v === '';
 export const temDinheiro = linhas =>
-  (linhas || []).some(
-    l => num(l.investimento) !== null || num(l.custo) !== null
-  );
-
-// tira as colunas de R$ quando a fonte não tem verba e as que vieram
-// vazias em TODAS as linhas (a coluna-chave fica sempre)
-export const camposVisiveis = (campos, linhas) => {
-  const lista = linhas || [];
-  const comDinheiro = temDinheiro(lista);
-  return campos.filter(c => {
-    if (c.dinheiro && !comDinheiro) return false;
-    if (c.chave && !c.dinheiro) return true;
-    return lista.some(l => !vazio(l[c.key]));
-  });
-};
+  (linhas || []).some(l => positivo(l.investimento) || positivo(l.custo));
 
 // ordena por um campo; vazio vai sempre para o fim
 export const ordenar = (linhas, campo, dir = 'desc') =>
@@ -545,60 +788,124 @@ export const ordenar = (linhas, campo, dir = 'desc') =>
     return dir === 'asc' ? r : -r;
   });
 
-// barras da direita das campanhas: com R$, o custo por agendamento (mais
-// barato primeiro); sem R$, os agendamentos (mais primeiro)
-export const barrasCampanhas = (campanhas, cor) => {
-  const lista = campanhas || [];
-  const porCusto = temDinheiro(lista);
-  const campo = porCusto ? 'custo_agendamento' : 'agendaram';
-  return ordenar(
-    lista.filter(
-      c => num(c[campo]) !== null && (porCusto || num(c[campo]) > 0)
-    ),
-    campo,
-    porCusto ? 'asc' : 'desc'
-  )
-    .slice(0, 8)
-    .map((c, i) => ({
-      key: c.id ?? c.nome,
-      label: c.nome || '—',
-      valor: num(c[campo]),
-      texto: porCusto ? formatarDinheiro(c[campo]) : formatarNumero(c[campo]),
-      cor,
-      melhor: i === 0,
+// os números de um cartão: só os que têm valor (zero e vazio somem)
+export const metricasDoItem = (item, campos, foco = null) =>
+  (campos || [])
+    .map(c => ({ ...c, valor: num(item?.[c.key]) }))
+    .filter(m => m.valor !== null && m.valor !== 0)
+    .map(m => ({
+      key: m.key,
+      label: m.label,
+      chave: !!m.chave,
+      foco: m.key === foco,
+      texto: formatar(m.valor, m.tipo),
     }));
-};
 
-// rankings dos anúncios (a pílula escolhe)
-export const RANKINGS = [
-  { key: 'agendaram', label: 'Agendamentos', dir: 'desc', tipo: 'numero' },
+// tem alguma coisa? (verba ou gente em alguma etapa)
+const RESULTADOS = [
+  'investimento',
+  'impressoes',
+  'cliques',
+  'leads',
+  'conversas',
+  'agendaram',
+  'compareceram',
+  'fecharam',
+  'operaram',
+];
+export const itemTemAlgo = item => RESULTADOS.some(k => positivo(item?.[k]));
+
+// a ordem dos cartões (a pílula escolhe)
+export const CRITERIOS_CAMPANHA = [
+  { key: 'agendaram', label: 'Agendamentos', dir: 'desc' },
   {
     key: 'custo_agendamento',
-    label: 'Custo/agend.',
+    label: 'Custo por agend.',
     dir: 'asc',
-    tipo: 'dinheiro',
+    dinheiro: true,
   },
-  { key: 'ctr_link', label: 'CTR', dir: 'desc', tipo: 'pct' },
-  { key: 'gancho', label: 'Gancho', dir: 'desc', tipo: 'pct' },
+  { key: 'ctr', label: 'CTR', dir: 'desc' },
 ];
-export const ranking = (linhas, criterioKey, cor) => {
-  const c = RANKINGS.find(r => r.key === criterioKey) || RANKINGS[0];
-  return ordenar(
-    (linhas || []).filter(
-      l => num(l[c.key]) !== null && (c.dir === 'asc' || num(l[c.key]) > 0)
-    ),
-    c.key,
-    c.dir
-  )
-    .slice(0, 8)
-    .map((l, i) => ({
-      key: l.id ?? l.nome,
-      label: l.nome || '—',
-      valor: num(l[c.key]),
-      texto: formatar(l[c.key], c.tipo),
-      cor,
-      melhor: i === 0,
-    }));
+export const RANKINGS = [
+  { key: 'agendaram', label: 'Agendamentos', dir: 'desc' },
+  {
+    key: 'custo_agendamento',
+    label: 'Custo por agend.',
+    dir: 'asc',
+    dinheiro: true,
+  },
+  { key: 'ctr_link', label: 'CTR', dir: 'desc' },
+  { key: 'gancho', label: 'Gancho', dir: 'desc' },
+];
+// os critérios que fazem sentido para esta lista (sem R$ = sem custo; sem
+// CTR em nenhum item = sem CTR)
+export const criteriosUteis = (criterios, itens) =>
+  criterios.filter(
+    (c, i) => i === 0 || (itens || []).some(it => positivo(it?.[c.key]))
+  );
+
+// os cartões: o que não teve verba nem resultado fica escondido (a menos que
+// a pessoa peça), em ordem pelo critério (empate: quem gastou mais primeiro);
+// a barra de cada um = agendamentos contra o que mais agendou
+export const cartoesDaLista = (
+  itens,
+  {
+    criterio,
+    criterios = CRITERIOS_CAMPANHA,
+    campos = CAMPOS_CAMPANHA,
+    mostrarTudo = false,
+  } = {}
+) => {
+  const todos = itens || [];
+  const c = criterios.find(x => x.key === criterio) || criterios[0];
+  const comAlgo = todos.filter(itemTemAlgo);
+  const base = mostrarTudo ? todos : comAlgo;
+  const porVerba = ordenar(base, 'investimento', 'desc');
+  const ordenados = ordenar(porVerba, c.key, c.dir);
+  const maior = Math.max(0, ...ordenados.map(i => num(i.agendaram) || 0));
+  return {
+    escondidos: todos.length - comAlgo.length,
+    cartoes: ordenados.map((it, i) => {
+      const agendaram = num(it.agendaram) ?? 0;
+      return {
+        key: it.id ?? it.nome ?? i,
+        item: it,
+        nome: it.nome || '—',
+        posicao: i + 1,
+        agendaram,
+        barra:
+          maior && agendaram > 0
+            ? Math.max(4, Math.round((agendaram / maior) * 100))
+            : 0,
+        metricas: metricasDoItem(it, campos, c.key),
+      };
+    }),
+  };
+};
+
+// as palavras do Google: leads quando houver; senão cliques
+export const barrasPalavras = (palavras, cor) => {
+  const lista = palavras || [];
+  const campo = lista.some(p => positivo(p.leads)) ? 'leads' : 'cliques';
+  return {
+    campo,
+    rotulo: campo === 'leads' ? 'Leads por palavra' : 'Cliques por palavra',
+    linhas: ordenar(
+      lista.filter(p => positivo(p[campo])),
+      campo,
+      'desc'
+    )
+      .slice(0, 10)
+      .map((p, i) => ({
+        key: p.termo ?? i,
+        label: p.termo || '—',
+        valor: num(p[campo]),
+        texto: formatarNumero(p[campo]),
+        sub: positivo(p.custo) ? formatarDinheiro(p.custo) : '',
+        cor,
+        melhor: i === 0,
+      })),
+  };
 };
 
 // o anúncio que abre escolhido: o que mais agendou; empate → o que mais gastou

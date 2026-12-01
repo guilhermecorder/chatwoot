@@ -9,12 +9,19 @@
 //     importa observar": 3 a 5 linhas de GARGALO e OPORTUNIDADE tiradas dos
 //     números (observacoes, helper/cevicoAquisicao.js), cada uma com ícone
 //     + palavra + número (o Dr. Henrique é daltônico: nunca só a cor).
-import { computed } from 'vue';
+// 🧭 item 448: "O que importa observar" virou SANFONA (abre/fecha, lembrado
+// neste navegador em GUARDA.abertas) e o número "antes" some quando não há.
+import { ref, computed } from 'vue';
 import PeriodRuler from 'dashboard/components-next/cevico/PeriodRuler.vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import {
+  GUARDA,
+  comSecao,
+  estaAberta,
   formatarDinheiro,
   formatarNumero,
+  guardar,
+  lerGuardado,
   observacoes,
 } from 'dashboard/helper/cevicoAquisicao';
 
@@ -62,6 +69,16 @@ const NUMEROS = computed(() => {
 });
 
 const linhas = computed(() => observacoes(props.board));
+
+// a sanfona do "O que importa observar"
+const aberta = ref(estaAberta(lerGuardado(GUARDA.abertas, {}), 'observar'));
+const alternar = () => {
+  aberta.value = !aberta.value;
+  guardar(
+    GUARDA.abertas,
+    comSecao(lerGuardado(GUARDA.abertas, {}), 'observar', aberta.value)
+  );
+};
 </script>
 
 <template>
@@ -98,7 +115,7 @@ const linhas = computed(() => observacoes(props.board));
             </span>
             <SkeletonPiece v-if="semCarga" variant="line" class="!h-8 w-20" />
             <span v-else class="p3-num aq-cab-num">{{ n.valor }}</span>
-            <span v-if="n.antes !== null" class="aq-cab-antes">
+            <span v-if="n.antes && n.antes !== '—'" class="aq-cab-antes">
               antes {{ n.antes }}
             </span>
           </div>
@@ -108,53 +125,78 @@ const linhas = computed(() => observacoes(props.board));
 
     <!-- direita: régua + o que importa observar -->
     <section class="p3-vidro p3-vidro-pad flex flex-col gap-5">
-      <div class="flex flex-col items-start gap-3">
-        <h2 class="p3-h3 m-0">O que importa observar</h2>
-        <PeriodRuler
-          class="aq-cab-regua"
-          :model-value="periodo"
-          glass
-          @update:model-value="v => emit('update:periodo', v)"
-        />
-      </div>
-      <div v-if="semCarga" class="flex flex-col gap-3">
-        <SkeletonPiece
-          v-for="i in 4"
-          :key="i"
-          variant="block"
-          class="h-11"
-          :order="i"
-        />
-      </div>
-      <p v-else-if="!linhas.length" class="p3-sub m-0">
-        Nada fora do normal no período.
-      </p>
-      <ul v-else class="aq-obs" aria-live="polite">
-        <li
-          v-for="o in linhas"
-          :key="o.key"
-          class="aq-obs-linha"
-          :class="o.classe"
+      <PeriodRuler
+        class="aq-cab-regua self-start"
+        :model-value="periodo"
+        glass
+        @update:model-value="v => emit('update:periodo', v)"
+      />
+      <h2 class="m-0">
+        <button
+          type="button"
+          class="aq-cab-sanfona"
+          :aria-expanded="aberta"
+          aria-controls="aq-cab-obs"
+          @click="alternar"
         >
-          <span class="aq-obs-tipo">
-            <span :class="o.icone" aria-hidden="true" />
-            {{ o.palavra }}
+          <span class="aq-cab-sanfona-icone" aria-hidden="true">
+            <span class="i-lucide-radar" />
           </span>
-          <b class="aq-obs-num">{{ o.numero }}</b>
-          <span class="aq-obs-texto">
-            <span
-              v-if="o.fonte"
-              class="aq-obs-fonte"
-              :style="{ background: o.fonte.cor }"
-              :title="o.fonte.label"
-              aria-hidden="true"
-            >
-              <span :class="o.fonte.icone" />
+          <span class="flex-1 min-w-0">O que importa observar</span>
+          <span
+            v-if="!aberta && linhas.length"
+            class="aq-cab-conta"
+            :title="`${linhas.length} pontos para olhar`"
+          >
+            {{ linhas.length }}
+          </span>
+          <span
+            class="aq-cab-seta i-lucide-chevron-down"
+            :class="{ 'aq-cab-seta-fechada': !aberta }"
+            aria-hidden="true"
+          />
+        </button>
+      </h2>
+      <div v-show="aberta" id="aq-cab-obs" class="flex flex-col gap-3">
+        <div v-if="semCarga" class="flex flex-col gap-3">
+          <SkeletonPiece
+            v-for="i in 4"
+            :key="i"
+            variant="block"
+            class="h-11"
+            :order="i"
+          />
+        </div>
+        <p v-else-if="!linhas.length" class="p3-sub m-0">
+          Nada fora do normal no período.
+        </p>
+        <ul v-else class="aq-obs" aria-live="polite">
+          <li
+            v-for="o in linhas"
+            :key="o.key"
+            class="aq-obs-linha"
+            :class="o.classe"
+          >
+            <span class="aq-obs-tipo">
+              <span :class="o.icone" aria-hidden="true" />
+              {{ o.palavra }}
             </span>
-            {{ o.texto }}
-          </span>
-        </li>
-      </ul>
+            <b class="aq-obs-num">{{ o.numero }}</b>
+            <span class="aq-obs-texto">
+              <span
+                v-if="o.fonte"
+                class="aq-obs-fonte"
+                :style="{ background: o.fonte.cor }"
+                :title="o.fonte.label"
+                aria-hidden="true"
+              >
+                <span :class="o.fonte.icone" />
+              </span>
+              {{ o.texto }}
+            </span>
+          </li>
+        </ul>
+      </div>
     </section>
   </header>
 </template>
@@ -173,9 +215,77 @@ const linhas = computed(() => observacoes(props.board));
     font-size: 0.68rem;
   }
 }
+.cv-page.p3 .aq-cab .p3-lente {
+  container-type: inline-size;
+  min-width: 0;
+}
 .cv-page.p3 .aq-cab-num {
-  font-size: clamp(1.15rem, 15cqi, 2.1rem);
+  font-size: clamp(1rem, 16cqi, 2.1rem);
   white-space: nowrap;
+}
+/* celular: R$ não cabe em 3 colunas — 2 em cima, o 3º ocupa a linha toda */
+@media (max-width: 479px) {
+  .cv-page.p3 .aq-cab .p3-tres {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cv-page.p3 .aq-cab .p3-tres > .p3-lente:last-child {
+    grid-column: 1 / -1;
+  }
+}
+.aq-cab-sanfona {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px;
+  border-radius: 16px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  text-align: left;
+  color: var(--p3-tinta);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.aq-cab-sanfona-icone {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  font-size: 1rem;
+  color: #fff;
+  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+}
+.aq-cab-conta {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #fff;
+  background: #c2410c;
+}
+.aq-cab-seta {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: rgb(var(--p3-azul-rgb) / 0.08);
+  transition: transform 0.2s ease;
+}
+.aq-cab-seta-fechada {
+  transform: rotate(-90deg);
+}
+:global(.dark .aq-cab-seta) {
+  background: rgba(255, 255, 255, 0.1);
 }
 .aq-cab-antes {
   font-size: 0.72rem;

@@ -255,15 +255,21 @@ describe('cevicoOrigem (item 446)', () => {
       ]);
     });
 
-    it('a turma do orçamento e a confirmação sobre o total ficam fora', () => {
+    // item 449: a confirmação sobre o total agora tem origem (avaliacoes_av)
+    it('a turma do orçamento fica fora; a confirmação usa as avaliações da agenda', () => {
       const orc = taxasDaGavetaOrigem('aquisicao', 'orcamento');
       expect(orc.map(t => t.chave)).toEqual([
         'chegaram-orcamento',
         'orcamento-agendaram',
       ]);
       const conf = taxasDaGavetaOrigem('agendamento', 'confirmaram_av');
-      expect(conf.map(t => t.rotulo)).toEqual(['Comparecimento', 'Falta']);
-      expect(conf[0].de).toEqual(['compareceram_av', 'faltaram_av']);
+      expect(conf.map(t => t.rotulo)).toEqual([
+        'Confirmação',
+        'Comparecimento',
+        'Falta',
+      ]);
+      expect(conf[0].de).toBe('avaliacoes_av');
+      expect(conf[1].de).toEqual(['compareceram_av', 'faltaram_av']);
     });
 
     it('gaveta sem configuração = nenhuma taxa', () => {
@@ -278,6 +284,7 @@ describe('cevicoOrigem (item 446)', () => {
       ]);
       expect(taxasDoBlocoOrigem('agendamento').map(t => t.rotulo)).toEqual([
         'Comparecimento',
+        'Confirmaram',
         'Faltaram',
       ]);
       expect(taxasDoBlocoOrigem('cirurgia')[0].rotulo).toBe(
