@@ -110,7 +110,7 @@ export const dicaLife = w => DICAS_LIFE[w?.etapa_key] || DICAS_LIFE.padrao;
 // amarelo = morno = 2º, vermelho = frio = 3º. O que fazer em cada uma, na
 // língua da venda de energia solar.
 export const ORIENTACAO_LIFE = {
-  quente: 'Responda agora e puxe para a visita',
+  quente: 'Responda agora e puxe para a vistoria',
   morno: 'Retome com uma pergunta',
   frio: 'Mensagem curta, sem insistir',
 };
