@@ -155,6 +155,11 @@ namespace :crm do
     post :preview
     post :apply
   end
+  # 🔁 item 448: voltas indevidas para "Envio de Orçamento" (histórico dos últimos meses)
+  resource :stage_bounces, only: [:show] do
+    post :apply
+    post :undo
+  end
   resource :contact_unification, only: [], controller: 'contact_unifications' do
     post :preview
     post :apply

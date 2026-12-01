@@ -218,4 +218,27 @@ RSpec.describe AutomationRules::ActionService do
       end
     end
   end
+
+  # 🔁 item 448: regra de palavra só faz o card andar para frente
+  describe '#perform with move_crm_card' do
+    let(:pipeline) { Crm::Pipeline.create!(account: account, name: 'Jornada', position: 0) }
+    let(:novos) { Crm::Stage.create!(pipeline: pipeline, name: 'Novos Contatos', position: 0, color: '#64748b') }
+    let(:envio) { Crm::Stage.create!(pipeline: pipeline, name: 'Envio de Orçamento', position: 1, color: '#f97316') }
+    let(:cirurgia) { Crm::Stage.create!(pipeline: pipeline, name: 'Cirurgia Agendada', position: 11, color: '#7c3aed') }
+    let(:move_rule) do
+      create(:automation_rule, account: account, actions: [{ action_name: 'move_crm_card', action_params: [envio.id] }])
+    end
+
+    it 'não volta quem está mais adiante' do
+      card = Crm::Contact.create!(contact: conversation.contact, pipeline: pipeline, stage: cirurgia)
+      described_class.new(move_rule, account, conversation).perform
+      expect(card.reload.stage_id).to eq(cirurgia.id)
+    end
+
+    it 'continua andando para frente' do
+      card = Crm::Contact.create!(contact: conversation.contact, pipeline: pipeline, stage: novos)
+      described_class.new(move_rule, account, conversation).perform
+      expect(card.reload.stage_id).to eq(envio.id)
+    end
+  end
 end

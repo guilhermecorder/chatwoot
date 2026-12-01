@@ -10441,3 +10441,11 @@ Worktree `~/cevico-wt/followup-teto-440` (ramo `feat/followup-teto-440`). Feito 
 
 ## (junto) Duração da avaliação: "10 a 15 minutos, é rápida" (01/12/2026)
 A IA dizia "cerca de 30 minutos". Corrigido NA PRODUÇÃO pelo update_ai (Roteiro 2: official_data, objections, stage_atendente_pos) e no padrão do código (`Crm::CevicoScript` v1 e `Crm::CevicoScriptV2`).
+
+## (junto) Fotocoagulação no roteiro + Vaneide religa a IA (01/12/2026)
+A IA negou fotocoagulação (Cleudimaria). Agora o Roteiro 2 (produção e padrão do código) diz: fazemos; antes, avaliação com o Dr. Henrique Gemelli, R$ 300. A Vaneide ganhou "Religar a IA desligada de vez" em Acessos (o item 444 subiu, faltava marcar).
+
+## 448 — Card em "Cirurgia Agendada" voltando sozinho para "Envio de Orçamento" (01/12/2026)
+Prints da Elisângela (Eliene #16160, Islan #19901, Kate #21634): qualquer mensagem com valor ("R$ 4.900,00" do comprovante, "R$ 300,00" da ciclotorsão) jogava o card de volta para o orçamento. Causa: duas regras antigas de Automações (#12 "Mover card para coluna de Orçamento" e #13 "mover para orçamento", palavras 150/300/390/4.900…) moviam o card de QUALQUER coluna, até para trás, e em mensagem do paciente também.
+- `AutomationRules::ActionService#move_crm_card`: regra de Automações só faz o card andar para frente no mesmo funil (vale para todas as regras: orçamento, endereço da unidade, "Confirmamos a avaliação", NPS).
+- `Crm::StageBounce` + `GET/POST crm/stage_bounces(/apply|/undo)` (admin ou "tratamento de dados"): acha nos últimos N dias (padrão 90) as entradas do ROBÔ no orçamento vindas de coluna mais adiante; tira essas entradas (e a re-entrada da equipe logo depois) dos indicadores (event_type `volta`), e devolve em silêncio o card que ficou parado no orçamento (linha `volta_corrigida`). Tem desfazer.

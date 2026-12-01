@@ -105,6 +105,7 @@ class AutomationRules::ActionService < ActionService
     crm_contact = Crm::Contact.find_by(pipeline_id: stage.pipeline_id, contact_id: contact.id)
     if crm_contact
       return if crm_contact.stage_id == stage.id
+      return skip_backward_move(crm_contact, stage) if backward_move?(crm_contact, stage)
 
       previous_stage = crm_contact.stage
       crm_contact.update!(stage_id: stage.id)
@@ -112,6 +113,24 @@ class AutomationRules::ActionService < ActionService
     else
       Crm::Contact.create!(pipeline_id: stage.pipeline_id, contact_id: contact.id, stage_id: stage.id)
     end
+  end
+
+  # 🔁 item 448 (01/12): regra de Automações NUNCA volta o card de coluna.
+  # Achado da Elisângela: quem estava em "Cirurgia Agendada" voltava para
+  # "Envio de Orçamento" quando alguém escrevia um valor ("R$ 4.900,00" do
+  # comprovante, "R$ 300,00" da ciclotorsão) — as regras antigas "mover para
+  # orçamento" casam palavras como 150/300/4.900 em QUALQUER mensagem. Regra de
+  # palavra só faz o card andar para frente; voltar é com a equipe ou com os
+  # robôs da Agenda (remarcou, desmarcou), que não passam por aqui.
+  def backward_move?(crm_contact, stage)
+    current = crm_contact.stage
+    current.present? && current.pipeline_id == stage.pipeline_id && current.position.to_i > stage.position.to_i
+  end
+
+  def skip_backward_move(crm_contact, stage)
+    Rails.logger.info "[Automações] regra ##{@rule.id} não voltou o card #{crm_contact.id}: " \
+                      "#{crm_contact.stage&.name} → #{stage.name} seria para trás"
+    nil
   end
 
   def trigger_crm_automations(crm_contact, new_stage, previous_stage)
