@@ -98,7 +98,7 @@ const menu = event => ({
         <h3 class="p3-cartao-nome m-0">{{ nome }}</h3>
         <span
           v-if="row.etapa"
-          class="p3-pilula p3-gente self-start"
+          class="p3-pilula p3-gente self-start l3-pilula"
           title="Etapa da venda"
         >
           <span class="i-lucide-user-round" aria-hidden="true" />
@@ -183,6 +183,11 @@ const menu = event => ({
 </template>
 
 <style scoped>
+/* etapa comprida ("Vistoria Técnica Agendada") quebra a linha, não vaza do card */
+.l3-pilula {
+  max-width: 100%;
+  white-space: normal;
+}
 .l3-esperando {
   display: inline-flex;
   align-items: center;
