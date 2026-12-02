@@ -317,3 +317,10 @@ crm_segment_drip_job:
   cron: '*/2 * * * *'
   class: 'Crm::SegmentDripJob'
   queue: scheduled_jobs
+
+# ⚡ item 456: de 20 em 20 minutos o Dashboard dos Agentes 2.0 fica pronto para "Mês passado", "Este mês" e
+# "Últimos 7 dias" (a tela abre na hora em vez de calcular o mês inteiro do zero)
+crm_team_monitor_warm_job:
+  cron: '*/20 * * * *'
+  class: 'Crm::TeamMonitorWarmJob'
+  queue: scheduled_jobs

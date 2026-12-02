@@ -10,7 +10,7 @@
 // por pessoa, tocar escolhe) → tudo da pessoa escolhida em sanfonas.
 // Servidor: GET crm/team_monitor (Crm::TeamResponse). Acesso: o mesmo nó do
 // Dashboard dos Agentes (relatorios.agentes).
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import CrmAPI from 'dashboard/api/crm';
 import { periodParams } from 'dashboard/helper/cevicoPeriod';
 import Ag2Cabecalho from 'dashboard/components-next/cevico/agentes2/Ag2Cabecalho.vue';
@@ -47,41 +47,66 @@ const admins = ref(ler(CHAVE_ADMINS, false) === true);
 const dados = ref(null);
 const carregando = ref(true);
 const erro = ref('');
+// ⚡ item 456: período longo que o servidor ainda não tinha pronto vem como
+// `calculando: true`; a tela mostra o aviso e pergunta de novo (de 4 em 4 s,
+// até ~3 min). Um tropeço de rede na primeira tentativa também tenta de novo.
+const calculando = ref(false);
+const ESPERA_MS = 4000;
+const TENTATIVAS = 45;
 let seq = 0;
+let relogio = null;
 
-const carregar = async () => {
-  seq += 1;
+const carregar = async (tentativa = 0) => {
+  clearTimeout(relogio);
+  if (tentativa === 0) seq += 1;
   const meu = seq;
   carregando.value = true;
+  const deNovo = () => {
+    relogio = setTimeout(() => carregar(tentativa + 1), ESPERA_MS);
+  };
   try {
     const { data } = await CrmAPI.getTeamMonitor({
       ...periodParams(periodo.value),
       ...(admins.value ? { admins: 1 } : {}),
     });
     if (meu !== seq) return;
-    dados.value = data || {};
-    erro.value = '';
+    if (data?.calculando && tentativa < TENTATIVAS) {
+      calculando.value = true;
+      deNovo();
+      return;
+    }
+    calculando.value = false;
+    dados.value = data?.calculando ? dados.value : data || {};
+    erro.value = data?.calculando ? 'falhou' : '';
   } catch (e) {
     if (meu !== seq) return;
-    erro.value = e?.response?.status === 403 ? 'sem_acesso' : 'falhou';
-  } finally {
-    if (meu === seq) carregando.value = false;
+    const status = e?.response?.status;
+    if (status !== 403 && tentativa < 2) {
+      deNovo();
+      return;
+    }
+    calculando.value = false;
+    erro.value = status === 403 ? 'sem_acesso' : 'falhou';
   }
+  if (meu === seq) carregando.value = false;
 };
+onBeforeUnmount(() => clearTimeout(relogio));
 
 watch(
   () => JSON.stringify(periodo.value),
   () => {
     gravar(CHAVE_PERIODO, periodo.value);
+    dados.value = null;
     carregar();
   }
 );
 const trocarAdmins = v => {
   admins.value = v;
   gravar(CHAVE_ADMINS, v);
+  dados.value = null;
   carregar();
 };
-onMounted(carregar);
+onMounted(() => carregar());
 
 const pessoas = computed(() => dados.value?.people || []);
 const escolhida = ref(ler(CHAVE_PESSOA, null));
@@ -133,10 +158,25 @@ const escolherERolar = p => {
         class="p3-vidro p3-vidro-pad p3-secao flex flex-wrap items-center gap-3"
       >
         <p class="p3-sub m-0">Não consegui carregar os números.</p>
-        <button type="button" class="p3-botao" @click="carregar">
+        <button type="button" class="p3-botao" @click="carregar()">
           <span class="i-lucide-refresh-cw" aria-hidden="true" />
           Tentar de novo
         </button>
+      </div>
+
+      <div
+        v-else-if="calculando && !dados"
+        class="p3-vidro p3-vidro-pad p3-secao flex items-center gap-3"
+        role="status"
+      >
+        <span
+          class="i-lucide-loader-circle animate-spin text-xl flex-none"
+          aria-hidden="true"
+        />
+        <p class="p3-sub m-0">
+          Calculando os números deste período. Na primeira vez leva até um
+          minuto; a tela atualiza sozinha.
+        </p>
       </div>
 
       <template v-else-if="dados">

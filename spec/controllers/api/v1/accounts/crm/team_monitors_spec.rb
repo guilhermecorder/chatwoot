@@ -36,6 +36,35 @@ RSpec.describe 'Dashboard dos Agentes 2.0 API', type: :request do
     expect(response).to have_http_status(:forbidden)
   end
 
+  describe 'período longo ainda não guardado (item 456)' do
+    let(:memoria) { ActiveSupport::Cache::MemoryStore.new }
+
+    before { allow(Rails).to receive(:cache).and_return(memoria) }
+
+    it 'responde "calculando" na hora, pede o cálculo uma vez só e depois entrega pronto', :aggregate_failures do
+      get url, params: { preset: 'last_month' }, headers: admin.create_new_auth_token, as: :json
+      expect(response.parsed_body).to include('calculando' => true, 'period' => 'last_month')
+      expect(Crm::TeamMonitorJob).to have_been_enqueued.once
+
+      get url, params: { preset: 'last_month' }, headers: admin.create_new_auth_token, as: :json
+      expect(Crm::TeamMonitorJob).to have_been_enqueued.once # já está calculando
+
+      perform_enqueued_jobs
+      get url, params: { preset: 'last_month' }, headers: admin.create_new_auth_token, as: :json
+      expect(response.parsed_body).to include('period' => 'last_month', 'people' => [])
+      expect(response.parsed_body).not_to have_key('calculando')
+    end
+
+    it 'o trabalho de fundo deixa prontos mês passado, este mês e últimos 7 dias' do
+      Crm::TeamMonitorWarmJob.perform_now
+
+      %w[last_month month last7].each do |preset|
+        since, until_at = Crm::TeamMonitorCache.clamp(*Crm::TeamMonitorCache.preset_range(preset))
+        expect(Crm::TeamMonitorCache.read(account, since, until_at, false)).to include(:people)
+      end
+    end
+  end
+
   it 'marca a entrada no sistema do dia (uma linha por pessoa por dia)', :aggregate_failures do
     get url, headers: admin.create_new_auth_token, as: :json
     get url, headers: admin.create_new_auth_token, as: :json
