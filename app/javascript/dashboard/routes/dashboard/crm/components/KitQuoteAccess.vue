@@ -9,7 +9,7 @@ import { useCevicoAccess } from 'dashboard/composables/useCevicoAccess';
 import CrmAPI from 'dashboard/api/crm';
 
 const props = defineProps({
-  // { avt: { sessao, vence_em, token, id_cliente, login }, bluesun: { sessao, vence_em, renova_ate } }
+  // { avt: { sessao, vence_em, token, id_cliente, login }, bluesun: { sessao, vence_em, renova_ate, renovacao_recusada_em } }
   acesso: { type: Object, default: () => ({}) },
 });
 const emit = defineEmits(['update:acesso']);
@@ -21,8 +21,11 @@ const FORNECEDORES = [
     id: 'bluesun',
     nome: 'Bluesun',
     portal: 'https://orcamentos.bluesundobrasil.com.br',
+    // 02/12: a chave de renovação só vale uma vez. Se o navegador continua logado com a MESMA sessão,
+    // ele renova antes do sistema, gasta a chave e a cotação cai (caso de 30/11). Por isso o favorito
+    // copia e tira a sessão deste navegador: ela fica só com o sistema.
     // eslint-disable-next-line no-script-url
-    favorito: `javascript:(()=>{navigator.clipboard.writeText(localStorage.orcamento_auth_v1||'').then(()=>alert('Sessão copiada. Volte ao sistema e cole em Acessos dos fornecedores.'))})()`,
+    favorito: `javascript:(()=>{const s=localStorage.orcamento_auth_v1||'';if(!s){alert('Entre no portal primeiro.');return}navigator.clipboard.writeText(s).then(()=>{localStorage.removeItem('orcamento_auth_v1');alert('Sessão copiada. Este navegador saiu do portal para a sessão ficar só com o sistema. Volte ao sistema e cole em Acessos dos fornecedores.');location.reload()})})()`,
   },
   {
     id: 'avt',
@@ -77,6 +80,14 @@ const estado = id => {
   }
   if (a.sessao === 'ok') {
     return { cor: 'verde', texto: `Ligada até ${quando(a.vence_em)}` };
+  }
+  // 02/12: o portal recusou a chave (já usada por outro navegador): só um login novo resolve
+  if (id === 'bluesun' && a.sessao !== 'ok' && a.renovacao_recusada_em) {
+    return {
+      cor: 'vermelho',
+      texto:
+        'Caiu: entre no portal da Bluesun e cole a sessão de novo (o favorito mudou em 02/12, arraste de novo)',
+    };
   }
   // a Bluesun renova sozinha enquanto a chave de renovação valer (7 dias)
   if (id === 'bluesun' && a.sessao === 'vencida' && a.renova_ate) {

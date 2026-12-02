@@ -35,6 +35,12 @@ class Crm::KitQuote::Bluesun
     return unless renewable?(session, margin)
 
     fresh = renew(session['refresh_token'])
+    if fresh == :recusada
+      # 🔑 02/12/2026: o portal disse "chave expirada ou já usada" (o navegador de onde a sessão foi copiada
+      # renovou antes e gastou a chave). Marca a sessão: a tela mostra vermelho em vez de "renova sozinha".
+      @store&.bluesun_renewal_refused!
+      return
+    end
     return if fresh.blank?
 
     @store&.save_session!('bluesun', fresh)
@@ -87,8 +93,10 @@ class Crm::KitQuote::Bluesun
     expired?(session['expires_at'], margin) && !expired?(session['refresh_expires_at'])
   end
 
+  # nil = não deu agora (rede, portal fora); :recusada = o portal recusou a chave (só um login novo resolve)
   def renew(refresh_token)
     status, data = Crm::KitQuote::Http.post("#{@bluesun['api']}/v1/validar_token", body: { refresh_token: refresh_token })
+    return :recusada if [400, 401, 403].include?(status)
     return nil unless status == 200 && data.is_a?(Hash) && data['token'].present?
 
     data.slice('token', 'expires_at', 'refresh_token', 'refresh_expires_at')

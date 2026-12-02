@@ -32,8 +32,9 @@ class Crm::KitQuote::Store
         'login' => saved.dig('avt_login', 'senha').present?
       ),
       'bluesun' => session_status(saved['bluesun_sessao'], 'expires_at').merge(
-        'renova_ate' => moment(saved.dig('bluesun_sessao', 'refresh_expires_at'))&.iso8601
-      )
+        'renova_ate' => moment(saved.dig('bluesun_sessao', 'refresh_expires_at'))&.iso8601,
+        'renovacao_recusada_em' => saved.dig('bluesun_sessao', 'renovacao_recusada_em')
+      ).compact
     }
   end
 
@@ -48,6 +49,15 @@ class Crm::KitQuote::Store
     end
 
     write("#{supplier}_sessao" => kept.merge('salvo_em' => Time.current.iso8601))
+  end
+
+  # 🔑 02/12/2026: o portal recusou a chave de renovação. A sessão guardada não volta mais sozinha;
+  # fica marcada até alguém colar uma sessão nova (save_session! troca a sessão inteira e limpa a marca).
+  def bluesun_renewal_refused!
+    session = saved['bluesun_sessao']
+    return if session.blank? || session['renovacao_recusada_em'].present?
+
+    write('bluesun_sessao' => session.merge('renovacao_recusada_em' => Time.current.iso8601))
   end
 
   def save_avt_token!(token)

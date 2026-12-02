@@ -49,6 +49,33 @@ RSpec.describe Crm::KitQuoteKeepaliveJob do
     expect(tarefas.first.description).to include('caiu', 'Salvar sessão')
   end
 
+  # 02/12/2026: a chave já tinha sido gasta pelo navegador de onde a sessão foi copiada (30/11)
+  it 'marca a sessão quando o portal recusa a chave, e a sessão nova limpa a marca', :aggregate_failures do
+    sessao(expires_at: 10.minutes.ago, refresh_expires_at: 3.days.from_now)
+    stub_request(:post, "#{api}/v1/validar_token")
+      .to_return(status: 401, body: { code: 'InvalidRefreshToken' }.to_json)
+
+    described_class.perform_now
+
+    status = Crm::KitQuote::Store.new(account).status['bluesun']
+    expect(status['renovacao_recusada_em']).to be_present
+    expect(status['renova_ate']).to be_present
+
+    Crm::KitQuote::Store.new(account).save_session!(
+      'bluesun', { token: 't', expires_at: 3.hours.from_now.to_i, refresh_token: 'r', refresh_expires_at: 7.days.from_now.to_i }.to_json
+    )
+    expect(Crm::KitQuote::Store.new(account).status['bluesun']).not_to have_key('renovacao_recusada_em')
+  end
+
+  it 'portal fora do ar (500) não marca a chave como recusada' do
+    sessao(expires_at: 10.minutes.ago, refresh_expires_at: 3.days.from_now)
+    stub_request(:post, "#{api}/v1/validar_token").to_return(status: 500, body: '')
+
+    described_class.perform_now
+
+    expect(Crm::KitQuote::Store.new(account).status['bluesun']).not_to have_key('renovacao_recusada_em')
+  end
+
   it 'avisa com 1 dia de folga quando a chave de 7 dias está no fim' do
     sessao(expires_at: 2.hours.from_now, refresh_expires_at: 20.hours.from_now)
 
