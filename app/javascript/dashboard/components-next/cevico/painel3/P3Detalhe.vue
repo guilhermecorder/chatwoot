@@ -19,23 +19,29 @@
 // 🧭 item 446 (01/12, ele: "a ORIGEM precisa estar em TODOS os
 // indicadores"): toda gaveta ganha o "De onde vieram" (P3Origem): por fonte
 // ou caixa, quantas pessoas e a taxa de cada fonte.
+// 🔗 item 451 (02/12, ele: barra horizontal "eu odeio… no máximo 5% das
+// vezes"; "subiu X%… isso não me interessa"): o "Agora × antes" e o "Quanto
+// demorou" viram COLUNAS EM PÉ (P3Colunas), os anéis mostram só o "antes" e
+// some a lista de subiu/caiu. A turma da cirurgia (consultas_tm…) busca a
+// origem nas chaves novas do servidor (etapaDaOrigem / taxasOrigemTurma).
 import { computed, ref, watch } from 'vue';
 import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
 import FunnelSteps from 'dashboard/components-next/cevico/FunnelSteps.vue';
-import HBars from 'dashboard/components-next/cevico/HBars.vue';
 import {
   aneisDoBloco,
+  etapaDaOrigem,
   formatarDias,
+  formatarTaxa,
   semNumeros,
+  taxasOrigemTurma,
   NOTA_TAXA,
-  textoVariacao,
-  GRADIENTE_BARRA,
 } from 'dashboard/helper/cevicoPainel3Funil';
 import {
   taxasDaGavetaOrigem,
   taxasDoBlocoOrigem,
 } from 'dashboard/helper/cevicoOrigem';
 import P3Anel from './P3Anel.vue';
+import P3Colunas from './P3Colunas.vue';
 import P3Donut from './P3Donut.vue';
 import P3Origem from './P3Origem.vue';
 
@@ -55,7 +61,7 @@ const props = defineProps({
 
 const n = v =>
   v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR');
-const tv = v => textoVariacao(v);
+const antesDe = a => (a.anterior === null ? '' : formatarTaxa(a.anterior));
 
 const rotuloBase = computed(
   () => props.journey?.comparacao?.rotulo || 'período anterior'
@@ -75,12 +81,9 @@ const degraus = computed(() =>
   }))
 );
 
-// barras em gradiente (o kit aceita um gradiente como cor)
-const SERIES_DUO = [
-  { label: 'Agora', color: GRADIENTE_BARRA.azul },
-  { label: 'Antes', color: GRADIENTE_BARRA.cinza },
-];
-const SERIE_UMA = [{ label: 'Pessoas', color: GRADIENTE_BARRA.azul }];
+// colunas em pé: agora × antes, ou uma série só
+const SERIES_DUO = [{ label: 'Agora' }, { label: 'Antes' }];
+const SERIE_UMA = [{ label: 'Pessoas' }];
 
 // ── a linha escolhida pelas pílulas (etapa ou bloco) ──
 const aneisBloco = computed(() => aneisDoBloco(props.bloco));
@@ -138,11 +141,18 @@ const notasAneis = computed(() => {
   return [...proprias, ...periodo];
 });
 
-// 🧭 item 446: as taxas que o "De onde vieram" abre por fonte
+// 🧭 item 446: as taxas que o "De onde vieram" abre por fonte (item 451: a
+// turma da cirurgia tem as suas, nas chaves novas do servidor)
 const taxasOrigem = computed(() => {
+  const chaveBloco = props.tile ? props.blocoKey : props.bloco?.key;
+  const turma = taxasOrigemTurma(chaveBloco, props.tile?.chave || '');
+  if (turma) return turma;
   if (props.tile) return taxasDaGavetaOrigem(props.blocoKey, props.tile.chave);
   return props.bloco ? taxasDoBlocoOrigem(props.bloco.key) : [];
 });
+const etapaOrigem = computed(() =>
+  props.tile ? etapaDaOrigem(props.tile.chave) : ''
+);
 
 // "Como é contado": fechado por padrão
 const comoAberto = ref(false);
@@ -154,25 +164,9 @@ const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
   <div class="p3n-det p3g-det">
     <!-- ── UMA ETAPA: o mesmo molde da gaveta do bloco ── -->
     <template v-if="tile">
-      <section v-if="gaveta?.barras.length" class="p3n-det-sec">
+      <section v-if="gaveta?.colunas.length" class="p3n-det-sec">
         <h3 class="p3g-h">Agora × antes</h3>
-        <HBars
-          :rows="gaveta.barras"
-          :series="SERIES_DUO"
-          :label-width="9"
-          :highlight-max="false"
-        />
-        <ul class="p3g-vars">
-          <template v-for="v in gaveta.variacoes" :key="v.chave">
-            <li v-if="v.variacao.sentido !== 'sem_base'">
-              <span class="p3g-vars-rot">{{ v.rotulo }}</span>
-              <span class="p3g-var" :class="`p3g-var-${v.variacao.sentido}`">
-                <span :class="tv(v.variacao).icone" aria-hidden="true" />
-                {{ tv(v.variacao).texto }}
-              </span>
-            </li>
-          </template>
-        </ul>
+        <P3Colunas :rows="gaveta.colunas" :series="SERIES_DUO" />
       </section>
 
       <section v-if="gaveta?.aneis.length" class="p3n-det-sec">
@@ -183,7 +177,7 @@ const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
             :key="a.chave"
             :pct="a.atual"
             :rotulo="a.rotulo"
-            :variacao="a.variacao"
+            :antes="antesDe(a)"
             :title="a.dica"
             :tamanho="92"
             :espessura="9"
@@ -194,7 +188,7 @@ const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
       <P3Origem
         :origem="origem"
         :carregando="origemCarregando"
-        :etapa="tile.chave"
+        :etapa="etapaOrigem"
         :taxas="taxasOrigem"
       />
 
@@ -253,14 +247,6 @@ const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
             <span v-if="tempo.medianaAntes !== null">
               antes {{ formatarDias(tempo.medianaAntes) }}
             </span>
-            <span
-              v-if="tempo.variacao.sentido !== 'sem_base'"
-              class="p3g-var"
-              :class="`p3g-var-${tempo.variacao.sentido}`"
-            >
-              <span :class="tv(tempo.variacao).icone" aria-hidden="true" />
-              {{ tv(tempo.variacao).texto }}
-            </span>
             <span v-if="tempo.pessoas !== null">
               {{ n(tempo.pessoas) }}
               {{ tempo.pessoas === 1 ? 'pessoa' : 'pessoas' }}
@@ -269,12 +255,7 @@ const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
         </div>
         <div v-if="temFaixas" class="p3g-tempo-bloco">
           <h4 class="p3g-h4">Quanto demorou</h4>
-          <HBars
-            :rows="tempo.faixas"
-            :series="SERIE_UMA"
-            :label-width="8"
-            :highlight-max="false"
-          />
+          <P3Colunas :rows="tempo.faixas" :series="SERIE_UMA" />
         </div>
         <div v-if="tempo.chegada.length" class="p3g-tempo-bloco">
           <h4 class="p3g-h4">Quando chegou</h4>
@@ -361,7 +342,7 @@ const idComo = `p3g-como-${Math.random().toString(36).slice(2, 8)}`;
             :key="a.chave"
             :pct="a.atual"
             :rotulo="a.rotulo"
-            :variacao="a.variacao"
+            :antes="antesDe(a)"
             :tamanho="92"
             :espessura="9"
           />

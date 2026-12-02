@@ -33,12 +33,18 @@ module Crm::Acquisition::RowJson
   end
 
   # a jornada do CRM (leads → cirurgia) e o dinheiro que ela trouxe
+  # 🧭 item 451 (02/12): + taxa_agendamento = "% de agendamento a cada 100 leads"
   def crm(row)
     spend = row['spend']
     { leads: row['leads'], cpl: rates(row)['cpl'],
-      agendaram: row['booked'], custo_agendamento: rates(row)['cost_booked'],
+      agendaram: row['booked'], custo_agendamento: rates(row)['cost_booked'], taxa_agendamento: booking_rate(row),
       compareceram: row['attended'], custo_comparecimento: FONTES.per(spend, row['attended']),
       fecharam: row['closed'], operaram: row['surgeries'], receita: row['revenue'], roas: rates(row)['roas'] }
+  end
+
+  def booking_rate(row)
+    leads = row['leads'].to_f
+    leads.positive? ? (row['booked'].to_f * 100 / leads).round(1) : nil
   end
 
   def rates(row)

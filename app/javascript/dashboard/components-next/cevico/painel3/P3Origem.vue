@@ -3,21 +3,29 @@
 // TODOS os indicadores… quem veio de qual caixa de entrada"): o "De onde
 // vieram" de cada gaveta do Meu Painel 3.
 //   • chavinha Fonte | Caixa (lembrada no navegador);
-//   • quadrinho: quantas pessoas de cada fonte/caixa, barra agora × antes,
-//     o número e a parte do total (do maior para o menor; zerados apagados);
+//   • quantas pessoas de cada fonte/caixa e a parte do total;
 //   • taxas (anéis da gaveta ou a taxa do bloco): a taxa de cada fonte com
 //     "x de y", para ver qual fonte converte mais.
 // Sem os dados (endpoint fora, 403, outra lente): a seção não aparece.
 // Vive dentro do CvPainelLateral (no <body>, fora do `.p3`): cores do guia
 // (--g-*), que já mudam no escuro.
+// 🔗 item 451 (02/12, ele: barra horizontal "eu odeio"): as barras deitadas
+// por fonte viraram uma ROSCA por fonte (P3Donut: número e % na legenda) e a
+// taxa de cada fonte virou COLUNAS EM PÉ agora × antes (P3Colunas). As fontes
+// são as que o servidor mandar (6 agora: entrou "Parceiros e indicação",
+// verde-azulado com aperto de mão; "Outros" virou "Sem origem", cinza). Em
+// "Sem origem" aparecem os MOTIVOS (lista curta), quando o servidor manda.
 import { computed, ref, watch } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import { formatarTaxa } from 'dashboard/helper/cevicoPainel3Funil';
 import {
+  chaveOrigem,
   montarOrigem,
   montarTaxaOrigem,
   temOrigem,
 } from 'dashboard/helper/cevicoOrigem';
+import P3Colunas from './P3Colunas.vue';
+import P3Donut from './P3Donut.vue';
 
 const props = defineProps({
   // resposta de crm/acquisition/origin (ou null)
@@ -31,6 +39,13 @@ const props = defineProps({
 
 const n = v =>
   v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR');
+
+// item 451: cor e ícone das fontes novas (o cevicoOrigem ainda não as tem)
+const FONTE_P3 = {
+  parceiros: { cor: '#0d9488', icone: 'i-lucide-handshake' },
+  outros: { cor: '#94a3b8', icone: 'i-lucide-circle-help' },
+};
+const vestir = l => ({ ...l, ...(FONTE_P3[l.key] || {}) });
 
 // ── a chavinha Fonte | Caixa, lembrada no navegador ──
 const MODO_STORE = 'cevico_p3_origem_modo';
@@ -63,7 +78,35 @@ const contagem = computed(() =>
     ? montarOrigem(props.origem, props.etapa, modo.value)
     : null
 );
-const parteTexto = l => (l.parte === null ? '' : formatarTaxa(l.parte));
+const fatias = computed(() =>
+  (contagem.value?.linhas || []).map(vestir).map(l => ({
+    key: l.key,
+    label: l.rotulo,
+    value: l.valor,
+    color: l.cor,
+  }))
+);
+
+// ── "Sem origem": por que ficou sem fonte (só na visão por fonte) ──
+const motivos = computed(() => {
+  if (modo.value !== 'fonte' || !props.etapa || !temOrigem(props.origem))
+    return [];
+  const e = props.origem.etapas[chaveOrigem(props.etapa) || props.etapa];
+  return (Array.isArray(e?.motivos) ? e.motivos : [])
+    .map(m => ({
+      key: m.key,
+      rotulo: m.label || m.key,
+      valor: Number(m.valor) || 0,
+    }))
+    .filter(m => m.valor > 0)
+    .sort((x, y) => y.valor - x.valor)
+    .slice(0, 6);
+});
+const rotuloSemOrigem = computed(
+  () =>
+    (props.origem?.fontes || []).find(f => f?.key === 'outros')?.label ||
+    'Sem origem'
+);
 
 // ── a taxa de cada fonte ──
 const taxasOk = computed(() =>
@@ -96,17 +139,26 @@ const porTaxa = computed(() =>
       )
     : null
 );
+const SERIES_TAXA = [{ label: 'Agora' }, { label: 'Antes' }];
+const colunasTaxa = computed(() =>
+  (porTaxa.value?.linhas || []).map(vestir).map(l => ({
+    key: l.key,
+    label: l.rotulo,
+    values: [l.atual, l.anterior],
+    color: l.cor,
+    icon: l.icone,
+    sub: `${n(l.para)} de ${n(l.de)}`,
+    hint: `${l.rotulo}: ${formatarTaxa(l.atual)} (${n(l.para)} de ${n(
+      l.de
+    )}) · antes ${formatarTaxa(l.anterior)}`,
+  }))
+);
 
 const mostrar = computed(
   () =>
     props.carregando ||
     (temOrigem(props.origem) && (!!contagem.value || !!porTaxa.value))
 );
-
-const tituloLinha = l =>
-  `${l.rotulo}: ${n(l.valor)} agora · ${n(l.anterior)} antes`;
-const tituloTaxa = l =>
-  `${l.rotulo}: ${formatarTaxa(l.atual)} (${n(l.para)} de ${n(l.de)}) · antes ${formatarTaxa(l.anterior)}`;
 </script>
 
 <template>
@@ -130,60 +182,40 @@ const tituloTaxa = l =>
     </div>
 
     <div v-if="carregando" class="p3o-esqueleto">
-      <SkeletonPiece v-for="i in 5" :key="i" variant="line" :order="i" />
+      <SkeletonPiece variant="block" class="p3o-esqueleto-roda" />
+      <SkeletonPiece v-for="i in 3" :key="i" variant="line" :order="i" />
     </div>
 
     <template v-else>
-      <!-- quantas pessoas de cada fonte/caixa -->
+      <!-- quantas pessoas de cada fonte/caixa: a rosca -->
       <div v-if="contagem" class="p3o-bloco">
-        <p class="p3o-legenda" aria-hidden="true">
-          <span class="p3o-leg"><i class="p3o-leg-agora" />agora</span>
-          <span class="p3o-leg"><i class="p3o-leg-antes" />antes</span>
+        <P3Donut
+          :slices="fatias"
+          :size="132"
+          :thickness="15"
+          unit="pessoas"
+          empty-text="Ninguém no período"
+        />
+        <p v-if="contagem.anterior !== null" class="p3o-antes">
+          antes {{ n(contagem.anterior) }} pessoas
         </p>
-        <p v-if="contagem.vazio" class="p3o-vazio" role="status">
-          Ninguém no período
-        </p>
-        <ul class="p3o-linhas">
-          <li
-            v-for="l in contagem.linhas"
-            :key="l.key"
-            class="p3o-linha"
-            :class="{ 'p3o-zero': l.zero }"
-            :title="tituloLinha(l)"
-          >
-            <span class="p3o-rot">
-              <span
-                class="p3o-ico"
-                :class="l.icone"
-                :style="{ color: l.cor }"
-                aria-hidden="true"
-              />
-              <span class="p3o-nome">{{ l.rotulo }}</span>
-            </span>
-            <span class="p3o-barras" aria-hidden="true">
-              <span class="p3o-calha">
-                <span
-                  class="p3o-barra"
-                  :style="{ width: `${l.largura}%`, background: l.gradiente }"
-                />
-              </span>
-              <span class="p3o-calha p3o-calha-antes">
-                <span
-                  class="p3o-barra p3o-barra-antes"
-                  :style="{ width: `${l.larguraAntes}%` }"
-                />
-              </span>
-            </span>
-            <span class="p3o-num">
-              <b>{{ n(l.valor) }}</b>
-              <small>{{ parteTexto(l) }}</small>
-            </span>
-            <span class="sr-only">antes {{ n(l.anterior) }}</span>
-          </li>
-        </ul>
+
+        <!-- por que ficou sem origem -->
+        <div v-if="motivos.length" class="p3o-motivos">
+          <h4 class="p3g-h4 p3o-h4">
+            <span class="i-lucide-circle-help" aria-hidden="true" />
+            {{ rotuloSemOrigem }}: por quê
+          </h4>
+          <ul class="p3o-motivos-lista">
+            <li v-for="m in motivos" :key="m.key">
+              <span>{{ m.rotulo }}</span>
+              <b>{{ n(m.valor) }}</b>
+            </li>
+          </ul>
+        </div>
       </div>
 
-      <!-- a taxa de cada fonte/caixa -->
+      <!-- a taxa de cada fonte/caixa: colunas em pé -->
       <div v-if="porTaxa" class="p3o-bloco">
         <h4 class="p3g-h4 p3o-h4">Quem converte mais</h4>
         <div
@@ -204,44 +236,15 @@ const tituloTaxa = l =>
           </button>
         </div>
         <p v-else class="p3o-taxa-nome">{{ taxaDaVez.rotulo }}</p>
-        <ul class="p3o-linhas">
-          <li
-            v-for="l in porTaxa.linhas"
-            :key="l.key"
-            class="p3o-linha"
-            :class="{ 'p3o-zero': l.semBase }"
-            :title="tituloTaxa(l)"
-          >
-            <span class="p3o-rot">
-              <span
-                class="p3o-ico"
-                :class="l.icone"
-                :style="{ color: l.cor }"
-                aria-hidden="true"
-              />
-              <span class="p3o-nome">{{ l.rotulo }}</span>
-            </span>
-            <span class="p3o-barras" aria-hidden="true">
-              <span class="p3o-calha">
-                <span
-                  class="p3o-barra"
-                  :style="{ width: `${l.largura}%`, background: l.gradiente }"
-                />
-              </span>
-              <span class="p3o-calha p3o-calha-antes">
-                <span
-                  class="p3o-barra p3o-barra-antes"
-                  :style="{ width: `${l.larguraAntes}%` }"
-                />
-              </span>
-            </span>
-            <span class="p3o-num">
-              <b>{{ l.semBase ? '—' : formatarTaxa(l.atual) }}</b>
-              <small>{{ n(l.para) }} de {{ n(l.de) }}</small>
-            </span>
-            <span class="sr-only">antes {{ formatarTaxa(l.anterior) }}</span>
-          </li>
-        </ul>
+        <div class="p3o-colunas">
+          <P3Colunas
+            :rows="colunasTaxa"
+            :series="SERIES_TAXA"
+            :format="formatarTaxa"
+            :height="140"
+            empty-text="Sem base no período"
+          />
+        </div>
       </div>
     </template>
   </section>
@@ -258,7 +261,7 @@ const tituloTaxa = l =>
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .p3o .p3o-topo .p3o-h {
   margin: 0;
@@ -311,180 +314,94 @@ const tituloTaxa = l =>
   flex-direction: column;
   gap: 12px;
 }
+.p3o-esqueleto-roda {
+  width: 132px;
+  height: 132px;
+  border-radius: 9999px;
+}
+.p3o-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
 .p3o-bloco + .p3o-bloco {
-  margin-top: 22px;
+  margin-top: 26px;
 }
 .p3o .p3o-bloco .p3o-h4 {
-  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
 }
 .p3o-taxa-nome {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--g-texto-2, #4b5563);
 }
-/* legenda: a barra grossa é agora, a fina cinza é antes */
-.p3o-legenda {
-  display: flex;
-  gap: 14px;
-  margin: 0 0 8px;
-  font-size: 11px;
-  color: var(--g-texto-3, #6b7280);
-}
-.p3o-leg {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.p3o-leg i {
-  display: inline-block;
-  width: 16px;
-  border-radius: 9999px;
-}
-.p3o-leg-agora {
-  height: 8px;
-  background: linear-gradient(90deg, #2563eb, #7c3aed, #db2777);
-}
-.p3o-leg-antes {
-  height: 4px;
-  background: linear-gradient(90deg, #e2e8f0, #94a3b8);
-}
-.p3o-vazio {
-  margin: 0 0 6px;
+.p3o-antes {
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--g-texto-3, #6b7280);
 }
-.p3o-linhas {
+.p3o-colunas {
+  overflow-x: auto;
+}
+/* "Sem origem: por quê": lista curta com o número à direita */
+.p3o-motivos {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgb(100 116 139 / 0.07);
+  border: 1px solid rgb(100 116 139 / 0.16);
+}
+.p3o-motivos-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-/* uma linha: ícone + nome | barras | número */
-.p3o-linha {
-  display: grid;
-  grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 6px 8px;
-  border-radius: 12px;
-  transition:
-    background 0.15s ease,
-    opacity 0.15s ease;
-}
-.p3o-linha:hover {
-  background: rgb(37 99 235 / 0.06);
-}
-.p3o-zero {
-  opacity: 0.45;
-}
-.p3o-rot {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.p3o-ico {
-  flex: none;
-  font-size: 15px;
-}
-.p3o-nome {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.p3o-motivos-lista li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   font-size: 12.5px;
-  font-weight: 600;
+  line-height: 1.3;
   color: var(--g-texto, #111827);
 }
-.p3o-barras {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.p3o-motivos-lista span {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
-.p3o-calha {
-  display: block;
-  height: 10px;
-  border-radius: 9999px;
-  background: rgb(37 99 235 / 0.07);
-  overflow: hidden;
-}
-.p3o-calha-antes {
-  height: 5px;
-  background: rgb(100 116 139 / 0.08);
-}
-.p3o-barra {
-  display: block;
-  height: 100%;
-  border-radius: 9999px;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45);
-  transition: width 0.35s ease;
-}
-.p3o-barra-antes {
-  background: linear-gradient(90deg, #e2e8f0, #94a3b8);
-  box-shadow: none;
-}
-.p3o-num {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  min-width: 3.6rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-}
-.p3o-num b {
-  font-size: 15px;
+.p3o-motivos-lista b {
   font-weight: 800;
-  color: var(--g-texto, #111827);
-}
-.p3o-num small {
-  font-size: 11px;
-  font-weight: 600;
   white-space: nowrap;
-  color: var(--g-texto-3, #6b7280);
-}
-/* gaveta estreita (celular): nome em cima, barras e número embaixo */
-@container (max-width: 360px) {
-  .p3o-linha {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .p3o-rot {
-    grid-column: 1 / -1;
-  }
+  font-variant-numeric: tabular-nums;
 }
 /* escuro */
-:global(.dark) .p3o-seg {
+:global(.dark .p3o-seg) {
   background: rgb(255 255 255 / 0.06);
   border-color: rgb(255 255 255 / 0.12);
 }
-:global(.dark) .p3o-seg-item[aria-pressed='true'] {
+:global(.dark .p3o-seg-item[aria-pressed='true']) {
   color: #fff;
   background: rgb(255 255 255 / 0.16);
   box-shadow: none;
 }
-:global(.dark) .p3o-linha:hover {
-  background: rgb(255 255 255 / 0.05);
-}
-:global(.dark) .p3o-calha {
-  background: rgb(255 255 255 / 0.07);
-}
-:global(.dark) .p3o-calha-antes {
-  background: rgb(255 255 255 / 0.05);
-}
-:global(.dark) .p3o-barra {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2);
-}
-:global(.dark) .p3o-barra-antes {
-  background: linear-gradient(90deg, #475569, #94a3b8);
+:global(.dark .p3o-motivos) {
+  background: rgb(255 255 255 / 0.04);
+  border-color: rgb(255 255 255 / 0.1);
 }
 @media (prefers-reduced-motion: reduce) {
-  .p3o-seg-item,
-  .p3o-linha,
-  .p3o-barra {
+  .p3o-seg-item {
     transition: none;
   }
 }

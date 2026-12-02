@@ -227,6 +227,52 @@ RSpec.describe Crm::JourneyService do
     expect(lag[:serie_media].size).to eq(payload[:rotulos].size)
   end
 
+  # 🩺 item 451 (02/12): "os números não fecham" — cada bloco segue a MESMA turma e a
+  # atividade do período vem à parte, com a conversão de uma etapa para a outra
+  describe 'funil que fecha' do
+    it 'agenda: as mesmas avaliações, com o cruzamento confirmou × veio, e as taxas fecham', :aggregate_failures do
+      agenda = journey[:funil][:agenda]
+
+      expect(agenda).to include(avaliacoes: 2, confirmaram: 1, compareceram: 1, faltaram: 1, sem_registro: 0,
+                                confirmou_veio: 1, confirmou_faltou: 0, veio_sem_confirmar: 0, faltou_sem_confirmar: 1)
+      expect(agenda[:compareceram] + agenda[:faltaram] + agenda[:sem_registro]).to eq(agenda[:avaliacoes])
+      expect(agenda[:taxas]).to eq(confirmacao: 50.0, comparecimento_agendados: 50.0, comparecimento_confirmados: 100.0,
+                                   falta_agendados: 50.0, falta_confirmados: 0.0)
+    end
+
+    it 'contato e cirurgia (turma), atividade à parte e o período anterior', :aggregate_failures do
+      funil = journey[:funil]
+
+      expect(funil[:contato]).to include(chegaram: 2, conversaram: 2, orcamento: 1, agendaram: 2)
+      expect(funil[:contato][:taxas]).to eq(orcamento_por_contato: 50.0, agendamento_por_orcamento: 100.0, agendamento_por_contato: 100.0)
+      # Ana veio com indicação e tem a cirurgia marcada (daqui a 5 dias): fechou, ainda não operou
+      expect(funil[:cirurgia]).to include(consultas: 1, indicacao: 1, sem_indicacao: 0, sem_registro: 0, fecharam: 1, operaram: 0)
+      expect(funil[:cirurgia][:taxas]).to eq(indicacao_por_consulta: 100.0, fechamento_por_indicacao: 100.0,
+                                             fechamento_por_consulta: 100.0, cirurgia_por_fechamento: 0.0)
+      expect(funil[:atividade].keys).to eq(%i[cirurgias cirurgias_marcadas indicacoes])
+      expect(funil[:atividade][:cirurgias_marcadas]).to include(valor: 1, anterior: 0)
+      expect(funil[:atividade][:indicacoes][:serie].size).to eq(7)
+      expect(funil[:anterior][:cirurgia]).to include(consultas: 1, indicacao: 0, fecharam: 0) # o Caio, semana passada
+      expect(funil[:anterior][:agenda]).to include(avaliacoes: 1, compareceram: 1)
+    end
+
+    it 'etapas_turma no formato das etapas da avaliação, sem mudar o resto', :aggregate_failures do
+      payload = journey
+      turma = payload[:etapas_turma]
+
+      expect(turma.pluck(:key)).to eq(%w[consultas_tm indicacao_tm fecharam_tm operaram_tm])
+      expect(turma.to_h { |e| [e[:key], [e[:valor], e[:anterior]]] })
+        .to eq('consultas_tm' => [1, 1], 'indicacao_tm' => [1, 0], 'fecharam_tm' => [1, 0], 'operaram_tm' => [0, 0])
+      expect(turma.first.keys).to include(:label, :medida, :icon, :formula, :serie, :serie_anterior)
+      expect(turma.first[:valor]).to eq(payload[:etapas_avaliacao].find { |e| e[:key] == 'compareceram_av' }[:valor])
+      expect(payload[:etapas].pluck(:key)).not_to include('consultas_tm')
+    end
+
+    it 'no úteis × fim de semana não há período anterior' do
+      expect(journey(days: 'versus')[:funil][:anterior]).to be_nil
+    end
+  end
+
   it 'período longo vira balde por mês' do
     payload = described_class.new(account: account, since: (now - 200.days).beginning_of_day, until_at: until_at).call
 

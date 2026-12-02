@@ -1,15 +1,26 @@
 <script setup>
-// 🧭 item 448 — FUNIL POR FONTE (sanfona própria). Um cartão por fonte que
-// aparece (e o total na frente): as etapas com gente viram barras
-// arredondadas CENTRALIZADAS, do tamanho da etapa (o funil afinando), com o
-// número e quanto da entrada chegou até ali. Etapa com zero some; fonte com
-// menos de 2 etapas não ganha funil (sem nenhum, a página nem monta).
-// O agendamento (a conversão principal) vem marcado com estrela + palavra.
-// Dados: funilDaFonte (helper).
-import { computed } from 'vue';
+// 🧭 item 448 → 451 — FUNIL POR FONTE (sanfona própria).
+// 🧭 item 451 (02/12), ele: barra horizontal "eu odeio… só ocupa espaço";
+// no lugar, "gráfico com vários indicadores em que eu escolho qual ver";
+// barra vertical pode entrar como contraponto. Então: UM gráfico com chips
+// para ESCOLHER o indicador (as 9 etapas da jornada + o que aconteceu no
+// período) e comparar as fontes:
+//   • colunas VERTICAIS arredondadas, uma por fonte, com o número em cima
+//     (altura contra a maior fonte);
+//   • embaixo, um anel por fonte com a CONVERSÃO daquela etapa ("44% das
+//     avaliações"); etapa sem conversão (ex.: Novos contatos) mostra a parte
+//     da fonte no total.
+// Dados: funilComparado / indicadoresFunil (helper).
+import { ref, computed } from 'vue';
+import P3Anel from 'dashboard/components-next/cevico/painel3/P3Anel.vue';
 import AqSecao from './AqSecao.vue';
 import { clarear } from 'dashboard/helper/cevicoPainel3Funil';
-import { TOTAL_INFO, funilDaFonte } from 'dashboard/helper/cevicoAquisicao';
+import {
+  ETAPA_CHAVE,
+  GRUPOS,
+  funilComparado,
+  indicadoresFunil,
+} from 'dashboard/helper/cevicoAquisicao';
 
 const props = defineProps({
   board: { type: Object, default: null },
@@ -17,12 +28,23 @@ const props = defineProps({
   fontes: { type: Array, default: () => [] },
 });
 
-const funis = computed(() =>
-  [TOTAL_INFO, ...props.fontes]
-    .map(f => ({ ...f, passos: funilDaFonte(props.board, f.key) }))
-    .filter(f => f.passos.length)
+const escolhido = ref(ETAPA_CHAVE);
+const indicadores = computed(() => indicadoresFunil(props.board));
+const grupos = computed(() =>
+  [
+    ...GRUPOS,
+    { key: 'atividade', label: 'No período', icone: 'i-lucide-activity' },
+  ]
+    .map(g => ({
+      ...g,
+      itens: indicadores.value.filter(i => i.grupo === g.key),
+    }))
+    .filter(g => g.itens.length)
 );
-const fundo = cor => `linear-gradient(90deg, ${clarear(cor, 0.45)}, ${cor})`;
+const f = computed(() =>
+  funilComparado(props.board, props.fontes, escolhido.value)
+);
+const fundo = cor => `linear-gradient(180deg, ${clarear(cor, 0.45)}, ${cor})`;
 </script>
 
 <template>
@@ -30,169 +52,290 @@ const fundo = cor => `linear-gradient(90deg, ${clarear(cor, 0.45)}, ${cor})`;
   <AqSecao
     id="funil"
     titulo="Funil por fonte"
-    subtitulo="Onde cada fonte perde gente."
-    icone="i-lucide-filter"
+    subtitulo="Escolha a etapa e compare as fontes."
+    icone="i-lucide-chart-column"
   >
-    <div class="aq-fn-grade">
-      <article
-        v-for="f in funis"
-        :key="f.key"
-        class="p3-vidro aq-fn"
-        :style="{ '--aq-c': f.cor }"
-        :aria-label="`Funil: ${f.label}`"
+    <div class="aq-fn-chips">
+      <div
+        v-for="g in grupos"
+        :key="g.key"
+        class="aq-fn-chips-grupo"
+        role="group"
+        :aria-label="g.label"
       >
-        <header class="aq-fn-cab">
-          <span class="aq-bola" aria-hidden="true">
-            <span :class="f.icone" />
-          </span>
-          <h3 class="aq-fn-nome">{{ f.label }}</h3>
-        </header>
-        <ol class="aq-fn-passos">
-          <li
-            v-for="p in f.passos"
-            :key="p.key"
-            class="aq-fn-passo"
-            :class="{ 'aq-fn-chave': p.chave }"
+        <span class="aq-fn-chips-t">
+          <span :class="g.icone" aria-hidden="true" />
+          {{ g.label }}
+        </span>
+        <span class="aq-fn-chips-lista">
+          <button
+            v-for="i in g.itens"
+            :key="i.key"
+            type="button"
+            class="aq-chip"
+            :aria-pressed="f?.indicador.key === i.key"
+            @click="escolhido = i.key"
           >
-            <span class="aq-fn-rot">
-              <span :class="p.icone" aria-hidden="true" />
-              {{ p.label }}
-              <span v-if="p.chave" class="aq-fn-estrela">
-                <span class="i-lucide-star" aria-hidden="true" />
-                principal
-              </span>
-            </span>
-            <span class="aq-fn-trilho" aria-hidden="true">
+            <span :class="i.icone" aria-hidden="true" />
+            {{ i.label }}
+          </button>
+        </span>
+      </div>
+    </div>
+
+    <section
+      v-if="f"
+      class="p3-vidro aq-fn-cartao"
+      :aria-label="`${f.indicador.label} por fonte`"
+    >
+      <header class="aq-fn-cab">
+        <h3 class="aq-fn-titulo">
+          <span :class="f.indicador.icone" aria-hidden="true" />
+          {{ f.indicador.label }}
+        </h3>
+        <p class="aq-fn-total">
+          Total <b>{{ f.totalTexto }}</b>
+          <template v-if="f.taxaTotal">
+            · <b>{{ f.taxaTotal.texto }}</b> {{ f.taxaTotal.frase }}
+          </template>
+        </p>
+      </header>
+
+      <p v-if="!fontes.length" class="aq-mudo m-0">Nenhuma fonte escolhida.</p>
+      <template v-else>
+        <!-- colunas verticais por fonte -->
+        <ol class="aq-fn-colunas" :aria-label="f.indicador.label">
+          <li
+            v-for="c in f.colunas"
+            :key="c.key"
+            class="aq-fn-col"
+            :style="{ '--aq-c': c.cor }"
+          >
+            <b class="aq-fn-col-num">{{ c.texto }}</b>
+            <span class="aq-fn-col-trilho" aria-hidden="true">
               <span
-                :style="{ width: `${p.largura}%`, background: fundo(f.cor) }"
+                class="aq-fn-col-barra"
+                :style="{ height: `${c.altura}%`, background: fundo(c.cor) }"
               />
             </span>
-            <span class="aq-fn-nums">
-              <b>{{ p.texto }}</b>
-              <small v-if="p.pct" :title="`${p.pct} de quem chegou`">
-                {{ p.pct }}
-              </small>
+            <span class="aq-fn-col-nome">
+              <span class="aq-bola aq-fn-bola" aria-hidden="true">
+                <span :class="c.icone" />
+              </span>
+              <span class="aq-fn-col-rot">{{ c.label }}</span>
             </span>
           </li>
         </ol>
-      </article>
-    </div>
+
+        <!-- a conversão daquela etapa, por fonte -->
+        <div class="aq-fn-aneis-cab">
+          <span class="aq-rot">
+            <span class="i-lucide-gauge" aria-hidden="true" />
+            {{ f.conversao ? 'Conversão' : 'Parte no total' }}:
+            {{ f.legenda }}
+          </span>
+        </div>
+        <ul class="aq-fn-aneis">
+          <li
+            v-for="c in f.colunas"
+            :key="c.key"
+            class="aq-fn-anel"
+            :style="{ '--aq-c': c.cor }"
+          >
+            <P3Anel
+              :pct="c.pct"
+              :tamanho="84"
+              :espessura="9"
+              :descricao="`${c.label}, ${f.legenda}`"
+            />
+            <span class="aq-fn-anel-nome">
+              <span class="aq-bola aq-fn-bola" aria-hidden="true">
+                <span :class="c.icone" />
+              </span>
+              {{ c.label }}
+            </span>
+          </li>
+        </ul>
+      </template>
+    </section>
   </AqSecao>
 </template>
 
 <style scoped>
-.aq-fn-grade {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+.aq-fn-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  margin-bottom: 20px;
 }
-.cv-page.p3 .p3-vidro.aq-fn {
+.aq-fn-chips-grupo {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px;
-  border-radius: 24px;
-  border-top: 4px solid var(--aq-c);
+  gap: 8px;
+  min-width: 0;
+}
+.aq-fn-chips-t {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--p3-tinta-2);
+}
+.aq-fn-chips-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cv-page.p3 .p3-vidro.aq-fn-cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  padding: 22px;
+  border-radius: 26px;
+}
+@media (max-width: 479px) {
+  .cv-page.p3 .p3-vidro.aq-fn-cartao {
+    padding: 16px 12px;
+  }
 }
 .aq-fn-cab {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
 }
-.aq-fn-nome {
+.aq-fn-titulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.1rem;
   font-weight: 800;
   color: var(--p3-tinta);
 }
-.aq-fn-passos {
+.aq-fn-total {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--p3-tinta-2);
+}
+.aq-fn-total b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3-tinta);
+}
+
+/* colunas verticais arredondadas */
+.aq-fn-colunas {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(6px, 2vw, 24px);
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+}
+.aq-fn-col {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.aq-fn-col-num {
+  font-size: clamp(0.9rem, 0.75rem + 0.6vw, 1.2rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--p3-tinta);
+}
+.aq-fn-col-trilho {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  max-width: 72px;
+  height: 200px;
+  border-radius: 16px;
+  background: rgb(var(--p3-azul-rgb) / 0.05);
+}
+.aq-fn-col-barra {
+  display: block;
+  width: 100%;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: height 0.4s ease;
+}
+.aq-fn-col-nome,
+.aq-fn-anel-nome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--p3-tinta-2);
+}
+.aq-fn-col-rot {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.aq-fn-bola {
+  width: 22px;
+  height: 22px;
+}
+.aq-fn-aneis-cab {
+  padding-top: 16px;
+  border-top: 1px dashed rgb(var(--p3-azul-rgb) / 0.22);
+}
+.aq-fn-aneis {
+  display: grid;
+  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
 }
-.aq-fn-passo {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'rot nums'
-    'trilho trilho';
-  align-items: baseline;
-  gap: 4px 10px;
-}
-.aq-fn-rot {
-  grid-area: rot;
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--p3-tinta-2);
-}
-.aq-fn-nums {
-  grid-area: nums;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.aq-fn-nums b {
-  font-size: 1.05rem;
-  font-weight: 800;
-  color: var(--p3-tinta);
-}
-.aq-fn-nums small {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--p3-tinta-2);
-}
-.aq-fn-trilho {
-  grid-area: trilho;
+.aq-fn-anel {
   display: flex;
-  justify-content: center;
-  height: 14px;
-  border-radius: 9999px;
-  background: rgb(var(--p3-azul-rgb) / 0.07);
-}
-.aq-fn-trilho > span {
-  display: block;
-  height: 100%;
-  border-radius: 9999px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
-  transition: width 0.4s ease;
-}
-.aq-fn-chave .aq-fn-rot,
-.aq-fn-chave .aq-fn-nums b {
-  color: var(--p3-tinta);
-}
-.aq-fn-chave .aq-fn-trilho {
-  height: 18px;
-}
-.aq-fn-estrela {
-  display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 1px 7px;
-  border-radius: 9999px;
-  font-size: 0.64rem;
-  font-weight: 800;
-  color: #fff;
-  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+  gap: 8px;
+  min-width: 0;
 }
-:global(.dark .aq-fn-rot),
-:global(.dark .aq-fn-nums small) {
+@media (max-width: 479px) {
+  .aq-fn-col-trilho {
+    height: 160px;
+  }
+  .aq-fn-col-rot {
+    font-size: 0.64rem;
+  }
+}
+:global(.dark .aq-fn-chips-t),
+:global(.dark .aq-fn-total),
+:global(.dark .aq-fn-col-nome),
+:global(.dark .aq-fn-anel-nome) {
   color: #cbd5e1;
 }
-:global(.dark .aq-fn-trilho) {
-  background: rgba(255, 255, 255, 0.07);
+:global(.dark .aq-fn-col-trilho) {
+  background: rgba(255, 255, 255, 0.05);
+}
+:global(.dark .aq-fn-aneis-cab) {
+  border-top-color: rgba(255, 255, 255, 0.16);
 }
 @media (prefers-reduced-motion: reduce) {
-  .aq-fn-trilho > span {
+  .aq-fn-col-barra {
     transition: none;
   }
 }

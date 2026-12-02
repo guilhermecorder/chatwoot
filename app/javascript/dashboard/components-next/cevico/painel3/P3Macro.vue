@@ -1,46 +1,40 @@
 <script setup>
 // 🧊 item 438 — MACROINDICADORES do Meu Painel 3: o resumo para bater o olho.
-// 📊 retorno dele de 30/11 ("você colocou só texto e não colocou os
-// dashboards que eu pedi… pequenos gráficos, dashboards, gráfico de linha,
-// coisa para ter noção mesmo"): cada cartão virou um pequeno painel, com o
-// mínimo de palavras, em três zonas (empilham na tela estreita):
-//   1. a taxa grande num ANEL (ou "Sem base");
-//   2. barras agora × antes por etapa e, embaixo, a LINHA da etapa final;
-//   3. o dinheiro em gráfico: "Quanto gastamos" = rosca por fonte com o total
-//      no miolo; "Quanto custou cada" = barras curtas com o valor na ponta.
-// Quem não vê dinheiro (ou o Financeiro não respondeu) não vê a zona 3: as
-// outras duas ocupam a largura, sem cadeado nem aviso. Embaixo, a satisfação
-// do pós-operatório.
-// 💎 item 442: barras em gradiente, donut com gradiente e vidro (P3Donut).
+// 📊 retorno dele de 30/11 ("pequenos gráficos, dashboards, gráfico de
+// linha, coisa para ter noção mesmo"): cada cartão é um pequeno painel, com o
+// mínimo de palavras, em três zonas (empilham na tela estreita).
+// 💎 item 442: anel e donut com gradiente e vidro (P3Anel, P3Donut).
+// 🔗 item 451 (02/12, ele: barra horizontal "eu odeio… só ocupa espaço… no
+// máximo 5% das vezes"; "menos número solto e mais gráfico"; "subiu X%…
+// isso não me interessa"): ZERO barra deitada.
+//   1. a taxa grande num ANEL, com o "antes" discreto (sem seta);
+//   2. UM gráfico de linha com eixo e escala e CHIPS para ele escolher o
+//      indicador, o total do escolhido em destaque e os anéis pequenos da
+//      conversão entre as etapas (P3LinhaEscolha). Os números são os MESMOS
+//      dos blocos de cima (montarMacro lê montarBloco);
+//   3. o dinheiro sem barras: "Quanto gastamos" (rosca), custo por lead por
+//      canal e "Quanto custou cada" em quadradinhos com número e respiro, e o
+//      retorno com investido e faturado em quadradinhos.
 // A zona 3 é o ÚNICO lugar do Painel 3 com valor em R$ (GET
-// crm/acquisition_cost): só aparece com o nó `cifrao` (podeVerDinheiro). Estilo em _cevico-painel3-graficos.scss (p3g-*).
-// 🧱 item 442 (30/11 noite, ele: "ou a gente enquadra melhor, ou adiciona um
-// pouco mais de informação"): a coluna do dinheiro terminava cedo e sobrava
-// um buraco. Ganhou um SEGUNDO cartão com o que o Financeiro já manda:
-//   • Do contato à consulta: "Custo por lead" Google × Meta, com a média;
-//   • Da consulta à cirurgia: "Investido × faturado" e o retorno (3,2×).
-// O anel fica no meio da altura do bloco e as linhas usam o eixo com 50% de
-// folga acima do maior número.
+// crm/acquisition_cost): só aparece com o nó `cifrao` (podeVerDinheiro).
+// Quem não vê dinheiro (ou o Financeiro não respondeu) não vê a zona 3: as
+// outras duas ocupam a largura, sem cadeado nem aviso. Embaixo, a satisfação.
 import { computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
-import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
-import HBars from 'dashboard/components-next/cevico/HBars.vue';
 import {
   montarMacro,
   custosGasto,
   custosPorEtapa,
   formatarDinheiro,
-  barrasAgoraAntes,
+  formatarTaxa,
   fatiasGasto,
-  barrasCusto,
   custoPorLeadCanal,
   retornoDoGasto,
   formatarVezes,
-  semNumeros,
-  GRADIENTE_BARRA,
 } from 'dashboard/helper/cevicoPainel3Funil';
 import P3Anel from './P3Anel.vue';
 import P3Donut from './P3Donut.vue';
+import P3LinhaEscolha from './P3LinhaEscolha.vue';
 import P3Satisfacao from './P3Satisfacao.vue';
 
 const props = defineProps({
@@ -59,24 +53,14 @@ const TITULO_CUSTOS = {
   gasto: 'Quanto gastamos',
   porEtapa: 'Quanto custou cada',
 };
-const SERIES_DUO = [
-  { label: 'Agora', color: GRADIENTE_BARRA.azul },
-  { label: 'Antes', color: GRADIENTE_BARRA.cinza },
-];
+const ROTULO_CUSTO = {
+  por_lead: 'Por lead',
+  por_agendamento: 'Por agendamento',
+  por_cirurgia: 'Por cirurgia',
+};
 const dinheiro = v => formatarDinheiro(v);
-const SERIE_CUSTO = [
-  { label: 'Custo', color: GRADIENTE_BARRA.azul, format: dinheiro },
-];
-const SERIE_VALOR = [
-  { label: 'Valor', color: GRADIENTE_BARRA.azul, format: dinheiro },
-];
 
-const referenciaLead = media =>
-  media === null
-    ? null
-    : { value: media, label: 'média', color: 'var(--p3-tinta, #0f172a)' };
-
-const linhas = computed(() =>
+const paineis = computed(() =>
   montarMacro(props.journey).map(m => {
     const custos =
       m.custos === 'gasto'
@@ -84,16 +68,40 @@ const linhas = computed(() =>
         : custosPorEtapa(props.custo, props.journey, {
             fonteCevico: props.fonteCevico,
           });
+    const porLead =
+      m.custos === 'gasto' ? custoPorLeadCanal(props.custo) : null;
     return {
       ...m,
-      barras: barrasAgoraAntes(m.linhas),
-      linhaVazia: !m.final || semNumeros(m.final.serie, m.final.serieAnterior),
+      antes:
+        m.principal.anterior === null ? '' : formatarTaxa(m.principal.anterior),
       custosDados: custos,
       custosTitulo: TITULO_CUSTOS[m.custos],
       fatias: m.custos === 'gasto' ? fatiasGasto(custos) : [],
-      barrasCusto: m.custos === 'porEtapa' ? barrasCusto(custos) : [],
-      // o segundo cartão da coluna do dinheiro
-      porLead: m.custos === 'gasto' ? custoPorLeadCanal(props.custo) : null,
+      // quadradinhos do "Quanto custou cada"
+      custoCada:
+        m.custos === 'porEtapa' && custos
+          ? custos.itens.map(i => ({
+              ...i,
+              rotulo: ROTULO_CUSTO[i.chave] || i.rotulo,
+            }))
+          : [],
+      // custo por lead de cada canal + a média, em quadradinhos
+      porLead: porLead
+        ? [
+            ...porLead.itens,
+            ...(porLead.media === null
+              ? []
+              : [
+                  {
+                    chave: 'media',
+                    rotulo: 'Média',
+                    valor: porLead.media,
+                    titulo: 'Google + Meta ÷ leads dos anúncios no período.',
+                    destaque: true,
+                  },
+                ]),
+          ]
+        : null,
       retorno: m.custos === 'porEtapa' ? retornoDoGasto(props.custo) : null,
       // a zona aparece carregando ou com dados; falhou = some
       comCustos: props.podeVerDinheiro && (props.custoCarregando || !!custos),
@@ -111,7 +119,7 @@ const linhas = computed(() =>
     </h2>
 
     <section
-      v-for="m in linhas"
+      v-for="m in paineis"
       :key="m.key"
       class="p3-vidro p3-vidro-pad"
       :aria-labelledby="`p3n-macro-${m.key}`"
@@ -125,45 +133,22 @@ const linhas = computed(() =>
           <P3Anel
             :pct="m.principal.atual"
             :rotulo="m.principal.frase"
-            :variacao="m.principal.variacao"
+            :antes="m.antes"
             vazio="Sem base ainda"
             :tamanho="136"
             :espessura="13"
           />
         </div>
 
-        <!-- 2. agora × antes por etapa + a linha da etapa final -->
+        <!-- 2. a linha com chips + os anéis de conversão -->
         <div class="p3g-zona">
-          <HBars
-            :rows="m.barras"
-            :series="SERIES_DUO"
-            :label-width="7"
-            :highlight-max="false"
+          <P3LinhaEscolha
+            :linhas="m.linhas"
+            :padrao="m.linhaPadrao || ''"
+            :aneis="m.aneis"
+            :journey="journey"
+            :rotulo="`Indicador: ${m.titulo}`"
           />
-          <div class="p3g-linha">
-            <h4 class="p3-rotulo p3g-h4">
-              {{ m.final ? m.final.rotulo : 'Evolução' }} no período
-            </h4>
-            <div v-if="m.linhaVazia" class="p3g-vazio p3g-vazio-p">
-              <span class="p3g-vazio-linha" aria-hidden="true" />
-              <span class="p3g-vazio-texto">Sem base ainda</span>
-            </div>
-            <CompareLine
-              v-else
-              :values="m.final.serie"
-              :prev-values="m.final.serieAnterior"
-              :labels="journey?.rotulos || []"
-              :prev-labels="journey?.rotulos_anterior || []"
-              :weekends="journey?.fins_de_semana || []"
-              :partial="!!journey?.parcial"
-              current-label="agora"
-              previous-label="antes"
-              base-note=""
-              :axis-headroom="1.5"
-              :height="120"
-              color="#2563eb"
-            />
-          </div>
         </div>
 
         <!-- 3. o dinheiro (só para quem vê dinheiro) -->
@@ -180,48 +165,63 @@ const linhas = computed(() =>
                 empty-text="Sem gasto no período"
               />
             </div>
-            <template v-else>
-              <p class="p3g-soma" :title="m.custosDados.soma.titulo">
-                <span>Investido</span>
-                <b>{{ dinheiro(m.custosDados.soma.valor) }}</b>
-              </p>
-              <HBars
-                :rows="m.barrasCusto"
-                :series="SERIE_CUSTO"
-                :format="dinheiro"
-                :label-width="8"
-                :highlight-max="false"
-              />
-            </template>
+            <ul v-else class="p3-quads">
+              <li
+                v-for="c in m.custoCada"
+                :key="c.chave"
+                class="p3-quad"
+                :title="c.titulo"
+              >
+                <span class="p3-quad-rot">{{ c.rotulo }}</span>
+                <b class="p3-quad-num">{{ dinheiro(c.valor) }}</b>
+              </li>
+            </ul>
 
-            <!-- o segundo cartão: mais um número para comparar -->
+            <!-- custo por lead de cada canal -->
             <div v-if="m.porLead" class="p3g-extra">
               <h4 class="p3-rotulo p3g-h4">Custo por lead</h4>
-              <HBars
-                :rows="m.porLead.linhas"
-                :series="SERIE_CUSTO"
-                :format="dinheiro"
-                :label-width="5"
-                :highlight-max="false"
-                :reference="referenciaLead(m.porLead.media)"
-              />
+              <ul class="p3-quads">
+                <li
+                  v-for="c in m.porLead"
+                  :key="c.chave"
+                  class="p3-quad"
+                  :class="{ 'p3-quad-forte': c.destaque }"
+                  :title="c.titulo"
+                >
+                  <span class="p3-quad-rot">{{ c.rotulo }}</span>
+                  <b class="p3-quad-num">{{ dinheiro(c.valor) }}</b>
+                </li>
+              </ul>
             </div>
+
+            <!-- o retorno: faturado ÷ investido -->
             <div v-if="m.retorno" class="p3g-extra">
-              <h4 class="p3-rotulo p3g-h4">Investido × faturado</h4>
-              <p
-                class="p3g-soma"
-                title="Receita das cirurgias do período ÷ gasto total (o retorno do Financeiro)."
-              >
-                <span>Retorno</span>
-                <b>{{ formatarVezes(m.retorno.retorno) }}</b>
-              </p>
-              <HBars
-                :rows="m.retorno.barras"
-                :series="SERIE_VALOR"
-                :format="dinheiro"
-                :label-width="6"
-                :highlight-max="false"
-              />
+              <h4 class="p3-rotulo p3g-h4">Retorno</h4>
+              <ul class="p3-quads">
+                <li
+                  class="p3-quad p3-quad-forte"
+                  title="Receita das cirurgias do período ÷ gasto total (o retorno do Financeiro)."
+                >
+                  <span class="p3-quad-rot">Cada R$ 1 voltou</span>
+                  <b class="p3-quad-num">
+                    {{ formatarVezes(m.retorno.retorno) }}
+                  </b>
+                </li>
+                <li
+                  class="p3-quad"
+                  title="Google + Meta + WhatsApp + IA no período."
+                >
+                  <span class="p3-quad-rot">Investido</span>
+                  <b class="p3-quad-num">{{ dinheiro(m.retorno.investido) }}</b>
+                </li>
+                <li
+                  class="p3-quad"
+                  title="Receita das cirurgias do período, sem parceiros (a mesma do Financeiro)."
+                >
+                  <span class="p3-quad-rot">Faturado</span>
+                  <b class="p3-quad-num">{{ dinheiro(m.retorno.faturado) }}</b>
+                </li>
+              </ul>
             </div>
           </template>
           <div v-else class="p3g-esqueleto">
@@ -240,13 +240,13 @@ const linhas = computed(() =>
 .p3n-macro {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 .p3-raiz .p3-titulo.p3n-macro-titulo {
   margin: 0 0 4px;
   font-size: clamp(1.3rem, 1rem + 1vw, 1.9rem);
 }
 .p3n-macro-h {
-  margin: 0 0 20px;
+  margin: 0 0 24px;
 }
 </style>

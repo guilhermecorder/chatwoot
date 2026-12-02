@@ -1,25 +1,30 @@
 <script setup>
-// 🧭 item 446 → 448 — DETALHE POR FONTE do Meu Painel · Aquisição: uma aba
-// por fonte que aparece na Visão geral (a pílula do Painel 3, ícone +
-// palavra + cor; a escolhida fica lembrada neste navegador). Para a fonte
-// escolhida (GET crm/acquisition/detail?fonte=…, mesmo período da régua),
-// três sanfonas:
-//   • Campanhas (AqCampanhas) — no orgânico e em "Outros" são as ORIGENS;
+// 🧭 item 446 → 448 → 451 — DETALHE POR FONTE do Meu Painel · Aquisição:
+// uma aba por fonte que aparece na Visão geral (a pílula do Painel 3,
+// ícone + palavra + cor; a escolhida fica lembrada neste navegador). Para a
+// fonte escolhida (GET crm/acquisition/detail?fonte=…, mesmo período), três
+// AMBIENTES:
+//   • Campanhas (AqCampanhas): no orgânico e na "Sem origem" são as ORIGENS;
 //   • Anúncios (AqAnuncios), quando a fonte tem anúncios (Meta);
-//   • Palavras-chave (Google): as palavras que trouxeram gente, em barras.
+//   • Palavras-chave (Google): as palavras que trouxeram gente, em
+//     quadradinhos (fechada por padrão).
+// 🧭 item 451 (02/12), ele: "falta seletor de período ali", falta contraste
+// e agrupamento entre os ambientes. Agora o cabeçalho tem a régua de período
+// compacta, ligada ao MESMO período da página (mudar aqui muda a página
+// inteira), e cada ambiente vem numa moldura com o fio na cor da fonte.
 // Cada fonte já buscada fica guardada enquanto o período não muda (trocar de
 // aba é instantâneo). Resposta de pedido antigo é jogada fora.
 import { ref, computed, watch } from 'vue';
 import CrmAPI from 'dashboard/api/crm';
+import PeriodRuler from 'dashboard/components-next/cevico/PeriodRuler.vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import { periodParams } from 'dashboard/helper/cevicoPeriod';
 import AqSecao from './AqSecao.vue';
 import AqCampanhas from './AqCampanhas.vue';
 import AqAnuncios from './AqAnuncios.vue';
-import AqBarras from './AqBarras.vue';
 import {
   GUARDA,
-  barrasPalavras,
+  cartoesPalavras,
   chaveDoPeriodo,
   guardar,
   lerGuardado,
@@ -31,6 +36,8 @@ const props = defineProps({
   fontes: { type: Array, default: () => [] },
   periodo: { type: Object, required: true },
 });
+
+const emit = defineEmits(['update:periodo']);
 
 const guardada = lerGuardado(GUARDA.fonte, '');
 const valida = k => props.fontes.some(f => f.key === k);
@@ -108,9 +115,7 @@ const anuncios = computed(() => dados.value?.anuncios || []);
 const origens = computed(
   () => !temDinheiro(campanhas.value) && !fonte.value.paga
 );
-const palavras = computed(() =>
-  barrasPalavras(dados.value?.palavras, fonte.value.cor)
-);
+const palavras = computed(() => cartoesPalavras(dados.value?.palavras));
 </script>
 
 <template>
@@ -118,10 +123,19 @@ const palavras = computed(() =>
   <AqSecao
     id="detalhe"
     titulo="Detalhe por fonte"
-    subtitulo="Escolha a fonte e explore."
+    subtitulo="Campanhas, anúncios e palavras de cada fonte."
     icone="i-lucide-telescope"
     fixa
   >
+    <template #acoes>
+      <PeriodRuler
+        class="aq-det-regua"
+        :model-value="periodo"
+        glass
+        @update:model-value="v => emit('update:periodo', v)"
+      />
+    </template>
+
     <div class="aq-det-abas">
       <div class="p3-seg aq-det-seg" role="tablist" aria-label="Fonte">
         <button
@@ -176,7 +190,7 @@ const palavras = computed(() =>
       </button>
     </div>
 
-    <div v-else-if="dados" class="flex flex-col gap-8">
+    <div v-else-if="dados" class="aq-det-ambientes">
       <p v-if="dados.aviso" class="p3-dica m-0">
         <span class="i-lucide-cloud-off text-lg flex-none" aria-hidden="true" />
         {{ dados.aviso }}
@@ -191,20 +205,38 @@ const palavras = computed(() =>
       />
 
       <AqSecao
-        v-if="palavras.linhas.length"
+        v-if="palavras.cartoes.length"
         id="palavras"
         :nivel="3"
+        :cor="fonte.cor"
+        :padrao-aberta="false"
         titulo="Palavras-chave"
         subtitulo="O que buscaram no Google."
         icone="i-lucide-key-round"
       >
-        <section class="p3-vidro aq-det-palavras" :aria-label="palavras.rotulo">
-          <h4 class="aq-det-h4">
-            <span class="i-lucide-mouse-pointer-click" aria-hidden="true" />
-            {{ palavras.rotulo }}
-          </h4>
-          <AqBarras :linhas="palavras.linhas" />
-        </section>
+        <ol class="aq-det-palavras" :style="{ '--aq-c': fonte.cor }">
+          <li
+            v-for="p in palavras.cartoes"
+            :key="p.key"
+            class="aq-q aq-q-p aq-det-palavra"
+            :class="{ 'aq-q-foco': p.posicao === 1 }"
+          >
+            <span class="aq-det-palavra-topo">
+              <span
+                class="aq-it-pos"
+                :class="{ 'aq-it-pos-1': p.posicao === 1 }"
+              >
+                {{ p.posicao }}
+              </span>
+              <span class="aq-det-termo" :title="p.label">{{ p.label }}</span>
+            </span>
+            <b class="aq-q-num">{{ p.texto }}</b>
+            <small class="aq-q-rot">
+              {{ palavras.rotulo }}
+              <template v-if="p.sub">· {{ p.sub }}</template>
+            </small>
+          </li>
+        </ol>
       </AqSecao>
     </div>
   </AqSecao>
@@ -213,7 +245,7 @@ const palavras = computed(() =>
 <style scoped>
 .aq-det-abas {
   max-width: 100%;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 /* as abas quebram linha no celular (nada de rolar de lado) */
 .cv-page.p3 .aq-det-seg {
@@ -231,24 +263,78 @@ const palavras = computed(() =>
 }
 .aq-det-esq {
   display: grid;
-  gap: 12px;
+  gap: 16px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
 }
-.cv-page.p3 .p3-vidro.aq-det-palavras {
+.aq-det-ambientes {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 760px;
-  padding: 18px;
-  border-radius: 24px;
+  gap: 28px;
+  min-width: 0;
 }
-.aq-det-h4 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.aq-det-palavras {
+  display: grid;
+  gap: 12px;
   margin: 0;
-  font-size: 0.9rem;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+}
+.aq-det-palavra-topo {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.aq-det-termo {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.84rem;
   font-weight: 800;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   color: var(--p3-tinta);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* a régua do Meu Painel, compacta, vestida de pílula do Painel 3 */
+.aq-det-regua:deep(.cv-seg) {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 16px;
+  background: rgb(var(--p3-azul-rgb) / 0.08);
+  border: 1px solid rgb(var(--p3-azul-rgb) / 0.16);
+  box-shadow: none;
+}
+.aq-det-regua:deep(.cv-seg-item) {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--p3-tinta-2);
+  background: transparent;
+  box-shadow: none;
+}
+.aq-det-regua:deep(.cv-seg-item:hover) {
+  color: var(--p3-tinta);
+}
+.aq-det-regua:deep(.cv-seg-item.cv-seg-on) {
+  color: var(--p3-tinta);
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(11, 26, 64, 0.12),
+    0 6px 12px -8px rgba(11, 26, 64, 0.4);
+}
+:global(.dark .aq-det-regua .cv-seg) {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+:global(.dark .aq-det-regua .cv-seg-item.cv-seg-on) {
+  color: #fff !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  box-shadow: none !important;
 }
 </style>

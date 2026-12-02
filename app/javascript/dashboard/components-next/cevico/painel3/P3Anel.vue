@@ -12,6 +12,9 @@
 //   (.p3-quente = oportunidade, verde · .p3-morno amarelo · .p3-frio vermelho).
 // Vale dentro do `.p3` e na gaveta levada ao <body>: o estilo mora em
 // _cevico-painel3-graficos.scss (classes p3g-anel*).
+// 🔗 item 451 (02/12, ele: "subiu X% / caiu X%… isso não me interessa"): o
+// Meu Painel 3 passa `antes` ("69%") no lugar da variação: uma linha discreta
+// embaixo do rótulo, sem seta. A variação continua para quem ainda a usa.
 import { computed, useId } from 'vue';
 import {
   arcoAnel,
@@ -32,6 +35,8 @@ const props = defineProps({
   vazio: { type: String, default: 'Sem base' },
   // { sentido, pct | pontos } (variacao/variacaoPontos) ou null
   variacao: { type: Object, default: null },
+  // item 451: o valor de antes já escrito ("69%"); '' = não mostra
+  antes: { type: String, default: '' },
   // 'azul' (marca) | 'temp' (a cor da temperatura do elemento pai)
   tom: { type: String, default: 'azul' },
   // texto para o leitor de tela quando não há rótulo visível
@@ -55,6 +60,7 @@ const aria = computed(() =>
     props.rotulo || props.descricao,
     props.pct === null ? props.vazio : formatarTaxa(props.pct),
     tv.value?.texto,
+    props.antes ? `antes ${props.antes}` : '',
   ]
     .filter(Boolean)
     .join(': ')
@@ -125,8 +131,9 @@ const aria = computed(() =>
         </slot>
       </span>
     </div>
-    <figcaption v-if="rotulo || tv" class="p3g-anel-pe">
+    <figcaption v-if="rotulo || tv || antes" class="p3g-anel-pe">
       <span v-if="rotulo" class="p3g-anel-rot">{{ rotulo }}</span>
+      <span v-if="antes" class="p3g-anel-antes">antes {{ antes }}</span>
       <span
         v-if="tv && variacao.sentido !== 'sem_base'"
         class="p3g-var"
@@ -138,3 +145,15 @@ const aria = computed(() =>
     </figcaption>
   </figure>
 </template>
+
+<style scoped>
+/* item 451: o "antes" discreto, no lugar do subiu/caiu */
+.p3g-anel-antes {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3g-tinta-2, #475569);
+}
+</style>

@@ -3,6 +3,8 @@
 # de quem chegou no período (o detalhe do 1º toque: "Redes sociais", "informado pela
 # equipe: Indicação de paciente"…), cada uma com a turma até a cirurgia
 # (Crm::AdFunnel / Crm::AdFunnelSteps, os mesmos degraus dos Criativos). Sem R$.
+# 🧭 item 451 (02/12): com o rastro, a origem detalhada diz COMO a fonte foi reconhecida
+# (mensagem pronta, caixa onde escreveu primeiro) e, na "Sem origem", o MOTIVO.
 class Crm::Acquisition::OrganicDetail
   FONTES = Crm::Acquisition::Fontes
   MONEY_KEYS = %i[investimento impressoes alcance cliques ctr cpc cpm cpl custo_agendamento custo_comparecimento roas].freeze
@@ -38,7 +40,14 @@ class Crm::Acquisition::OrganicDetail
   end
 
   def detail_of(contact_id)
-    @people.result_of(contact_id)&.detail.presence || Crm::AcquisitionChannel::NO_TRACE
+    motivo = @people.motivo_of(contact_id)
+    return Crm::Acquisition::Rastro.motivo_label(motivo) if motivo
+
+    case @people.evidencia_of(contact_id)
+    when 'mensagem' then 'Mensagem pronta do anúncio'
+    when 'caixa' then "Escreveu primeiro na caixa #{@people.inbox_of(contact_id).last}"
+    else @people.result_of(contact_id)&.detail.presence || Crm::AcquisitionChannel::NO_TRACE
+    end
   end
 
   def steps

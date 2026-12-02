@@ -35,7 +35,7 @@ RSpec.describe 'CEVICO Meu Painel · Aquisição', type: :request do
     expect(response.parsed_body['etapas'].keys).to include('chegaram', 'faltaram', 'confirmaram_av')
 
     get "#{base}/board", params: period, headers: admin.create_new_auth_token, as: :json
-    expect(response.parsed_body['colunas'].keys).to eq(%w[total google_ads meta_ads instagram_organico google_organico outros])
+    expect(response.parsed_body['colunas'].keys).to eq(%w[total google_ads meta_ads instagram_organico google_organico parceiros outros])
 
     get "#{base}/detail", params: period.merge(fonte: 'outros'), headers: admin.create_new_auth_token, as: :json
     expect(response.parsed_body).to include('fonte' => 'outros', 'tem_anuncios' => false)

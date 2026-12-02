@@ -19,9 +19,8 @@ import {
   arcosDonut,
   clarear,
   aneisDoBloco,
-  barrasAgoraAntes,
+  colunasAgoraAntes,
   fatiasGasto,
-  barrasCusto,
   barrasFaixas,
   tetoDoEixo,
   marcasDoEixo,
@@ -32,6 +31,11 @@ import {
   custoPorLeadCanal,
   retornoDoGasto,
   formatarVezes,
+  funilDo,
+  pilulasDoTile,
+  montarAtividade,
+  etapaDaOrigem,
+  taxasOrigemTurma,
   NOTA_TAXA,
 } from '../cevicoPainel3Funil';
 
@@ -192,8 +196,14 @@ describe('cevicoPainel3Funil', () => {
     ]);
     BLOCOS_P3.forEach(b => {
       expect(b.etapas).toHaveLength(4);
-      expect(b.conversoes).toHaveLength(2);
+      expect(b.conversoes.length).toBeGreaterThanOrEqual(2);
+      expect(b.conversoes.length).toBeLessThanOrEqual(3);
     });
+    expect(BLOCOS_P3.map(b => b.grupo)).toEqual([
+      'contato',
+      'agenda',
+      'cirurgia',
+    ]);
     expect(MACRO_P3).toHaveLength(2);
   });
 
@@ -259,45 +269,54 @@ describe('cevicoPainel3Funil', () => {
     ]);
     // Faltaram: fora do caminho e cair é bom
     expect(b.tiles[3].bomQuandoSobe).toBe(false);
+    // item 451: Confirmaram não é degrau (nem todo mundo que veio confirmou)
     expect(b.funil.map(f => f.key)).toEqual([
       'avaliacoes_av',
-      'confirmaram_av',
       'compareceram_av',
     ]);
-    // comparecimento = 20 ÷ (20 + 5); antes 15 ÷ 20
-    expect(b.principal.atual).toBe(80);
-    expect(b.principal.anterior).toBe(75);
-    expect(b.principal.variacao).toEqual({ sentido: 'sobe', pontos: 5 });
-    // confirmação = 18 ÷ 30 avaliações; falta = 5 ÷ 25
-    expect(b.passos.map(p => [p.rotulo, p.atual, p.anterior])).toEqual([
-      ['Confirmaram', 60, 40],
-      ['Faltaram', 20, 25],
-    ]);
+    // item 451: comparecimento = 20 ÷ 30 avaliações; antes 15 ÷ 25
+    expect(b.principal.atual).toBeCloseTo(66.67, 1);
+    expect(b.principal.anterior).toBe(60);
+    // confirmação = 18 ÷ 30; falta = 5 ÷ 30 (antes 5 ÷ 25)
+    expect(b.passos.map(p => p.rotulo)).toEqual(['Confirmaram', 'Faltaram']);
+    expect([b.passos[0].atual, b.passos[0].anterior]).toEqual([60, 40]);
+    expect(b.passos[1].atual).toBeCloseTo(16.67, 1);
+    expect(b.passos[1].anterior).toBe(20);
     expect(b.nota).not.toBe(NOTA_TAXA);
     expect(b.linhaPadrao).toBe('compareceram_av');
+    // sem o funil, as pílulas saem dos quadrinhos ("dos confirmados" some)
+    expect(b.tiles.map(t => t.pilulas.map(p => p.texto))).toEqual([
+      [],
+      ['60% das avaliações'],
+      ['67% das avaliações'],
+      ['17% das avaliações'],
+    ]);
   });
 
-  it('sem o resumo das avaliações, usa as etapas e deixa a confirmação sem base', () => {
+  it('sem o resumo das avaliações, usa as etapas da avaliação', () => {
     const { avaliacoes, ...semResumo } = journey;
     expect(avaliacoes).toBeTruthy();
     const b = montarBloco(semResumo, BLOCOS_P3[1]);
-    expect(b.principal.atual).toBe(80);
-    expect(b.passos[0].atual).toBeNull();
-    expect(b.passos[1].atual).toBe(20);
+    expect(b.principal.atual).toBeCloseTo(66.67, 1);
+    expect(b.passos[0].atual).toBe(60);
+    expect(b.passos[1].atual).toBeCloseTo(16.67, 1);
     const nada = montarBloco({ etapas: journey.etapas }, BLOCOS_P3[1]);
     expect(nada.tiles[1].ausente).toBe(true);
     expect(nada.principal.atual).toBeNull();
   });
 
   it('não inventa zero quando a etapa não veio', () => {
+    // sem a turma: Consultas cai nas etapas antigas (reserva)
     const parcial = { etapas: [etapa('compareceram', 10, 5)] };
     const b = montarBloco(parcial, BLOCOS_P3[2]);
+    expect(b.tiles[0].chave).toBe('consultas_tm');
     expect(b.tiles[0].valor).toBe(10);
     expect(b.tiles[1].ausente).toBe(true);
     expect(b.tiles[1].valor).toBeNull();
     expect(b.tiles[1].serie).toEqual([]);
+    expect(b.tiles[1].pilulas).toEqual([]);
     expect(b.principal.atual).toBeNull();
-    expect(b.funil.map(f => f.key)).toEqual(['compareceram']);
+    expect(b.funil.map(f => f.key)).toEqual(['consultas_tm']);
 
     const vazio = montarBloco(null, BLOCOS_P3[1]);
     expect(vazio.vazio).toBe(true);
@@ -305,7 +324,7 @@ describe('cevicoPainel3Funil', () => {
     expect(vazio.principal.atual).toBeNull();
   });
 
-  it('monta os macroindicadores com agora e antes', () => {
+  it('monta os macroindicadores com os mesmos números dos blocos', () => {
     const [contato, cirurgia] = montarMacro(journey);
     expect(contato.principal.atual).toBe(20);
     expect(contato.linhas.map(l => [l.rotulo, l.valor, l.anterior])).toEqual([
@@ -313,12 +332,23 @@ describe('cevicoPainel3Funil', () => {
       ['Orçamentos', 80, 0],
       ['Agendaram', 40, 20],
     ]);
-    expect(cirurgia.principal.atual).toBe(12);
-    expect(cirurgia.principal.anterior).toBe(0);
-    expect(cirurgia.linhas).toHaveLength(4);
+    expect(contato.aneis.map(a => [a.rotulo, a.atual])).toEqual([
+      ['Contato → orçamento', 40],
+      ['Orçamento → agendou', 50],
+    ]);
+    // sem a turma: consultas = as avaliações que vieram (20); operaram = 3
+    expect(cirurgia.linhas.map(l => [l.rotulo, l.valor])).toEqual([
+      ['Consultas', 20],
+      ['Indicação', 10],
+      ['Fecharam', 4],
+      ['Cirurgias no período', 3],
+    ]);
+    expect(cirurgia.principal.atual).toBe(15);
     const semDados = montarMacro({});
     expect(semDados[0].linhas[0].valor).toBeNull();
+    expect(semDados[0].linhas[0].ausente).toBe(true);
     expect(semDados[0].principal.atual).toBeNull();
+    expect(semDados[0].linhaPadrao).toBeNull();
   });
 
   const cost = {
@@ -415,7 +445,7 @@ describe('cevicoPainel3Funil', () => {
       { etapas: [etapa('compareceram', 10, 5)] },
       BLOCOS_P3[2]
     );
-    expect(parcial.linhaPadrao).toBe('compareceram');
+    expect(parcial.linhaPadrao).toBe('consultas_tm');
     const vazio = montarBloco(null, BLOCOS_P3[0]);
     expect(vazio.linhas).toEqual([]);
     expect(vazio.linhaPadrao).toBeNull();
@@ -429,17 +459,16 @@ describe('cevicoPainel3Funil', () => {
     expect(semNumeros([0, 0], [2])).toBe(false);
   });
 
-  it('dá aos macroindicadores a linha da etapa final', () => {
+  it('abre o gráfico dos macroindicadores no indicador padrão', () => {
     const [contato, cirurgia] = montarMacro(journey);
-    expect(contato.final).toEqual({
-      chave: 'agendaram',
-      rotulo: 'Agendaram',
+    expect(contato.linhaPadrao).toBe('agendaram');
+    expect(contato.linhas[2]).toMatchObject({
       serie: [40],
       serieAnterior: [20],
+      bomQuandoSobe: true,
     });
-    expect(cirurgia.final.chave).toBe('operaram');
+    expect(cirurgia.linhaPadrao).toBe('cirurgias');
     expect(contato.linhas[0].serie).toEqual([200]);
-    expect(montarMacro({})[0].final).toBeNull();
   });
 
   it('mede o arco do anel e fecha em 100% mesmo acima disso', () => {
@@ -485,38 +514,24 @@ describe('cevicoPainel3Funil', () => {
     const aneis = aneisDoBloco(montarBloco(journey, BLOCOS_P3[0]));
     expect(aneis.map(a => [a.rotulo, a.atual])).toEqual([
       ['de quem chegou, agendou', 20],
-      ['Chegaram → orçamento', 40],
-      ['Orçamento → agendaram', 50],
+      ['Contato → orçamento', 40],
+      ['Orçamento → agendou', 50],
     ]);
     expect(aneis[2].variacao.sentido).toBe('sem_base');
     expect(aneisDoBloco(null)).toEqual([]);
   });
 
-  it('monta as barras agora × antes, com zero onde a etapa não veio', () => {
-    const [contato] = montarMacro(journey);
-    expect(barrasAgoraAntes(contato.linhas)).toEqual([
-      {
-        key: 'chegaram',
-        label: 'Leads',
-        values: [200, 100],
-        hint: 'fórmula de chegaram',
-      },
-      {
-        key: 'orcamento',
-        label: 'Orçamentos',
-        values: [80, 0],
-        hint: 'fórmula de orcamento',
-      },
-      {
-        key: 'agendaram',
-        label: 'Agendaram',
-        values: [40, 20],
-        hint: 'fórmula de agendaram',
-      },
+  it('monta as colunas agora × antes, com traço onde não há número', () => {
+    expect(
+      colunasAgoraAntes([
+        { chave: 'a', rotulo: 'A', valor: 3, anterior: 1, formula: 'f' },
+        { chave: 'b', rotulo: 'B', valor: null, anterior: undefined },
+      ])
+    ).toEqual([
+      { key: 'a', label: 'A', values: [3, 1], hint: 'f' },
+      { key: 'b', label: 'B', values: [null, null], hint: '' },
     ]);
-    const [semDados] = montarMacro({});
-    expect(barrasAgoraAntes(semDados.linhas)[0].values).toEqual([0, 0]);
-    expect(barrasAgoraAntes(null)).toEqual([]);
+    expect(colunasAgoraAntes(null)).toEqual([]);
   });
 
   it('reparte o gasto em fatias só com as fontes que têm valor', () => {
@@ -541,22 +556,6 @@ describe('cevicoPainel3Funil', () => {
     });
     expect(fatiasGasto(soTech).map(f => f.key)).toEqual(['whatsapp_ia']);
     expect(fatiasGasto(null)).toEqual([]);
-  });
-
-  it('monta as barras do quanto custou cada, com zero (traço) sem base', () => {
-    expect(
-      barrasCusto(custosPorEtapa(cost, journey)).map(b => [b.key, b.values])
-    ).toEqual([
-      ['por_lead', [12.5]],
-      ['por_agendamento', [87.5]],
-      ['por_cirurgia', [1166.67]],
-    ]);
-    const outraFonte = barrasCusto(
-      custosPorEtapa(cost, journey, { fonteCevico: false })
-    );
-    expect(outraFonte[1].values).toEqual([0]);
-    expect(outraFonte[1].hint).toBe('Só na fonte CEVICO: o gasto é da CEVICO.');
-    expect(barrasCusto(null)).toEqual([]);
   });
 
   it('monta as barras das faixas de nota da satisfação', () => {
@@ -627,24 +626,22 @@ describe('cevicoPainel3Funil', () => {
     });
   });
 
-  it('monta a gaveta de Chegaram: barras, anéis e linhas, sem tempo', () => {
+  it('monta a gaveta de Chegaram: colunas, anéis e linhas, sem tempo', () => {
     const g = montarGaveta(
       journey,
       montarBloco(journey, BLOCOS_P3[0]),
       'chegaram'
     );
-    expect(g.barras.map(b => [b.label, ...b.values])).toEqual([
+    expect(g.colunas.map(b => [b.label, ...b.values])).toEqual([
       ['Chegaram', 200, 100],
-      ['Orçamentos enviados', 80, 0],
-      ['Conversaram', 150, 150],
+      ['Orçamentos', 80, 0],
+      ['Conversas', 150, 150],
       ['Agendaram', 40, 20],
     ]);
     expect(g.aneis.map(a => [a.rotulo, a.atual, a.anterior])).toEqual([
-      ['Chegaram → orçamento', 40, 0],
-      ['Chegaram → conversaram', 75, 150],
-      ['Chegaram → agendaram', 20, 20],
+      ['Contato → orçamento', 40, 0],
+      ['Contato → agendou', 20, 20],
     ]);
-    expect(g.variacoes[0].variacao).toEqual({ sentido: 'sobe', pct: 100 });
     expect(g.linhas.map(l => l.chave)).toEqual([
       'chegaram',
       'orcamento',
@@ -669,18 +666,20 @@ describe('cevicoPainel3Funil', () => {
   it('monta as gavetas da avaliação com as taxas certas e o sem registro', () => {
     const b = montarBloco(journey, BLOCOS_P3[1]);
     const comp = montarGaveta(journey, b, 'compareceram_av');
-    expect(comp.barras.map(x => [x.label, ...x.values])).toEqual([
+    expect(comp.colunas.map(x => [x.label, ...x.values])).toEqual([
       ['Compareceram', 20, 15],
       ['Avaliações', 30, 25],
       ['Confirmaram', 18, 10],
       ['Faltaram', 5, 5],
       ['Sem registro', 5, 5],
     ]);
-    expect(comp.aneis.map(a => [a.rotulo, a.atual])).toEqual([
-      ['Comparecimento', 80],
-      ['Confirmação', 60],
-      ['Falta', 20],
+    // sem o funil, "Confirmados que vieram" não aparece
+    expect(comp.aneis.map(a => a.rotulo)).toEqual([
+      'Comparecimento',
+      'Confirmação',
     ]);
+    expect(comp.aneis[0].atual).toBeCloseTo(66.67, 1);
+    expect(comp.aneis[1].atual).toBe(60);
     // sem registro não tem linha por dia; avaliações (item 449) tem
     expect(comp.linhas.map(l => l.chave)).toEqual([
       'compareceram_av',
@@ -720,11 +719,11 @@ describe('cevicoPainel3Funil', () => {
     const b = montarBloco(j, BLOCOS_P3[0]);
     const g = montarGaveta(j, b, 'agendaram');
     expect(g.aneis.map(a => a.rotulo)).toEqual([
-      'Chegaram → agendaram',
-      'Confirmação',
-      'Comparecimento',
+      'Contato → agendou',
+      'Orçados que agendaram',
+      'Contato → orçamento',
     ]);
-    expect(g.barras.map(x => x.label)).toContain('Consultas marcadas');
+    expect(g.colunas.map(x => x.label)).toContain('Consultas marcadas');
     expect(g.tempo).toMatchObject({
       pessoas: 40,
       mediana: 4,
@@ -772,7 +771,7 @@ describe('cevicoPainel3Funil', () => {
         { key: 'organico', spend: 0, leads: 30, cpl: null },
       ],
     });
-    expect(c.linhas.map(l => [l.key, l.label, l.values[0]])).toEqual([
+    expect(c.itens.map(l => [l.chave, l.rotulo, l.valor])).toEqual([
       ['google', 'Google', 20],
       ['meta', 'Meta', 10],
     ]);
@@ -788,16 +787,281 @@ describe('cevicoPainel3Funil', () => {
       spend: { total: 3500 },
       summary: { revenue: 11200, roas_total: 3.2 },
     });
-    expect(r.barras.map(b => [b.key, b.values[0]])).toEqual([
-      ['investido', 3500],
-      ['faturado', 11200],
-    ]);
-    expect(r.retorno).toBe(3.2);
+    expect([r.investido, r.faturado, r.retorno]).toEqual([3500, 11200, 3.2]);
     expect(fmt(formatarVezes(3.2))).toBe('3,2×');
     expect(formatarVezes(null)).toBe('—');
     expect(
       retornoDoGasto({ spend: { total: 0 }, summary: { revenue: 0 } })
     ).toBeNull();
     expect(retornoDoGasto(null)).toBeNull();
+  });
+
+  // 🔗 item 451: o funil que fecha (crm/home/journey → funil)
+  const comFunil = {
+    ...journey,
+    etapas_turma: [
+      etapa('consultas_tm', 20, 15, { medida: 'avaliações' }),
+      etapa('indicacao_tm', 8, 5),
+      etapa('fecharam_tm', 4, 2),
+      etapa('operaram_tm', 2, 1),
+    ],
+    funil: {
+      contato: {
+        chegaram: 210,
+        conversaram: 260,
+        orcamento: 120,
+        agendaram: 40,
+        taxas: {
+          orcamento_por_contato: 57.1,
+          agendamento_por_orcamento: 21.3,
+          agendamento_por_contato: 19,
+        },
+      },
+      agenda: {
+        avaliacoes: 30,
+        confirmaram: 18,
+        compareceram: 20,
+        faltaram: 5,
+        sem_registro: 5,
+        taxas: {
+          confirmacao: 60,
+          comparecimento_agendados: 66.7,
+          comparecimento_confirmados: 88.9,
+          falta_agendados: 16.7,
+          falta_confirmados: null,
+        },
+      },
+      cirurgia: {
+        consultas: 20,
+        indicacao: 8,
+        sem_indicacao: 6,
+        sem_registro: 6,
+        fecharam: 4,
+        operaram: 2,
+        taxas: {
+          indicacao_por_consulta: 40,
+          fechamento_por_indicacao: 50,
+          fechamento_por_consulta: 20,
+          cirurgia_por_fechamento: 50,
+        },
+      },
+      atividade: {
+        cirurgias: { valor: 3, anterior: 2, serie: [3], serie_anterior: [2] },
+        cirurgias_marcadas: {
+          valor: 5,
+          anterior: 1,
+          serie: [5],
+          serie_anterior: [1],
+        },
+        indicacoes: {
+          valor: 10,
+          anterior: 5,
+          serie: [10],
+          serie_anterior: [5],
+        },
+      },
+      anterior: {
+        contato: {
+          chegaram: 100,
+          orcamento: 50,
+          agendaram: 20,
+          taxas: { agendamento_por_contato: 20, orcamento_por_contato: 50 },
+        },
+        agenda: null,
+        cirurgia: { consultas: 15, operaram: 1, taxas: {} },
+      },
+    },
+  };
+
+  it('lê o funil de um grupo, agora e antes, e null sem ele', () => {
+    expect(funilDo(comFunil, 'contato').agora.chegaram).toBe(210);
+    expect(funilDo(comFunil, 'contato').antes.chegaram).toBe(100);
+    expect(funilDo(comFunil, 'agenda').antes).toBeNull();
+    expect(funilDo(journey, 'contato')).toBeNull();
+    expect(funilDo(null, 'contato')).toBeNull();
+    expect(funilDo({ funil: { contato: 3 } }, 'contato')).toBeNull();
+  });
+
+  it('monta o bloco do contato com o funil: números e conversões dele', () => {
+    const b = montarBloco(comFunil, BLOCOS_P3[0]);
+    expect(b.fecha).toBe(true);
+    expect(b.de).toBe('Contato');
+    expect(b.tiles.map(t => [t.rotulo, t.valor, t.anterior])).toEqual([
+      ['Chegaram', 210, 100],
+      ['Orçamentos', 120, 50],
+      ['Conversas', 260, 150],
+      ['Agendaram', 40, 20],
+    ]);
+    // a linha por dia continua vindo das etapas
+    expect(b.tiles[0].serie).toEqual([200]);
+    // no lugar do subiu/caiu: a conversão daquela etapa (até duas)
+    expect(b.tiles.map(t => t.pilulas.map(p => p.texto))).toEqual([
+      [],
+      ['57% dos contatos'],
+      [],
+      ['21% dos orçamentos', '19% dos contatos'],
+    ]);
+    expect([b.principal.atual, b.principal.anterior]).toEqual([19, 20]);
+    expect(b.passos.map(p => [p.rotulo, p.atual, p.anterior])).toEqual([
+      ['Contato → orçamento', 57.1, 50],
+      ['Orçamento → agendou', 21.3, null],
+    ]);
+  });
+
+  it('monta o bloco da agenda com o funil e as pílulas dos confirmados', () => {
+    const b = montarBloco(comFunil, BLOCOS_P3[1]);
+    expect(b.tiles.map(t => t.pilulas.map(p => p.texto))).toEqual([
+      [],
+      ['60% das avaliações'],
+      ['67% das avaliações', '89% dos confirmados'],
+      // falta dos confirmados sem base: a pílula some
+      ['17% das avaliações'],
+    ]);
+    expect(b.principal.atual).toBe(66.7);
+    // sem o antes da agenda (modo úteis × fim de semana): sem "antes"
+    expect(b.principal.anterior).toBeNull();
+    const g = montarGaveta(comFunil, b, 'compareceram_av');
+    expect(g.aneis.map(a => [a.rotulo, a.atual])).toEqual([
+      ['Comparecimento', 66.7],
+      ['Confirmados que vieram', 88.9],
+      ['Confirmação', 60],
+    ]);
+  });
+
+  it('monta o bloco da cirurgia pela TURMA, com a atividade à parte', () => {
+    const ag = montarBloco(comFunil, BLOCOS_P3[1]);
+    const b = montarBloco(comFunil, BLOCOS_P3[2]);
+    expect(b.tiles.map(t => [t.chave, t.rotulo, t.valor])).toEqual([
+      ['consultas_tm', 'Consultas realizadas', 20],
+      ['indicacao_tm', 'Indicação', 8],
+      ['fecharam_tm', 'Fecharam', 4],
+      ['operaram_tm', 'Operaram', 2],
+    ]);
+    // quadro 1 = o MESMO número do quadro 3 do bloco de cima
+    expect(b.tiles[0].valor).toBe(ag.tiles[2].valor);
+    expect(b.tiles.map(t => t.pilulas.map(p => p.texto))).toEqual([
+      [],
+      ['40% das consultas'],
+      ['50% das indicações', '20% das consultas'],
+      ['50% dos que fecharam'],
+    ]);
+    // o cartão: das consultas, quantas operaram (2 ÷ 20); antes 1 ÷ 15
+    expect(b.principal.atual).toBe(10);
+    expect(b.principal.anterior).toBeCloseTo(6.67, 1);
+    expect(b.passos.map(p => [p.rotulo, p.atual])).toEqual([
+      ['Consulta → indicação', 40],
+      ['Indicação → fechou', 50],
+      ['Fechou → operou', 50],
+    ]);
+    expect(b.atividade.map(a => [a.rotulo, a.valor, a.anterior])).toEqual([
+      ['Cirurgias realizadas', 3, 2],
+      ['Cirurgias marcadas', 5, 1],
+      ['Indicações dadas', 10, 5],
+    ]);
+    // a gaveta do bloco escolhe também as linhas da atividade
+    expect(b.linhas.map(l => l.chave)).toEqual([
+      'consultas_tm',
+      'indicacao_tm',
+      'fecharam_tm',
+      'operaram_tm',
+      'cirurgias',
+      'cirurgias_marcadas',
+      'indicacoes',
+    ]);
+    expect(b.linhaPadrao).toBe('operaram_tm');
+    // sempre aninhado
+    const [c, i, f, o] = b.tiles.map(t => t.valor);
+    expect(c >= i && i >= f && f >= o).toBe(true);
+  });
+
+  it('sem o funil, cai nas etapas antigas e esconde conta acima de 100%', () => {
+    const velho = {
+      etapas: [
+        etapa('compareceram', 10, 5),
+        etapa('indicacoes', 6, 3),
+        etapa('fecharam', 2, 1),
+        etapa('operaram', 7, 4),
+      ],
+    };
+    const b = montarBloco(velho, BLOCOS_P3[2]);
+    expect(b.fecha).toBe(false);
+    expect(b.tiles.map(t => t.valor)).toEqual([10, 6, 2, 7]);
+    // 7 operaram ÷ 2 fecharam = 350%: não é conversão, a pílula some
+    expect(b.tiles[3].pilulas).toEqual([]);
+    expect(b.tiles[1].pilulas.map(p => p.texto)).toEqual(['60% das consultas']);
+    // a atividade vem das etapas antigas; "marcadas" não existe nelas
+    expect(b.atividade.map(a => a.chave)).toEqual(['cirurgias', 'indicacoes']);
+    expect(montarAtividade(null, BLOCOS_P3[2].atividade)).toEqual([]);
+  });
+
+  it('monta as pílulas com no máximo duas e só com base', () => {
+    const bloco = {
+      grupo: 'x',
+      etapas: [
+        { chave: 'a' },
+        {
+          chave: 'b',
+          pilulas: [
+            { taxa: 't1', texto: 'de a', de: 'a' },
+            { taxa: 't2', texto: 'de a', de: 'a' },
+            { taxa: 't3', texto: 'de a', de: 'a' },
+          ],
+        },
+      ],
+    };
+    const tiles = [
+      { chave: 'a', valor: 0, ausente: false },
+      { chave: 'b', valor: 3, ausente: false },
+    ];
+    expect(pilulasDoTile({}, bloco, tiles, bloco.etapas[1])).toEqual([]);
+    const j = { funil: { x: { taxas: { t1: 10, t2: 4.25, t3: 1 } } } };
+    expect(
+      pilulasDoTile(j, bloco, tiles, bloco.etapas[1]).map(p => p.texto)
+    ).toEqual(['10% de a', '4,3% de a']);
+  });
+
+  it('monta os macroindicadores com o funil, iguais aos blocos', () => {
+    const [contato, cirurgia] = montarMacro(comFunil);
+    expect(contato.linhas.map(l => l.valor)).toEqual([210, 120, 40]);
+    expect(contato.principal.atual).toBe(19);
+    expect(contato.aneis.map(a => a.atual)).toEqual([57.1, 21.3]);
+    expect(cirurgia.linhas.map(l => [l.rotulo, l.valor])).toEqual([
+      ['Consultas', 20],
+      ['Indicação', 8],
+      ['Fecharam', 4],
+      ['Cirurgias no período', 3],
+    ]);
+    expect(cirurgia.aneis.map(a => a.rotulo)).toEqual([
+      'Consulta → indicação',
+      'Indicação → fechou',
+      'Fechou → operou',
+    ]);
+  });
+
+  it('dá a turma da cirurgia nas chaves novas da origem', () => {
+    expect(etapaDaOrigem('consultas_tm')).toBe('compareceram_av');
+    expect(etapaDaOrigem('fecharam_tm')).toBe('fecharam_tm');
+    expect(taxasOrigemTurma('aquisicao', 'chegaram')).toBeNull();
+    expect(taxasOrigemTurma('cirurgia', 'consultas_tm')).toEqual([
+      {
+        chave: 'compareceram_av-indicacao_tm',
+        rotulo: 'Consulta → indicação',
+        de: 'compareceram_av',
+        para: 'indicacao_tm',
+      },
+      {
+        chave: 'compareceram_av-operaram_tm',
+        rotulo: 'Consulta → cirurgia',
+        de: 'compareceram_av',
+        para: 'operaram_tm',
+      },
+    ]);
+    expect(taxasOrigemTurma('cirurgia').map(t => t.para)).toEqual([
+      'operaram_tm',
+      'indicacao_tm',
+      'fecharam_tm',
+      'operaram_tm',
+    ]);
+    expect(taxasOrigemTurma('cirurgia', 'nao_existe')).toEqual([]);
   });
 });

@@ -1,16 +1,20 @@
 <script setup>
-// 🧭 item 446 → 448 — CAMPANHAS de uma fonte (sanfona do Detalhe por fonte).
-// Retorno dele (01/12): a tabela larga, com rolagem de lado e nome cortado,
-// virou CARTÕES em ranking. Cada cartão: posição, nome (até 2 linhas, o
-// inteiro no title), objetivo, AGENDAMENTOS grande (a conversão principal,
-// ~R$ 150 cada) com a barra contra a campanha que mais agendou, e os outros
-// números só quando têm valor (investido, custo por agendamento, leads, CPL,
-// CTR, comparecimento, cirurgias, retorno). A pílula na faixa ordena.
-// Campanha sem verba e sem resultado fica escondida ("Mostrar sem
-// resultado"). Embaixo, a linha investido × agendamentos (só se der para
-// desenhar); tocar num cartão mostra a linha só dele.
-// No orgânico e em "Outros" as campanhas são as ORIGENS, sem R$.
+// 🧭 item 446 → 448 → 451 — CAMPANHAS de uma fonte (ambiente do Detalhe).
+// Retorno dele (01/12): a tabela larga virou CARTÕES em ranking.
+// 🧭 item 451 (02/12): "mais espaçamento, respiro", "o número dentro do
+// quadradinho precisa de margem", barra horizontal "eu odeio". Então cada
+// cartão: posição no ranking, nome (até 2 linhas, o inteiro no title),
+// objetivo, AGENDAMENTOS grande com o ANEL da parte da campanha nos
+// agendamentos da fonte e a MINI-LINHA dela no período (sem barra), e os
+// quadradinhos com folga de verdade: investido, custo por agendamento,
+// "% de agendamento" (a cada 100 leads), leads, custo por lead, CTR,
+// consultas, cirurgias, retorno (só os que têm valor). A pílula ordena.
+// Mostra 6 e "Ver todas"; sem verba e sem resultado fica escondida.
+// Embaixo, Investido × agendamentos com eixos (AqLinhas 'eixos'); tocar num
+// cartão mostra a linha só dele. No orgânico e na "Sem origem" as
+// campanhas são as ORIGENS, sem R$.
 import { ref, computed, watch } from 'vue';
+import P3Anel from 'dashboard/components-next/cevico/painel3/P3Anel.vue';
 import AqSecao from './AqSecao.vue';
 import AqLinhas from './AqLinhas.vue';
 import {
@@ -19,6 +23,7 @@ import {
   CRITERIOS_CAMPANHA,
   cartoesDaLista,
   criteriosUteis,
+  dinheiroCurto,
   formatarDinheiro,
   formatarNumero,
   serieDesenhavel,
@@ -30,20 +35,20 @@ const props = defineProps({
   campanhas: { type: Array, default: () => [] },
   // { key, label, cor, icone }
   fonte: { type: Object, required: true },
-  // sem R$ (orgânico/outros): as campanhas são as origens
+  // sem R$ (orgânico/sem origem): as campanhas são as origens
   origens: { type: Boolean, default: false },
 });
 
 const LIMITE = 6;
 const criterio = ref(CRITERIOS_CAMPANHA[0].key);
 const mostrarTudo = ref(false);
-const verTodas = ref(false);
+const quantas = ref(LIMITE);
 const escolhida = ref(null);
 watch(
   () => props.campanhas,
   () => {
     escolhida.value = null;
-    verTodas.value = false;
+    quantas.value = LIMITE;
     mostrarTudo.value = false;
   }
 );
@@ -65,10 +70,8 @@ const lista = computed(() =>
     mostrarTudo: mostrarTudo.value,
   })
 );
-const visiveis = computed(() =>
-  verTodas.value ? lista.value.cartoes : lista.value.cartoes.slice(0, LIMITE)
-);
-const resto = computed(() => lista.value.cartoes.length - LIMITE);
+const visiveis = computed(() => lista.value.cartoes.slice(0, quantas.value));
+const resto = computed(() => lista.value.cartoes.length - quantas.value);
 
 // ── a linha investido (ou leads) × agendamentos ──
 const comDinheiro = computed(() => temDinheiro(props.campanhas));
@@ -81,6 +84,8 @@ const serieDe = listas => {
         values: s.investimento,
         cor: props.fonte.cor,
         format: formatarDinheiro,
+        formatEixo: dinheiroCurto,
+        eixo: 'esq',
       }
     : {
         key: 'leads',
@@ -88,6 +93,8 @@ const serieDe = listas => {
         values: s.leads,
         cor: props.fonte.cor,
         format: formatarNumero,
+        eixo: 'esq',
+        inteiro: true,
       };
   return {
     labels: s.labels,
@@ -99,6 +106,8 @@ const serieDe = listas => {
         values: s.agendaram,
         cor: COR_AGENDAMENTO,
         format: formatarNumero,
+        eixo: 'dir',
+        inteiro: true,
       },
     ],
   };
@@ -117,6 +126,14 @@ const escolher = k => {
   if (!temGrafico.value) return;
   escolhida.value = escolhida.value === k ? null : k;
 };
+const miniSerie = c => [
+  {
+    key: 'agendaram',
+    label: 'Agendamentos',
+    values: c.linha,
+    cor: COR_AGENDAMENTO,
+  },
+];
 const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
 </script>
 
@@ -125,6 +142,7 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
   <AqSecao
     id="campanhas"
     :nivel="3"
+    :cor="fonte.cor"
     :titulo="origens ? 'Origens' : 'Campanhas'"
     :subtitulo="
       origens ? 'De onde vieram as pessoas.' : 'Quem trouxe mais agendamentos.'
@@ -170,22 +188,37 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
             <span class="i-lucide-flag" aria-hidden="true" />
             {{ c.item.objetivo }}
           </span>
-          <span class="aq-it-ag">
-            <b>{{ formatarNumero(c.agendaram) }}</b>
-            <small>{{ plural(c.agendaram) }}</small>
+          <span class="aq-cp-destaque">
+            <span class="aq-it-ag">
+              <b>{{ formatarNumero(c.agendaram) }}</b>
+              <small>{{ plural(c.agendaram) }}</small>
+            </span>
+            <P3Anel
+              v-if="c.participacao !== null"
+              :pct="c.participacao"
+              :tamanho="64"
+              :espessura="7"
+              decorativo
+              title="Parte nos agendamentos desta fonte"
+            />
           </span>
-          <span class="aq-it-trilho" aria-hidden="true">
-            <span :style="{ width: `${c.barra}%` }" />
+          <span v-if="c.linha" class="aq-cp-mini" aria-hidden="true">
+            <AqLinhas
+              :series="miniSerie(c)"
+              :labels="[]"
+              :altura="40"
+              compacto
+            />
           </span>
-          <span v-if="c.metricas.length" class="aq-it-nums">
+          <span v-if="c.metricas.length" class="aq-qs">
             <span
               v-for="m in c.metricas"
               :key="m.key"
-              class="aq-it-num"
-              :class="{ 'aq-it-num-chave': m.chave, 'aq-it-num-foco': m.foco }"
+              class="aq-q aq-q-p"
+              :class="{ 'aq-q-chave': m.chave, 'aq-q-foco': m.foco }"
             >
-              <small>{{ m.label }}</small>
-              <b>{{ m.texto }}</b>
+              <small class="aq-q-rot">{{ m.label }}</small>
+              <b class="aq-q-num">{{ m.texto }}</b>
             </span>
           </span>
         </component>
@@ -193,21 +226,26 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
     </ol>
 
     <div
-      v-if="resto > 0 || lista.escondidos"
-      class="flex flex-wrap items-center gap-2 mt-3"
+      v-if="resto > 0 || quantas > LIMITE || lista.escondidos"
+      class="flex flex-wrap items-center gap-2 mt-4"
     >
       <button
         v-if="resto > 0"
         type="button"
         class="p3-botao"
-        :aria-expanded="verTodas"
-        @click="verTodas = !verTodas"
+        @click="quantas += LIMITE"
       >
-        <span
-          :class="verTodas ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-          aria-hidden="true"
-        />
-        {{ verTodas ? 'Ver menos' : `Ver todas (+${resto})` }}
+        <span class="i-lucide-chevron-down" aria-hidden="true" />
+        Ver mais ({{ resto }})
+      </button>
+      <button
+        v-if="quantas > LIMITE"
+        type="button"
+        class="p3-botao"
+        @click="quantas = LIMITE"
+      >
+        <span class="i-lucide-chevron-up" aria-hidden="true" />
+        Ver menos
       </button>
       <button
         v-if="lista.escondidos"
@@ -243,7 +281,7 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
           type="button"
           class="aq-chip"
           aria-pressed="true"
-          :title="`${alvo.nome} — tocar volta para todas`"
+          :title="`${alvo.nome}: tocar volta para todas`"
           @click="escolhida = null"
         >
           <span class="aq-chip-texto">{{ alvo.nome }}</span>
@@ -254,7 +292,8 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
       <AqLinhas
         :series="linha.series"
         :labels="linha.labels"
-        :altura="190"
+        escala="eixos"
+        :altura="260"
         vazio="Poucos dias com dados para desenhar."
       />
     </section>
@@ -262,20 +301,37 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
 </template>
 
 <style scoped>
+.aq-cp-destaque {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.aq-cp-mini {
+  display: block;
+  min-width: 0;
+  padding: 0 2px;
+}
 .cv-page.p3 .p3-vidro.aq-it-grafico {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
-  padding: 18px;
+  gap: 14px;
+  margin-top: 24px;
+  padding: 20px;
   border-radius: 24px;
+}
+@media (max-width: 479px) {
+  .cv-page.p3 .p3-vidro.aq-it-grafico {
+    padding: 14px 10px;
+  }
 }
 .aq-gr-h4 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 0.92rem;
+  font-size: 0.95rem;
   font-weight: 800;
   color: var(--p3-tinta);
 }

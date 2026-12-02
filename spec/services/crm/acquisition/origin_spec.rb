@@ -1,7 +1,7 @@
 require 'rails_helper'
 
 # 🧭 item 446 (01/12) — a ORIGEM em todos os indicadores: cada etapa da Jornada
-# dividida pelas 5 fontes e pelas caixas de entrada. O total de cada etapa TEM de
+# dividida pelas fontes (6 desde o item 451) e pelas caixas de entrada. O total de cada etapa TEM de
 # bater com o `valor` da Jornada (mesma régua, mesma lente) — o spec confere.
 RSpec.describe Crm::Acquisition::Origin do
   let(:account) { create(:account) }
@@ -70,17 +70,29 @@ RSpec.describe Crm::Acquisition::Origin do
     etapa[:fontes].transform_values { |v| [v[:valor], v[:anterior]] }
   end
 
-  it 'divide cada etapa pelas 5 fontes, com a base de comparação', :aggregate_failures do
+  it 'divide cada etapa pelas 6 fontes, com a base de comparação', :aggregate_failures do
     payload = origin
 
-    expect(payload[:fontes].pluck(:key)).to eq(%w[google_ads meta_ads instagram_organico google_organico outros])
+    expect(payload[:fontes].pluck(:key)).to eq(%w[google_ads meta_ads instagram_organico google_organico parceiros outros])
+    expect(payload[:fontes].last).to eq(key: 'outros', label: 'Sem origem')
     expect(payload[:etapas].keys).to eq(Crm::Acquisition::People::KEYS)
     expect(payload[:etapas]['chegaram']).to include(total: 5, anterior: 1)
     expect(fontes(payload[:etapas]['chegaram'])).to eq('google_ads' => [1, 0], 'meta_ads' => [1, 0], 'instagram_organico' => [1, 0],
-                                                       'google_organico' => [1, 0], 'outros' => [1, 1])
+                                                       'google_organico' => [1, 0], 'parceiros' => [0, 0], 'outros' => [1, 1])
     expect(fontes(payload[:etapas]['agendaram'])).to include('meta_ads' => [1, 0], 'google_ads' => [1, 0], 'outros' => [0, 1])
     expect(fontes(payload[:etapas]['faltaram'])).to include('google_ads' => [1, 0], 'meta_ads' => [0, 0])
     expect(fontes(payload[:etapas]['compareceram_av'])).to include('meta_ads' => [1, 0], 'google_ads' => [0, 0])
+  end
+
+  # 🧭 item 451: quem fica sem origem aparece com o MOTIVO
+  it 'traz o motivo de quem ficou sem origem e as etapas novas da turma', :aggregate_failures do
+    etapas = origin[:etapas]
+
+    # Edu: conversa na Caixa Google sem mensagem nenhuma → "escreveu sem nenhuma pista"
+    expect(etapas['chegaram'][:motivos]).to eq([{ key: 'sem_pista', label: 'Escreveu sem nenhuma pista', valor: 1 }])
+    expect(etapas['agendaram'][:motivos]).to eq([])
+    expect(etapas.keys).to include('indicacao_tm', 'fecharam_tm', 'operaram_tm', 'cirurgias_marcadas')
+    expect(fontes(etapas['indicacao_tm'])).to include('meta_ads' => [1, 0]) # Ana: veio com indicação
   end
 
   it 'conta as caixas de entrada da 1ª conversa, da maior para a menor' do
@@ -103,7 +115,8 @@ RSpec.describe Crm::Acquisition::Origin do
   it 'o total de cada etapa bate com o valor da Jornada no mesmo período', :aggregate_failures do
     lens = Crm::SourceLens.for(account, Crm::Source::OWN_KEY)
     journey = Crm::JourneyService.new(account: account, since: since, until_at: until_at, lens: lens, compare: compare).call
-    steps = (journey[:etapas] + journey[:desvios] + journey[:etapas_avaliacao]).index_by { |e| e[:key] }
+    steps = (journey[:etapas] + journey[:desvios] + journey[:etapas_avaliacao] + journey[:etapas_turma]).index_by { |e| e[:key] }
+    steps['cirurgias_marcadas'] = journey[:funil][:atividade][:cirurgias_marcadas]
     etapas = origin[:etapas]
 
     Crm::Acquisition::People::JOURNEY_KEYS.each do |mine, theirs|

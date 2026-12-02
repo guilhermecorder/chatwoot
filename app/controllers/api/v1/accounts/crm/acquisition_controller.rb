@@ -10,7 +10,7 @@ class Api::V1::Accounts::Crm::AcquisitionController < Api::V1::Accounts::BaseCon
   include Crm::ResolvesPeriod
 
   TZ = ActiveSupport::TimeZone['America/Sao_Paulo']
-  CACHE_VERSION = 'v446'.freeze
+  CACHE_VERSION = 'v451'.freeze
 
   before_action -> { require_node!('inicio.indicadores') }, only: [:origin]
   before_action -> { require_node!('inicio.aquisicao') }, only: [:board, :detail]

@@ -1,12 +1,16 @@
 <script setup>
 // 🧭 item 448 — a SANFONA do Meu Painel · Aquisição (retorno dele de 01/12:
-// "precisa ser sanfona, ter mais sessões, mais contraste"). Uma faixa de
-// vidro com ícone + título (até 4 palavras) + uma linha de subtítulo e a
-// setinha; tocar abre/fecha e a escolha fica lembrada neste navegador
-// (GUARDA.abertas, helper/cevicoAquisicao.js). O slot `acoes` fica à direita
-// da faixa (ex.: a pílula de ordenar) e só aparece com a sanfona aberta.
-//   nivel 2 = seção grande (h2); nivel 3 = seção dentro do Detalhe (h3).
+// "precisa ser sanfona, ter mais sessões, mais contraste"). Ícone + título
+// (até 4 palavras) + uma linha de subtítulo e a setinha; tocar abre/fecha e
+// a escolha fica lembrada neste navegador (GUARDA.abertas). O slot `acoes`
+// fica à direita da faixa e só aparece com a sanfona aberta.
+//   nivel 2 = seção grande (h2); nivel 3 = ambiente dentro do Detalhe (h3).
 //   fixa = sem abrir/fechar (só o cabeçalho, ex.: Detalhe por fonte).
+// 🧭 item 451 (02/12), ele: o ambiente está "infinito", "falta contraste e
+// agrupamento entre os ambientes". Agora cada seção é um AMBIENTE: uma
+// moldura (fundo + contorno) que segura o cabeçalho E o conteúdo dela; no
+// nivel 3 o fio de cima leva a cor (`cor`, ex.: a da fonte). padraoAberta
+// deixa fechar por padrão o que não precisa abrir de cara.
 import { ref } from 'vue';
 import {
   GUARDA,
@@ -24,6 +28,8 @@ const props = defineProps({
   nivel: { type: Number, default: 2 },
   padraoAberta: { type: Boolean, default: true },
   fixa: { type: Boolean, default: false },
+  // a cor do fio de cima e do ícone (nivel 3); vazio = azul da marca
+  cor: { type: String, default: '' },
 });
 
 const aberta = ref(
@@ -46,6 +52,7 @@ const corpoId = `aq-sec-${props.id}`;
   <section
     class="aq-sec"
     :class="[`aq-sec-n${nivel}`, { 'aq-sec-fechada': !aberta }]"
+    :style="cor ? { '--aq-sec-c': cor } : null"
     :aria-labelledby="`${corpoId}-t`"
   >
     <div class="aq-sec-cab" :class="{ 'p3-vidro': nivel === 2 }">
@@ -83,6 +90,39 @@ const corpoId = `aq-sec-${props.id}`;
 </template>
 
 <style scoped>
+/* a MOLDURA do ambiente: segura cabeçalho e conteúdo */
+.aq-sec {
+  --aq-sec-c: #2563eb;
+  min-width: 0;
+}
+.aq-sec-n2 {
+  padding: 10px;
+  border-radius: 30px;
+  background: rgb(var(--p3-azul-rgb) / 0.04);
+  border: 1.5px solid rgb(var(--p3-azul-rgb) / 0.16);
+}
+.aq-sec-n3 {
+  padding: 14px 16px 18px;
+  border-radius: 24px;
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--aq-sec-c) 7%, transparent),
+      transparent 140px
+    ),
+    rgba(255, 255, 255, 0.55);
+  border: 1.5px solid color-mix(in srgb, var(--aq-sec-c) 28%, transparent);
+  border-top: 4px solid var(--aq-sec-c);
+}
+@media (max-width: 639px) {
+  .aq-sec-n2 {
+    padding: 6px;
+    border-radius: 26px;
+  }
+  .aq-sec-n3 {
+    padding: 12px 10px 14px;
+  }
+}
+
 .aq-sec-cab {
   display: flex;
   flex-wrap: wrap;
@@ -92,7 +132,7 @@ const corpoId = `aq-sec-${props.id}`;
 }
 .cv-page.p3 .p3-vidro.aq-sec-cab {
   padding: 10px 14px 10px 10px;
-  border-radius: 24px;
+  border-radius: 22px;
 }
 .aq-sec-h {
   flex: 1 1 240px;
@@ -121,8 +161,8 @@ button.aq-sec-botao:hover .aq-sec-seta {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 14px;
   font-size: 1.15rem;
   color: #fff;
@@ -134,7 +174,7 @@ button.aq-sec-botao:hover .aq-sec-seta {
 .aq-sec-textos {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   flex: 1;
 }
@@ -174,27 +214,53 @@ button.aq-sec-botao:hover .aq-sec-seta {
   max-width: 100%;
 }
 .aq-sec-corpo {
-  margin-top: 16px;
+  margin-top: 24px;
+  min-width: 0;
+}
+.aq-sec-n2 > .aq-sec-corpo {
+  padding: 0 10px 12px;
+}
+@media (max-width: 639px) {
+  .aq-sec-n2 > .aq-sec-corpo {
+    padding: 0 4px 8px;
+  }
 }
 
-/* nível 3 (dentro do Detalhe): faixa mais leve, fio embaixo */
+/* nível 3 (ambiente do Detalhe): fio embaixo do cabeçalho, ícone na cor */
 .aq-sec-n3 > .aq-sec-cab {
-  padding-bottom: 10px;
-  border-bottom: 2px solid rgb(var(--p3-azul-rgb) / 0.14);
+  padding-bottom: 12px;
+  border-bottom: 1.5px solid
+    color-mix(in srgb, var(--aq-sec-c) 22%, transparent);
 }
 .aq-sec-n3 .aq-sec-icone {
-  width: 32px;
-  height: 32px;
-  border-radius: 11px;
-  font-size: 0.95rem;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  font-size: 1rem;
+  background: var(--aq-sec-c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 .aq-sec-n3 .aq-sec-titulo {
-  font-size: 1.1rem;
+  font-size: 1.15rem;
 }
-.aq-sec-n3 .aq-sec-corpo {
-  margin-top: 14px;
+.aq-sec-n3 > .aq-sec-corpo {
+  margin-top: 18px;
 }
 
+:global(.dark .aq-sec-n2) {
+  background: rgba(255, 255, 255, 0.025);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+:global(.dark .aq-sec-n3) {
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--aq-sec-c) 16%, transparent),
+      transparent 140px
+    ),
+    rgba(7, 9, 18, 0.55);
+  border-color: color-mix(in srgb, var(--aq-sec-c) 45%, transparent);
+  border-top-color: var(--aq-sec-c);
+}
 :global(.dark .aq-sec-sub) {
   color: #cbd5e1;
 }

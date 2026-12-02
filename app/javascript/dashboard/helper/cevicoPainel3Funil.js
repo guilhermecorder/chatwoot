@@ -7,140 +7,282 @@
 // Os números vêm de Crm::JourneyService (GET crm/home/journey): cada etapa e
 // cada desvio traz o total do período (`valor`), o da base de comparação
 // (`anterior`), as duas séries e a fórmula. As taxas aqui dividem os TOTAIS
-// DO PERÍODO (não seguem as mesmas pessoas): quem agendou hoje pode ter
-// chegado semana passada, por isso uma taxa pode passar de 100%.
+// DO PERÍODO quando o servidor não manda o `funil` (item 451: com ele, as
+// taxas vêm prontas e seguem as mesmas pessoas).
 // Os custos vêm de Crm::AcquisitionCostService (GET crm/acquisition_cost).
+
+// 🔗 item 451 (02/12, ele: "os números não fazem sentido… não fecham entre
+// si"; "subiu X% / caiu X%… isso não me interessa", quer a CONVERSÃO de uma
+// etapa para a outra): cada bloco passa a ler o `funil` que o servidor monta
+// (crm/home/journey → funil.contato / agenda / cirurgia / atividade), com os
+// números e as taxas que fecham entre si. O bloco da cirurgia segue a TURMA
+// (as consultas realizadas do período e o que aconteceu com ELAS depois); a
+// atividade do período fica numa faixa à parte, fora da conversão. Sem o
+// `funil` (servidor antigo em cache) tudo cai nas etapas de sempre.
 
 export const NOTA_TAXA =
   'Conta do período: divide os totais do período, não segue as mesmas pessoas. Por isso pode passar de 100%.';
 
+// pílula de conversão de um quadrinho: `taxa` = chave em funil.<grupo>.taxas;
+// `de` = o quadrinho que serve de base quando não há funil (soFunil: sem conta
+// de reserva, a pílula some)
+const pil = (taxaKey, texto, de, soFunil = false) => ({
+  taxa: taxaKey,
+  texto,
+  de,
+  soFunil,
+});
+
 // ── os três blocos (pedido dele: "três grandes telas para cobrir a jornada")
-// etapas: 4 quadrinhos numerados; `partes` = soma de desvios num quadrinho só
-// conversoes: os dois passos; principal: a taxa grande do cartão
+// etapas: 4 quadrinhos numerados (`campo` = o número em funil.<grupo>;
+// `reserva` = etapas antigas quando a chave nova não vier); conversoes: as
+// linhas do cartão azul; principal: a taxa grande do cartão; grupo: a parte
+// do funil que o bloco lê
 export const BLOCOS_P3 = [
   {
     key: 'aquisicao',
-    de: 'Aquisição',
+    de: 'Contato',
     para: 'Agendamento',
+    grupo: 'contato',
     etapas: [
-      { chave: 'chegaram', rotulo: 'Chegaram' },
-      { chave: 'orcamento', rotulo: 'Orçamentos enviados' },
-      { chave: 'conversaram', rotulo: 'Conversaram' },
-      { chave: 'agendaram', rotulo: 'Agendaram' },
+      {
+        chave: 'chegaram',
+        rotulo: 'Chegaram',
+        campo: 'chegaram',
+        medida: 'contatos novos',
+      },
+      {
+        chave: 'orcamento',
+        rotulo: 'Orçamentos',
+        campo: 'orcamento',
+        pilulas: [pil('orcamento_por_contato', 'dos contatos', 'chegaram')],
+      },
+      {
+        chave: 'conversaram',
+        rotulo: 'Conversas',
+        campo: 'conversaram',
+        medida: 'no período',
+      },
+      {
+        chave: 'agendaram',
+        rotulo: 'Agendaram',
+        campo: 'agendaram',
+        pilulas: [
+          pil('agendamento_por_orcamento', 'dos orçamentos', 'orcamento'),
+          pil('agendamento_por_contato', 'dos contatos', 'chegaram'),
+        ],
+      },
     ],
     principal: {
+      taxa: 'agendamento_por_contato',
       de: 'chegaram',
       para: 'agendaram',
       frase: 'de quem chegou, agendou',
     },
     conversoes: [
-      { de: 'chegaram', para: 'orcamento', rotulo: 'Chegaram → orçamento' },
-      { de: 'orcamento', para: 'agendaram', rotulo: 'Orçamento → agendaram' },
+      {
+        taxa: 'orcamento_por_contato',
+        de: 'chegaram',
+        para: 'orcamento',
+        rotulo: 'Contato → orçamento',
+      },
+      {
+        taxa: 'agendamento_por_orcamento',
+        de: 'orcamento',
+        para: 'agendaram',
+        rotulo: 'Orçamento → agendou',
+      },
     ],
+    nota: 'Contatos, orçamentos e conversas são totais do período. "Dos orçamentos" segue as mesmas pessoas: de quem recebeu orçamento no período, quantos agendaram depois.',
   },
-  // 🩺 item 442 (30/11 noite, ele: "consulta realizada é o que importa. Eu
-  // quero saber a AVALIAÇÃO… quero que fique aqui tudo que é confirmação e
-  // comparecimento"): os três números depois de Agendaram contam só a
-  // AVALIAÇÃO (primeira consulta), pela DATA DA CONSULTA no período
-  // (etapas_avaliacao). As taxas saem de `avaliacoes` e seguem as mesmas
-  // consultas: nunca passam de 100% (adeus "Confirmaram → vieram 141%").
+  // 🩺 item 442 / 449: só a AVALIAÇÃO (primeira consulta), pela DATA DA
+  // CONSULTA no período. item 451: todas as taxas sobre as avaliações (ou
+  // sobre quem confirmou): nunca passam de 100%
   {
     key: 'agendamento',
     de: 'Agendamento',
     para: 'Consulta realizada',
+    grupo: 'agenda',
     etapas: [
-      // 📅 item 449 (01/12): o volume de avaliações NA AGENDA no período (não
-      // quem agendou no período — esse fica no bloco de cima)
-      { chave: 'avaliacoes_av', rotulo: 'Avaliações' },
-      { chave: 'confirmaram_av', rotulo: 'Confirmaram' },
-      { chave: 'compareceram_av', rotulo: 'Compareceram' },
+      {
+        chave: 'avaliacoes_av',
+        rotulo: 'Avaliações',
+        campo: 'avaliacoes',
+        medida: 'na agenda',
+      },
+      {
+        chave: 'confirmaram_av',
+        rotulo: 'Confirmaram',
+        campo: 'confirmaram',
+        // não é degrau: nem todo mundo que veio confirmou
+        lateral: true,
+        pilulas: [pil('confirmacao', 'das avaliações', 'avaliacoes_av')],
+      },
+      {
+        chave: 'compareceram_av',
+        rotulo: 'Compareceram',
+        campo: 'compareceram',
+        pilulas: [
+          pil('comparecimento_agendados', 'das avaliações', 'avaliacoes_av'),
+          pil('comparecimento_confirmados', 'dos confirmados', null, true),
+        ],
+      },
       // fora do caminho (não é degrau do funil) e cair é bom
-      { chave: 'faltaram_av', rotulo: 'Faltaram', desvio: true },
+      {
+        chave: 'faltaram_av',
+        rotulo: 'Faltaram',
+        campo: 'faltaram',
+        desvio: true,
+        pilulas: [
+          pil('falta_agendados', 'das avaliações', 'avaliacoes_av'),
+          pil('falta_confirmados', 'dos confirmados', null, true),
+        ],
+      },
     ],
     principal: {
+      taxa: 'comparecimento_agendados',
       avaliacoes: true,
-      de: ['compareceram', 'faltaram'],
+      de: 'total',
       para: 'compareceram',
       frase: 'das avaliações, vieram',
       linha: 'compareceram_av',
     },
     conversoes: [
       {
+        taxa: 'confirmacao',
         avaliacoes: true,
         de: 'total',
         para: 'confirmaram',
         rotulo: 'Confirmaram',
       },
       {
+        taxa: 'falta_agendados',
         avaliacoes: true,
-        de: ['compareceram', 'faltaram'],
+        de: 'total',
         para: 'faltaram',
         rotulo: 'Faltaram',
       },
     ],
-    nota: 'As taxas seguem as avaliações com data no período: confirmação = confirmaram ÷ avaliações; comparecimento e falta = sobre quem veio + quem faltou. Nunca passam de 100%.',
+    nota: 'Seguem as avaliações com data no período: confirmação, comparecimento e falta sobre as avaliações; "dos confirmados" sobre quem confirmou. Nunca passam de 100%.',
   },
+  // 🔗 item 451: a TURMA. 1 = as mesmas consultas do quadro 3 de cima; 2 a 4
+  // = o que aconteceu com essas pessoas do dia da consulta em diante (pode
+  // ser depois do fim do período). Sempre aninhado: operaram ⊂ fecharam ⊂
+  // indicação ⊂ consultas
   {
     key: 'cirurgia',
     de: 'Consulta',
     para: 'Cirurgia realizada',
+    grupo: 'cirurgia',
     etapas: [
-      { chave: 'compareceram', rotulo: 'Consultas realizadas' },
-      { chave: 'indicacoes', rotulo: 'Indicação de cirurgia' },
-      { chave: 'fecharam', rotulo: 'Fecharam a cirurgia' },
-      { chave: 'operaram', rotulo: 'Cirurgias realizadas' },
+      {
+        chave: 'consultas_tm',
+        rotulo: 'Consultas realizadas',
+        campo: 'consultas',
+        reserva: ['compareceram_av', 'compareceram'],
+      },
+      {
+        chave: 'indicacao_tm',
+        rotulo: 'Indicação',
+        campo: 'indicacao',
+        reserva: ['indicacoes'],
+        pilulas: [
+          pil('indicacao_por_consulta', 'das consultas', 'consultas_tm'),
+        ],
+      },
+      {
+        chave: 'fecharam_tm',
+        rotulo: 'Fecharam',
+        campo: 'fecharam',
+        reserva: ['fecharam'],
+        pilulas: [
+          pil('fechamento_por_indicacao', 'das indicações', 'indicacao_tm'),
+          pil('fechamento_por_consulta', 'das consultas', 'consultas_tm'),
+        ],
+      },
+      {
+        chave: 'operaram_tm',
+        rotulo: 'Operaram',
+        campo: 'operaram',
+        reserva: ['operaram'],
+        pilulas: [
+          pil('cirurgia_por_fechamento', 'dos que fecharam', 'fecharam_tm'),
+        ],
+      },
     ],
     principal: {
-      de: 'compareceram',
-      para: 'operaram',
-      frase: 'de quem consultou, operou',
+      de: 'consultas_tm',
+      para: 'operaram_tm',
+      frase: 'das consultas, operaram',
     },
     conversoes: [
       {
-        de: 'compareceram',
-        para: 'indicacoes',
+        taxa: 'indicacao_por_consulta',
+        de: 'consultas_tm',
+        para: 'indicacao_tm',
         rotulo: 'Consulta → indicação',
       },
-      { de: 'indicacoes', para: 'fecharam', rotulo: 'Indicação → fecharam' },
+      {
+        taxa: 'fechamento_por_indicacao',
+        de: 'indicacao_tm',
+        para: 'fecharam_tm',
+        rotulo: 'Indicação → fechou',
+      },
+      {
+        taxa: 'cirurgia_por_fechamento',
+        de: 'fecharam_tm',
+        para: 'operaram_tm',
+        rotulo: 'Fechou → operou',
+      },
     ],
+    // ele: "quantas cirurgias aconteceram no dia/período, sem misturar com a
+    // conversão": qualquer turma, fora da conta do cartão
+    atividade: [
+      {
+        chave: 'cirurgias',
+        rotulo: 'Cirurgias realizadas',
+        reserva: 'operaram',
+      },
+      { chave: 'cirurgias_marcadas', rotulo: 'Cirurgias marcadas' },
+      {
+        chave: 'indicacoes',
+        rotulo: 'Indicações dadas',
+        reserva: 'indicacoes',
+      },
+    ],
+    nota: 'Segue a turma: as consultas realizadas no período e o que aconteceu com essas mesmas pessoas depois (indicação, fechamento, cirurgia), mesmo depois do fim do período. "Aconteceu no período" conta a atividade de qualquer turma e fica fora da conversão.',
   },
-].map(b => ({ nota: NOTA_TAXA, ...b }));
+];
 
-// ── macroindicadores: o resumo para bater o olho ──
+// ── macroindicadores: o resumo para bater o olho. item 451: os mesmos
+// números dos blocos (sem conta paralela); `linhas` = os chips do gráfico
 export const MACRO_P3 = [
   {
     key: 'contato',
     titulo: 'Do contato à consulta marcada',
-    principal: {
-      de: 'chegaram',
-      para: 'agendaram',
-      frase: 'de quem chegou, agendou',
-    },
-    // rótulos curtos (até 4 palavras): viram legenda das barras agora × antes
+    bloco: 'aquisicao',
     linhas: [
       { chave: 'chegaram', rotulo: 'Leads' },
       { chave: 'orcamento', rotulo: 'Orçamentos' },
       { chave: 'agendaram', rotulo: 'Agendaram' },
     ],
+    padrao: 'agendaram',
     custos: 'gasto',
   },
   {
     key: 'cirurgia',
     titulo: 'Da consulta à cirurgia',
-    principal: {
-      de: 'compareceram',
-      para: 'operaram',
-      frase: 'de quem consultou, operou',
-    },
+    bloco: 'cirurgia',
     linhas: [
-      { chave: 'compareceram', rotulo: 'Compareceram' },
-      { chave: 'indicacoes', rotulo: 'Indicação' },
-      { chave: 'fecharam', rotulo: 'Fecharam' },
-      { chave: 'operaram', rotulo: 'Cirurgias' },
+      { chave: 'consultas_tm', rotulo: 'Consultas' },
+      { chave: 'indicacao_tm', rotulo: 'Indicação' },
+      { chave: 'fecharam_tm', rotulo: 'Fecharam' },
+      { chave: 'cirurgias', rotulo: 'Cirurgias no período' },
     ],
+    padrao: 'cirurgias',
     custos: 'porEtapa',
   },
-].map(m => ({ ...m, nota: NOTA_TAXA }));
+];
 
 // número de verdade ou null (null, undefined, texto e NaN viram null)
 const num = v => {
@@ -150,11 +292,14 @@ const num = v => {
 };
 
 // item 442: as etapas só da avaliação vêm à parte (etapas_avaliacao), para
-// a Jornada do painel clássico não desenhá-las
+// a Jornada do painel clássico não desenhá-las; item 451: as da turma da
+// cirurgia também (etapas_turma)
 export const etapaPorChave = (journey, key) =>
-  [...(journey?.etapas || []), ...(journey?.etapas_avaliacao || [])].find(
-    e => e?.key === key
-  ) || null;
+  [
+    ...(journey?.etapas || []),
+    ...(journey?.etapas_avaliacao || []),
+    ...(journey?.etapas_turma || []),
+  ].find(e => e?.key === key) || null;
 
 export const desvio = (journey, key) =>
   (journey?.desvios || []).find(e => e?.key === key) || null;
@@ -165,6 +310,18 @@ export const taxa = (de, para) => {
   const b = num(para);
   if (a === null || b === null || a <= 0) return null;
   return (b / a) * 100;
+};
+
+// 🔗 item 451: uma parte do funil que fecha, agora e antes
+// ({ agora, antes | null }), ou null quando o servidor não mandou o `funil`
+export const funilDo = (journey, grupo) => {
+  const f = journey?.funil;
+  const agora = f && typeof f === 'object' ? f[grupo] : null;
+  if (!agora || typeof agora !== 'object') return null;
+  const ant = f.anterior && typeof f.anterior === 'object' ? f.anterior : null;
+  const antes =
+    ant?.[grupo] && typeof ant[grupo] === 'object' ? ant[grupo] : null;
+  return { agora, antes };
 };
 
 // "34%" acima de 10%, "4,5%" abaixo, "—" sem base
@@ -271,12 +428,20 @@ const tileAusente = (cfg, n) => ({
   serieAnterior: null,
   contexto: [],
   partes: null,
+  pilulas: [],
   desvio: !!cfg.desvio,
   bomQuandoSobe: !cfg.partes && !cfg.desvio,
   ausente: true,
 });
 
-const montarTile = (journey, cfg, n) => {
+// a etapa da jornada de um quadrinho: a chave dele ou, sem ela, a primeira
+// das reservas (etapas antigas) que vier
+const etapaDoTile = (journey, cfg) =>
+  etapaPorChave(journey, cfg.chave) ||
+  (cfg.reserva || []).map(k => etapaPorChave(journey, k)).find(Boolean) ||
+  null;
+
+const montarTile = (journey, cfg, n, grupo) => {
   if (cfg.partes) {
     const partes = cfg.partes.map(k => desvio(journey, k)).filter(Boolean);
     if (!partes.length) return tileAusente(cfg, n);
@@ -306,28 +471,37 @@ const montarTile = (journey, cfg, n) => {
         variacao: variacao(p.valor, p.anterior),
         formula: p.formula || '',
       })),
+      pilulas: [],
       desvio: !!cfg.desvio,
       bomQuandoSobe: false,
       ausente: false,
     };
   }
-  const e = etapaPorChave(journey, cfg.chave);
-  if (!e) return tileAusente(cfg, n);
+  const e = etapaDoTile(journey, cfg);
+  // item 451: o número que fecha vem do funil; a linha por dia, da etapa
+  const f = grupo && cfg.campo ? funilDo(journey, grupo) : null;
+  const doFunil = !!f && num(f.agora[cfg.campo]) !== null;
+  if (!e && !doFunil) return tileAusente(cfg, n);
+  const valor = doFunil ? num(f.agora[cfg.campo]) : num(e.valor);
+  const antesFunil = doFunil && f.antes ? num(f.antes[cfg.campo]) : null;
+  const anterior = antesFunil ?? num(e?.anterior);
   return {
     n,
     chave: cfg.chave,
     rotulo: cfg.rotulo,
-    medida: e.medida || '',
-    formula: e.formula || '',
-    valor: num(e.valor),
-    anterior: num(e.anterior),
-    variacao: variacao(e.valor, e.anterior),
-    serie: Array.isArray(e.serie) ? e.serie : [],
-    serieAnterior: Array.isArray(e.serie_anterior) ? e.serie_anterior : null,
-    contexto: Array.isArray(e.contexto) ? e.contexto : [],
+    medida: cfg.medida || e?.medida || '',
+    formula: e?.formula || cfg.formula || '',
+    valor,
+    anterior,
+    variacao: variacao(valor, anterior),
+    serie: Array.isArray(e?.serie) ? e.serie : [],
+    serieAnterior: Array.isArray(e?.serie_anterior) ? e.serie_anterior : null,
+    contexto: Array.isArray(e?.contexto) ? e.contexto : [],
     partes: null,
+    pilulas: [],
     // item 442: Faltaram fica fora do caminho e cair é bom nele
     desvio: !!cfg.desvio,
+    lateral: !!cfg.lateral,
     bomQuandoSobe: !cfg.desvio,
     ausente: false,
   };
@@ -335,7 +509,7 @@ const montarTile = (journey, cfg, n) => {
 
 // uma taxa entre duas etapas (lidas da jornada), agora e antes. Com
 // `avaliacoes: true` (item 442) os dois lados saem do resumo das avaliações
-// (`de` pode ser uma lista: soma)
+// (`de` pode ser uma lista: soma). É a conta de reserva (sem o funil)
 const conversao = (journey, cfg) => {
   const ler = cfg.avaliacoes
     ? // eslint-disable-next-line no-use-before-define
@@ -357,16 +531,109 @@ const conversao = (journey, cfg) => {
   };
 };
 
+// 🔗 item 451: a conversão de um bloco. Com o funil: a taxa pronta do
+// servidor (`taxa`) ou a conta entre os dois números dele (`campo` dos
+// quadrinhos). Sem o funil: o resumo das avaliações (bloco 2) ou os números
+// dos próprios quadrinhos
+const conversaoDoBloco = (journey, bloco, tiles, cfg) => {
+  const f = funilDo(journey, bloco.grupo);
+  const campo = k => bloco.etapas.find(e => e.chave === k)?.campo;
+  const tileDe = k => tiles.find(t => t.chave === k && !t.ausente) || null;
+  let atual = null;
+  let anterior = null;
+  if (f && cfg.taxa) {
+    atual = num(f.agora.taxas?.[cfg.taxa]);
+    anterior = f.antes ? num(f.antes.taxas?.[cfg.taxa]) : null;
+  } else if (f && campo(cfg.de) && campo(cfg.para)) {
+    atual = taxa(f.agora[campo(cfg.de)], f.agora[campo(cfg.para)]);
+    anterior = f.antes
+      ? taxa(f.antes[campo(cfg.de)], f.antes[campo(cfg.para)])
+      : null;
+  } else if (cfg.avaliacoes) {
+    return conversao(journey, cfg);
+  } else {
+    const de = tileDe(cfg.de);
+    const para = tileDe(cfg.para);
+    atual = taxa(de?.valor, para?.valor);
+    anterior = taxa(de?.anterior, para?.anterior);
+  }
+  return {
+    de: cfg.de,
+    para: cfg.para,
+    rotulo: cfg.rotulo || '',
+    frase: cfg.frase || '',
+    atual,
+    anterior,
+    variacao: variacaoPontos(atual, anterior),
+  };
+};
+
+// 🔗 item 451: as pílulas de conversão de um quadrinho (no lugar do
+// "subiu/caiu X%"), até duas: "61% dos contatos". Sem o funil, a conta sai
+// dos quadrinhos do bloco (as `soFunil` somem, e também a conta que passa de
+// 100%: totais do período de turmas diferentes não são conversão); sem base,
+// a pílula some
+export const pilulasDoTile = (journey, bloco, tiles, cfg) => {
+  const f = funilDo(journey, bloco.grupo);
+  const eu = tiles.find(t => t.chave === cfg.chave);
+  return (cfg.pilulas || [])
+    .map(p => {
+      let v = null;
+      if (f) v = num(f.agora.taxas?.[p.taxa]);
+      else if (!p.soFunil) {
+        const base = tiles.find(t => t.chave === p.de && !t.ausente);
+        v = eu && !eu.ausente ? taxa(base?.valor, eu.valor) : null;
+        if (v !== null && v > 100) v = null;
+      }
+      if (v === null) return null;
+      return {
+        chave: p.taxa,
+        valor: v,
+        texto: `${formatarTaxa(v)} ${p.texto}`,
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 2);
+};
+
+// 🔗 item 451: "Aconteceu no período" (atividade de qualquer turma, fora da
+// conversão): funil.atividade ou, sem ele, a etapa antiga de reserva
+export const montarAtividade = (journey, lista) =>
+  (lista || [])
+    .map(cfg => {
+      const a = journey?.funil?.atividade?.[cfg.chave];
+      const e = !a && cfg.reserva ? etapaPorChave(journey, cfg.reserva) : null;
+      const fonte = a && typeof a === 'object' ? a : e;
+      if (!fonte || num(fonte.valor) === null) return null;
+      return {
+        chave: cfg.chave,
+        rotulo: cfg.rotulo,
+        medida: '',
+        formula: fonte.formula || '',
+        valor: num(fonte.valor),
+        anterior: num(fonte.anterior),
+        serie: Array.isArray(fonte.serie) ? fonte.serie : [],
+        serieAnterior: Array.isArray(fonte.serie_anterior)
+          ? fonte.serie_anterior
+          : null,
+        contexto: [],
+        bomQuandoSobe: true,
+      };
+    })
+    .filter(Boolean);
+
 // 📈 retorno dele de 30/11 ("gráfico de linha, entender melhor ali as
 // nuances"): as linhas que a gaveta do bloco pode desenhar, agora × antes,
 // uma por etapa com série (os desvios entram: cair é bom neles)
-const linhasDoBloco = tiles =>
-  tiles
+const linhasDoBloco = itens =>
+  itens
     .filter(t => !t.ausente && t.serie.length)
     .map(t => ({
       chave: t.chave,
       rotulo: t.rotulo,
       medida: t.medida,
+      valor: t.valor,
+      anterior: t.anterior,
       serie: t.serie,
       serieAnterior: t.serieAnterior,
       bomQuandoSobe: t.bomQuandoSobe,
@@ -374,8 +641,16 @@ const linhasDoBloco = tiles =>
 
 // tudo o que um bloco desenha
 export const montarBloco = (journey, bloco) => {
-  const tiles = bloco.etapas.map((cfg, i) => montarTile(journey, cfg, i + 1));
-  const linhas = linhasDoBloco(tiles);
+  const tiles = bloco.etapas.map((cfg, i) =>
+    montarTile(journey, cfg, i + 1, bloco.grupo)
+  );
+  tiles.forEach((t, i) => {
+    t.pilulas = t.ausente
+      ? []
+      : pilulasDoTile(journey, bloco, tiles, bloco.etapas[i]);
+  });
+  const atividade = montarAtividade(journey, bloco.atividade);
+  const linhas = linhasDoBloco([...tiles, ...atividade]);
   // a linha que abre: a etapa final da taxa grande (ex.: Agendaram)
   const final = linhas.find(
     l => l.chave === (bloco.principal.linha || bloco.principal.para)
@@ -384,13 +659,18 @@ export const montarBloco = (journey, bloco) => {
     key: bloco.key,
     de: bloco.de,
     para: bloco.para,
-    nota: bloco.nota,
+    nota: bloco.nota || NOTA_TAXA,
+    // o servidor mandou o funil que fecha (senão: contas de reserva)
+    fecha: !!funilDo(journey, bloco.grupo),
     tiles,
-    principal: conversao(journey, bloco.principal),
-    passos: bloco.conversoes.map(c => conversao(journey, c)),
-    // o funil do detalhe: só as etapas do caminho (os desvios não são degrau)
+    atividade,
+    principal: conversaoDoBloco(journey, bloco, tiles, bloco.principal),
+    passos: bloco.conversoes.map(c =>
+      conversaoDoBloco(journey, bloco, tiles, c)
+    ),
+    // o funil do detalhe: só os degraus (desvios e laterais ficam fora)
     funil: tiles
-      .filter(t => !t.partes && !t.desvio && !t.ausente)
+      .filter(t => !t.partes && !t.desvio && !t.lateral && !t.ausente)
       .map(t => ({ key: t.chave, label: t.rotulo, value: t.valor || 0 })),
     vazio: tiles.every(t => t.ausente),
     linhas,
@@ -406,43 +686,51 @@ export const semNumeros = (serie, serieAnterior) => {
   return soma(serie) === 0 && soma(serieAnterior) === 0;
 };
 
-// as linhas dos macroindicadores
+// as linhas dos macroindicadores. 🔗 item 451 (ele: barra horizontal "eu
+// odeio… só ocupa espaço"): cada painel vira UM gráfico de linha com chips
+// para ele escolher o indicador (`linhas`), o total do escolhido e os anéis
+// de conversão entre as etapas (`aneis`). Tudo sai do bloco correspondente:
+// os números são os mesmos dos blocos de cima
 export const montarMacro = journey =>
   MACRO_P3.map(m => {
+    const cfgBloco = BLOCOS_P3.find(b => b.key === m.bloco);
+    const bloco = montarBloco(journey, cfgBloco);
+    const itens = [...bloco.tiles, ...bloco.atividade];
     const linhas = m.linhas.map(l => {
-      const e = etapaPorChave(journey, l.chave);
+      const t = itens.find(x => x.chave === l.chave && !x.ausente);
       return {
         chave: l.chave,
         rotulo: l.rotulo,
-        valor: e ? num(e.valor) : null,
-        anterior: e ? num(e.anterior) : null,
-        formula: e?.formula || '',
-        ausente: !e,
-        // retorno dele de 30/11: a linha da etapa no período, agora × antes
-        serie: Array.isArray(e?.serie) ? e.serie : [],
-        serieAnterior: Array.isArray(e?.serie_anterior)
-          ? e.serie_anterior
-          : null,
+        medida: t?.medida || '',
+        valor: t ? t.valor : null,
+        anterior: t ? t.anterior : null,
+        formula: t?.formula || '',
+        ausente: !t,
+        serie: t?.serie || [],
+        serieAnterior: t?.serieAnterior || null,
+        contexto: t?.contexto || [],
+        bomQuandoSobe: t ? t.bomQuandoSobe !== false : true,
       };
     });
-    // a linha do cartão: a etapa final (a de baixo da lista)
-    const ultima = linhas[linhas.length - 1];
+    const comSerie = linhas.filter(l => !l.ausente && l.serie.length);
+    const padrao =
+      comSerie.find(l => l.chave === m.padrao) ||
+      comSerie[comSerie.length - 1] ||
+      null;
     return {
       key: m.key,
       titulo: m.titulo,
-      nota: m.nota,
+      nota: bloco.nota,
       custos: m.custos,
-      principal: conversao(journey, m.principal),
+      principal: bloco.principal,
       linhas,
-      final:
-        ultima && !ultima.ausente && ultima.serie.length
-          ? {
-              chave: ultima.chave,
-              rotulo: ultima.rotulo,
-              serie: ultima.serie,
-              serieAnterior: ultima.serieAnterior,
-            }
-          : null,
+      linhaPadrao: padrao?.chave || null,
+      aneis: bloco.passos.map(p => ({
+        chave: `${p.de}-${p.para}`,
+        rotulo: p.rotulo,
+        atual: p.atual,
+        anterior: p.anterior,
+      })),
     };
   });
 
@@ -476,12 +764,6 @@ export const clarear = (hex, quanto = 0.45) => {
       .padStart(2, '0');
   };
   return `#${canal(0)}${canal(2)}${canal(4)}`;
-};
-
-// as barras do kit (HBars) aceitam um gradiente CSS como cor da série
-export const GRADIENTE_BARRA = {
-  azul: 'linear-gradient(90deg, #93c5fd, #2563eb)',
-  cinza: 'linear-gradient(90deg, #e2e8f0, #94a3b8)',
 };
 
 // as fatias do donut como ARCOS de ponta redonda, começando às 12 h e
@@ -548,7 +830,7 @@ export const arcosDonut = (valores, { tamanho, espessura, folga = 3 }) => {
   });
 };
 
-// os anéis da gaveta do bloco: a taxa grande e os dois passos
+// os anéis da gaveta do bloco: a taxa grande e os passos
 export const aneisDoBloco = bloco =>
   bloco
     ? [bloco.principal, ...bloco.passos].map(c => ({
@@ -559,15 +841,6 @@ export const aneisDoBloco = bloco =>
         variacao: c.variacao,
       }))
     : [];
-
-// barras agora × antes (HBars com duas séries): uma linha por etapa
-export const barrasAgoraAntes = linhas =>
-  (linhas || []).map(l => ({
-    key: l.chave,
-    label: l.rotulo,
-    values: [num(l.valor) ?? 0, num(l.anterior) ?? 0],
-    hint: l.formula || '',
-  }));
 
 // cores das fontes de gasto: azul, roxo e laranja (seguras para daltônicos;
 // a legenda escreve o nome, nunca só a cor)
@@ -588,16 +861,8 @@ export const fatiasGasto = gasto =>
       color: COR_GASTO[i.chave] || '#64748b',
     }));
 
-// as barras do "Quanto custou cada" (HBars, uma série): null vira traço
-export const barrasCusto = custos =>
-  (custos?.itens || []).map(i => ({
-    key: i.chave,
-    label: i.rotulo,
-    values: [num(i.valor) ?? 0],
-    hint: i.titulo || '',
-  }));
-
-// as faixas de nota da satisfação como barras (HBars, uma série)
+// as faixas de nota da satisfação (P3Colunas, uma série; item 451: colunas
+// em pé no lugar das barras deitadas)
 export const barrasFaixas = faixas =>
   (faixas || []).map(f => ({
     key: f.key,
@@ -660,7 +925,10 @@ const dividir = (total, base) => {
 export const custosPorEtapa = (cost, journey, { fonteCevico = true } = {}) => {
   const s = cost?.spend;
   if (!s) return null;
-  const agendaram = etapaPorChave(journey, 'agendaram');
+  // item 451: o mesmo Agendaram do bloco de cima (o do funil, quando vier)
+  const agendaram =
+    num(journey?.funil?.contato?.agendaram) ??
+    num(etapaPorChave(journey, 'agendaram')?.valor);
   return {
     itens: [
       {
@@ -673,7 +941,7 @@ export const custosPorEtapa = (cost, journey, { fonteCevico = true } = {}) => {
       {
         chave: 'por_agendamento',
         rotulo: 'Por agendamento',
-        valor: fonteCevico ? dividir(s.total, agendaram?.valor) : null,
+        valor: fonteCevico ? dividir(s.total, agendaram) : null,
         titulo: fonteCevico
           ? 'Gasto total ÷ pessoas que agendaram consulta no período (leads novos e pacientes da base).'
           : 'Só na fonte CEVICO: o gasto é da CEVICO.',
@@ -740,20 +1008,21 @@ export const marcasDoEixo = teto => {
 // ── A GAVETA DE CADA NÚMERO (item 442, ele: "o expandido sem os indicadores,
 // sem os gráficos, eu não consigo ter comparativo… quero que o ambiente dos
 // outros 4 indicadores sejam parecidos, equivalentes" à gaveta da taxa) ──
-// Cada quadrinho abre no MESMO molde da gaveta do bloco: barras agora ×
-// antes (ele e as etapas ligadas), anéis com as taxas ligadas a ele e a
-// linha dia a dia com pílulas. Tudo com o que a jornada JÁ traz (etapas,
-// desvios e a turma do orçamento), sem pedir nada novo ao servidor.
+// Cada quadrinho abre no MESMO molde da gaveta do bloco: colunas agora ×
+// antes (ele e as etapas ligadas; item 451: em pé, nada de barra deitada),
+// anéis com as taxas ligadas a ele e a linha dia a dia com pílulas.
+// 🔗 item 451: as taxas leem o `funil` quando ele vem (as mesmas do cartão e
+// das pílulas); sem ele, a conta de reserva de sempre.
 
 // rótulo curto de etapas e desvios que não estão no bloco aberto
 const ROTULO_CURTO = {
   chegaram: 'Chegaram',
-  conversaram: 'Conversaram',
+  conversaram: 'Conversas',
   orcamento: 'Orçamentos',
   agendaram: 'Agendaram',
   confirmaram: 'Confirmaram',
   compareceram: 'Compareceram',
-  indicacoes: 'Indicação',
+  indicacoes: 'Indicações dadas',
   fecharam: 'Fecharam',
   operaram: 'Cirurgias',
   pos_op: 'Pós-operatório',
@@ -767,48 +1036,110 @@ const ROTULO_CURTO = {
   faltaram_av: 'Faltaram',
   avaliacoes: 'Avaliações',
   sem_registro: 'Sem registro',
+  consultas_tm: 'Consultas',
+  indicacao_tm: 'Indicação',
+  fecharam_tm: 'Fecharam',
+  operaram_tm: 'Operaram',
+  sem_indicacao_tm: 'Sem indicação',
 };
 
 // uma taxa da gaveta: para ÷ de (de pode ser uma lista: soma) ou a turma do
-// orçamento (segue as mesmas pessoas). rótulo de até 4 palavras
-const tx = (de, para, rotulo) => ({ de, para, rotulo });
-const TURMA = { turma: 'orcamento_consulta', rotulo: 'Orçados que agendaram' };
+// orçamento (segue as mesmas pessoas). rótulo de até 4 palavras.
+// `funil: [grupo, taxa]` (item 451) = a taxa pronta do servidor, quando vem;
+// `soFunil` = sem o funil, o anel não aparece
+const tx = (de, para, rotulo, extra = {}) => ({ de, para, rotulo, ...extra });
+const TURMA = {
+  turma: 'orcamento_consulta',
+  funil: ['contato', 'agendamento_por_orcamento'],
+  rotulo: 'Orçados que agendaram',
+  dica: 'Das pessoas que receberam orçamento no período, quantas agendaram consulta depois. Segue as mesmas pessoas.',
+};
+const CONTATO_ORCAMENTO = tx('chegaram', 'orcamento', 'Contato → orçamento', {
+  funil: ['contato', 'orcamento_por_contato'],
+});
+const CONTATO_AGENDOU = tx('chegaram', 'agendaram', 'Contato → agendou', {
+  funil: ['contato', 'agendamento_por_contato'],
+});
 // item 442: as taxas da AVALIAÇÃO (saem de `avaliacoes`, nunca passam de 100%)
-const txAv = (de, para, rotulo, dica) => ({
+const txAv = (de, para, rotulo, dica, funil) => ({
   avaliacoes: true,
   de,
   para,
   rotulo,
   dica,
+  funil,
 });
 const CONFIRMACAO = txAv(
   'total',
   'confirmaram',
   'Confirmação',
-  'Confirmaram ÷ avaliações com data no período.'
+  'Confirmaram ÷ avaliações com data no período.',
+  ['agenda', 'confirmacao']
 );
-const VEIO_OU_FALTOU = ['compareceram', 'faltaram'];
+// item 451: comparecimento e falta sobre as AVALIAÇÕES (os números das
+// pílulas e do cartão), não mais sobre quem veio + quem faltou
 const COMPARECIMENTO = txAv(
-  VEIO_OU_FALTOU,
+  'total',
   'compareceram',
   'Comparecimento',
-  'Vieram ÷ (vieram + faltaram) nas avaliações do período.'
+  'Vieram ÷ avaliações com data no período.',
+  ['agenda', 'comparecimento_agendados']
 );
 const FALTA = txAv(
-  VEIO_OU_FALTOU,
+  'total',
   'faltaram',
   'Falta',
-  'Faltaram ÷ (vieram + faltaram) nas avaliações do período.'
+  'Faltaram ÷ avaliações com data no período.',
+  ['agenda', 'falta_agendados']
+);
+const CONFIRMADOS_VIERAM = {
+  soFunil: true,
+  funil: ['agenda', 'comparecimento_confirmados'],
+  rotulo: 'Confirmados que vieram',
+  dica: 'Dos que confirmaram, quantos vieram.',
+};
+// a turma da cirurgia (item 451): sempre as mesmas pessoas
+const txTm = (de, para, rotulo, taxaKey, dica) =>
+  tx(de, para, rotulo, { funil: ['cirurgia', taxaKey], dica });
+const CONSULTA_INDICACAO = txTm(
+  'consultas_tm',
+  'indicacao_tm',
+  'Consulta → indicação',
+  'indicacao_por_consulta',
+  'Das consultas realizadas no período, quantas tiveram indicação de cirurgia (até hoje).'
+);
+const INDICACAO_FECHOU = txTm(
+  'indicacao_tm',
+  'fecharam_tm',
+  'Indicação → fechou',
+  'fechamento_por_indicacao',
+  'Das indicações dessa turma, quantas fecharam a cirurgia (até hoje).'
+);
+const CONSULTA_FECHOU = txTm(
+  'consultas_tm',
+  'fecharam_tm',
+  'Consulta → fechou',
+  'fechamento_por_consulta',
+  'Das consultas realizadas no período, quantas fecharam a cirurgia (até hoje).'
+);
+const FECHOU_OPEROU = txTm(
+  'fecharam_tm',
+  'operaram_tm',
+  'Fechou → operou',
+  'cirurgia_por_fechamento',
+  'Dos que fecharam, quantos já operaram.'
+);
+const CONSULTA_OPEROU = tx(
+  'consultas_tm',
+  'operaram_tm',
+  'Consulta → cirurgia',
+  { dica: 'Das consultas realizadas no período, quantas já operaram.' }
 );
 // Agendaram também abre o "Tempo até agendar" (ele: "o tempo médio que leva
 // para a pessoa agendar com a gente desde que ela chega a primeira vez")
 const GAVETA_AGENDARAM = {
-  ligadas: ['marcadas', 'confirmaram_av', 'compareceram_av'],
-  taxas: [
-    tx('chegaram', 'agendaram', 'Chegaram → agendaram'),
-    CONFIRMACAO,
-    COMPARECIMENTO,
-  ],
+  ligadas: ['chegaram', 'orcamento', 'marcadas'],
+  taxas: [CONTATO_AGENDOU, TURMA, CONTATO_ORCAMENTO],
   tempo: true,
 };
 
@@ -817,39 +1148,28 @@ export const GAVETA_P3 = {
   aquisicao: {
     chegaram: {
       ligadas: ['orcamento', 'conversaram', 'agendaram'],
-      taxas: [
-        tx('chegaram', 'orcamento', 'Chegaram → orçamento'),
-        tx('chegaram', 'conversaram', 'Chegaram → conversaram'),
-        tx('chegaram', 'agendaram', 'Chegaram → agendaram'),
-      ],
+      taxas: [CONTATO_ORCAMENTO, CONTATO_AGENDOU],
     },
     orcamento: {
       ligadas: ['chegaram', 'agendaram'],
-      taxas: [
-        tx('chegaram', 'orcamento', 'Chegaram → orçamento'),
-        tx('orcamento', 'agendaram', 'Orçamento → agendaram'),
-        TURMA,
-      ],
+      taxas: [CONTATO_ORCAMENTO, TURMA],
     },
+    // item 451: conversas é o total de conversas (passa do número de
+    // contatos): os anéis ficam com as conversões do bloco
     conversaram: {
       ligadas: ['chegaram', 'orcamento', 'agendaram'],
-      taxas: [
-        tx('chegaram', 'conversaram', 'Chegaram → conversaram'),
-        tx('conversaram', 'orcamento', 'Conversaram → orçamento'),
-        tx('conversaram', 'agendaram', 'Conversaram → agendaram'),
-      ],
+      taxas: [CONTATO_ORCAMENTO, CONTATO_AGENDOU],
     },
     agendaram: GAVETA_AGENDARAM,
   },
   agendamento: {
-    agendaram: GAVETA_AGENDARAM,
     avaliacoes_av: {
       ligadas: ['agendaram', 'confirmaram_av', 'compareceram_av'],
       taxas: [CONFIRMACAO, COMPARECIMENTO, FALTA],
     },
     confirmaram_av: {
-      ligadas: ['avaliacoes_av', 'agendaram', 'compareceram_av'],
-      taxas: [CONFIRMACAO, COMPARECIMENTO, FALTA],
+      ligadas: ['avaliacoes_av', 'compareceram_av'],
+      taxas: [CONFIRMACAO, CONFIRMADOS_VIERAM, COMPARECIMENTO],
     },
     compareceram_av: {
       ligadas: [
@@ -858,7 +1178,7 @@ export const GAVETA_P3 = {
         'faltaram_av',
         'sem_registro',
       ],
-      taxas: [COMPARECIMENTO, CONFIRMACAO, FALTA],
+      taxas: [COMPARECIMENTO, CONFIRMADOS_VIERAM, CONFIRMACAO],
     },
     faltaram_av: {
       ligadas: ['avaliacoes_av', 'compareceram_av', 'sem_registro'],
@@ -866,33 +1186,21 @@ export const GAVETA_P3 = {
     },
   },
   cirurgia: {
-    compareceram: {
-      ligadas: ['indicacoes', 'operaram'],
-      taxas: [
-        tx('compareceram', 'indicacoes', 'Consulta → indicação'),
-        tx('compareceram', 'operaram', 'Consulta → cirurgia'),
-      ],
+    consultas_tm: {
+      ligadas: ['indicacao_tm', 'fecharam_tm', 'operaram_tm'],
+      taxas: [CONSULTA_INDICACAO, CONSULTA_FECHOU, CONSULTA_OPEROU],
     },
-    indicacoes: {
-      ligadas: ['compareceram', 'fecharam'],
-      taxas: [
-        tx('compareceram', 'indicacoes', 'Consulta → indicação'),
-        tx('indicacoes', 'fecharam', 'Indicação → fecharam'),
-      ],
+    indicacao_tm: {
+      ligadas: ['consultas_tm', 'fecharam_tm', 'indicacoes'],
+      taxas: [CONSULTA_INDICACAO, INDICACAO_FECHOU],
     },
-    fecharam: {
-      ligadas: ['indicacoes', 'operaram'],
-      taxas: [
-        tx('indicacoes', 'fecharam', 'Indicação → fecharam'),
-        tx('fecharam', 'operaram', 'Fecharam → operaram'),
-      ],
+    fecharam_tm: {
+      ligadas: ['indicacao_tm', 'operaram_tm'],
+      taxas: [INDICACAO_FECHOU, CONSULTA_FECHOU, FECHOU_OPEROU],
     },
-    operaram: {
-      ligadas: ['fecharam', 'compareceram', 'pos_op'],
-      taxas: [
-        tx('fecharam', 'operaram', 'Fecharam → operaram'),
-        tx('compareceram', 'operaram', 'Consulta → cirurgia'),
-      ],
+    operaram_tm: {
+      ligadas: ['fecharam_tm', 'consultas_tm', 'operaram'],
+      taxas: [FECHOU_OPEROU, CONSULTA_OPEROU],
     },
   },
 };
@@ -914,8 +1222,9 @@ function valoresDe(journey, chave) {
 
 // os mesmos números do resumo das avaliações (`avaliacoes`: total,
 // confirmaram, compareceram, faltaram, sem_registro, anterior). Sem o
-// resumo, cai nas etapas da avaliação (o total, aí, fica sem base)
+// resumo, cai nas etapas da avaliação (item 449: avaliacoes_av = o total)
 const AV_ETAPA = {
+  total: 'avaliacoes_av',
   confirmaram: 'confirmaram_av',
   compareceram: 'compareceram_av',
   faltaram: 'faltaram_av',
@@ -934,49 +1243,52 @@ function valoresAvaliacao(journey, campos) {
   );
 }
 
+const chaveDoAnel = t => {
+  if (t.turma) return 'turma-orcamento';
+  if (t.soFunil) return `funil-${t.funil[1]}`;
+  if (t.avaliacoes) return `av-${t.para}`;
+  return `${[].concat(t.de).join('+')}-${t.para}`;
+};
+
+// um anel da gaveta (null = só existe com o funil e ele não veio)
 const anelDaGaveta = (journey, t) => {
-  if (t.avaliacoes) {
+  const chave = chaveDoAnel(t);
+  const f = t.funil ? funilDo(journey, t.funil[0]) : null;
+  let atual = null;
+  let anterior = null;
+  let dica = t.dica || NOTA_TAXA;
+  if (f) {
+    atual = num(f.agora.taxas?.[t.funil[1]]);
+    anterior = f.antes ? num(f.antes.taxas?.[t.funil[1]]) : null;
+    if (!t.dica) dica = '';
+  } else if (t.soFunil) {
+    return null;
+  } else if (t.avaliacoes) {
     const de = valoresAvaliacao(journey, t.de);
     const para = valoresAvaliacao(journey, t.para);
-    const atual = taxa(de.valor, para.valor);
-    const anterior = taxa(de.anterior, para.anterior);
-    return {
-      chave: `av-${t.para}`,
-      rotulo: t.rotulo,
-      atual,
-      anterior,
-      variacao: variacaoPontos(atual, anterior),
-      dica: t.dica,
-    };
-  }
-  if (t.turma) {
+    atual = taxa(de.valor, para.valor);
+    anterior = taxa(de.anterior, para.anterior);
+  } else if (t.turma) {
     const turma = journey?.[t.turma] || {};
-    const atual = num(turma.agora?.taxa);
-    const anterior = num(turma.antes?.taxa);
-    return {
-      chave: 'turma-orcamento',
-      rotulo: t.rotulo,
-      atual,
-      anterior,
-      variacao: variacaoPontos(atual, anterior),
-      dica: 'Das pessoas que receberam orçamento no período, quantas agendaram consulta depois. Segue as mesmas pessoas.',
-    };
+    atual = num(turma.agora?.taxa);
+    anterior = num(turma.antes?.taxa);
+  } else {
+    const de = valoresDe(journey, t.de);
+    const para = valoresDe(journey, t.para);
+    atual = taxa(de.valor, para.valor);
+    anterior = taxa(de.anterior, para.anterior);
   }
-  const de = valoresDe(journey, t.de);
-  const para = valoresDe(journey, t.para);
-  const atual = taxa(de.valor, para.valor);
-  const anterior = taxa(de.anterior, para.anterior);
   return {
-    chave: `${[].concat(t.de).join('+')}-${t.para}`,
+    chave,
     rotulo: t.rotulo,
     atual,
     anterior,
     variacao: variacaoPontos(atual, anterior),
-    dica: NOTA_TAXA,
+    dica,
   };
 };
 
-// peças que saem do resumo das avaliações (barras; sem linha por dia)
+// peças que saem do resumo das avaliações (colunas; sem linha por dia)
 const PECAS_AVALIACAO = {
   avaliacoes: {
     campo: 'total',
@@ -994,6 +1306,22 @@ const PECAS_AVALIACAO = {
 function pecaDaAvaliacao(journey, k) {
   const av = journey?.avaliacoes;
   const cfg = PECAS_AVALIACAO[k];
+  // item 451: o funil também traz o sem registro (agenda.sem_registro)
+  const f = funilDo(journey, 'agenda');
+  if (k === 'sem_registro' && f && num(f.agora.sem_registro) !== null) {
+    return {
+      chave: k,
+      rotulo: ROTULO_CURTO[k],
+      medida: 'consultas',
+      formula: cfg.formula,
+      valor: num(f.agora.sem_registro),
+      anterior: f.antes ? num(f.antes.sem_registro) : null,
+      serie: [],
+      serieAnterior: null,
+      contexto: [],
+      bomQuandoSobe: cfg.bom,
+    };
+  }
   if (!av || typeof av !== 'object' || !cfg) return null;
   return {
     chave: k,
@@ -1008,6 +1336,15 @@ function pecaDaAvaliacao(journey, k) {
     bomQuandoSobe: cfg.bom,
   };
 }
+
+// colunas agora × antes (P3Colunas, duas séries): uma por etapa
+export const colunasAgoraAntes = pecas =>
+  (pecas || []).map(p => ({
+    key: p.chave,
+    label: p.rotulo,
+    values: [num(p.valor), num(p.anterior)],
+    hint: p.formula || '',
+  }));
 
 // tudo o que a gaveta de UM quadrinho desenha. `bloco` = montarBloco();
 // `chave` = a do quadrinho aberto
@@ -1026,9 +1363,25 @@ export const montarGaveta = (journey, bloco, chave) => {
     itemDaJornada(journey, k)?.label ||
     k;
 
-  // as peças: o quadrinho (ou as suas partes) e as etapas ligadas
+  // as peças: o quadrinho (ou as suas partes) e as etapas ligadas. Um
+  // quadrinho do próprio bloco entra com o número que ele mostra (o do funil)
   const pecaDaJornada = k => {
     if (PECAS_AVALIACAO[k]) return pecaDaAvaliacao(journey, k);
+    const doBloco = bloco.tiles.find(t => t.chave === k && !t.ausente);
+    if (doBloco) {
+      return {
+        chave: k,
+        rotulo: doBloco.rotulo,
+        medida: doBloco.medida,
+        formula: doBloco.formula,
+        valor: doBloco.valor,
+        anterior: doBloco.anterior,
+        serie: doBloco.serie,
+        serieAnterior: doBloco.serieAnterior,
+        contexto: doBloco.contexto,
+        bomQuandoSobe: doBloco.bomQuandoSobe,
+      };
+    }
     const e = itemDaJornada(journey, k);
     if (!e) return null;
     return {
@@ -1061,8 +1414,8 @@ export const montarGaveta = (journey, bloco, chave) => {
   const partes = (tile.partes || []).map(p => pecaDaJornada(p.chave));
   const ligadas = cfg.ligadas.map(pecaDaJornada);
 
-  // barras: as partes (quando o quadrinho é uma soma) ou ele mesmo, e as ligadas
-  const nasBarras = [...(tile.partes ? partes : [doTile]), ...ligadas].filter(
+  // colunas: as partes (quando o quadrinho é uma soma) ou ele mesmo, e as ligadas
+  const nasColunas = [...(tile.partes ? partes : [doTile]), ...ligadas].filter(
     Boolean
   );
   // pílulas da linha: ele primeiro (a soma), depois partes e ligadas
@@ -1071,18 +1424,50 @@ export const montarGaveta = (journey, bloco, chave) => {
   );
 
   return {
-    barras: barrasAgoraAntes(nasBarras),
-    variacoes: nasBarras.map(p => ({
-      chave: p.chave,
-      rotulo: p.rotulo,
-      variacao: variacao(p.valor, p.anterior),
-    })),
-    aneis: cfg.taxas.map(t => anelDaGaveta(journey, t)),
+    colunas: colunasAgoraAntes(nasColunas),
+    aneis: cfg.taxas.map(t => anelDaGaveta(journey, t)).filter(Boolean),
     linhas: nasLinhas,
     linhaPadrao: nasLinhas[0]?.chave || null,
     // eslint-disable-next-line no-use-before-define
     tempo: cfg.tempo ? montarTempoAteAgendar(journey) : null,
   };
+};
+
+// 🧭 item 451: o "De onde vieram" da turma da cirurgia. O cevicoOrigem só
+// conhece as etapas antigas; aqui vão as chaves novas do crm/acquisition/
+// origin (consultas_tm = compareceram_av, as mesmas consultas)
+const ETAPA_ORIGEM_P3 = { consultas_tm: 'compareceram_av' };
+export const etapaDaOrigem = chave => ETAPA_ORIGEM_P3[chave] || chave;
+
+const txOrigem = (de, para, rotulo) => ({
+  chave: `${de}-${para}`,
+  rotulo,
+  de,
+  para,
+});
+const ORIGEM_TURMA = {
+  indicacao: txOrigem(
+    'compareceram_av',
+    'indicacao_tm',
+    'Consulta → indicação'
+  ),
+  fechou: txOrigem('indicacao_tm', 'fecharam_tm', 'Indicação → fechou'),
+  operou: txOrigem('fecharam_tm', 'operaram_tm', 'Fechou → operou'),
+  total: txOrigem('compareceram_av', 'operaram_tm', 'Consulta → cirurgia'),
+};
+const ORIGEM_POR_TILE = {
+  consultas_tm: [ORIGEM_TURMA.indicacao, ORIGEM_TURMA.total],
+  indicacao_tm: [ORIGEM_TURMA.indicacao, ORIGEM_TURMA.fechou],
+  fecharam_tm: [ORIGEM_TURMA.fechou, ORIGEM_TURMA.operou],
+  operaram_tm: [ORIGEM_TURMA.operou, ORIGEM_TURMA.total],
+};
+// as taxas por fonte do bloco da cirurgia (gaveta de um quadrinho, `chave`,
+// ou do bloco inteiro, sem chave). null = outro bloco: vale o cevicoOrigem
+export const taxasOrigemTurma = (blocoKey, chave = '') => {
+  if (blocoKey !== 'cirurgia') return null;
+  if (chave) return ORIGEM_POR_TILE[chave] || [];
+  const T = ORIGEM_TURMA;
+  return [T.total, T.indicacao, T.fechou, T.operou];
 };
 
 // ── TEMPO ATÉ AGENDAR (item 442, ele: "o período que a pessoa chegou, a
@@ -1145,19 +1530,19 @@ export const formatarDias = v => {
 // ele: "ou a gente enquadra melhor, ou adiciona um pouco mais de
 // informação"). Só com o que o Financeiro já manda. Tudo em R$ (nó cifrao).
 
-// custo por lead de cada anúncio (channels[].cpl), Google × Meta; a média
-// (summary.cpl_ads) vira o traço de referência das barras
+// custo por lead de cada anúncio (channels[].cpl), Google × Meta, e a média
+// (summary.cpl_ads). item 451: quadradinhos com número (nada de barra)
 export const custoPorLeadCanal = cost => {
-  const linhas = (cost?.channels || [])
+  const itens = (cost?.channels || [])
     .filter(c => ['google', 'meta'].includes(c.key) && num(c.cpl) !== null)
     .map(c => ({
-      key: c.key,
-      label: c.key === 'google' ? 'Google' : 'Meta',
-      values: [num(c.cpl)],
-      hint: `${formatarDinheiro(c.spend)} ÷ ${num(c.leads) ?? 0} leads`,
+      chave: c.key,
+      rotulo: c.key === 'google' ? 'Google' : 'Meta',
+      valor: num(c.cpl),
+      titulo: `${formatarDinheiro(c.spend)} ÷ ${num(c.leads) ?? 0} leads`,
     }));
-  if (!linhas.length) return null;
-  return { linhas, media: num(cost?.summary?.cpl_ads) };
+  if (!itens.length) return null;
+  return { itens, media: num(cost?.summary?.cpl_ads) };
 };
 
 // investido × faturado no período e o retorno (faturado ÷ investido)
@@ -1170,20 +1555,6 @@ export const retornoDoGasto = cost => {
     investido,
     faturado,
     retorno: num(cost?.summary?.roas_total),
-    barras: [
-      {
-        key: 'investido',
-        label: 'Investido',
-        values: [investido],
-        hint: 'Google + Meta + WhatsApp + IA no período.',
-      },
-      {
-        key: 'faturado',
-        label: 'Faturado',
-        values: [faturado],
-        hint: 'Receita das cirurgias do período, sem parceiros (a mesma do Financeiro).',
-      },
-    ],
   };
 };
 

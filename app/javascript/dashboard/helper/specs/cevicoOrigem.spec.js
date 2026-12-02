@@ -236,19 +236,15 @@ describe('cevicoOrigem (item 446)', () => {
       expect(taxasDaGavetaOrigem('aquisicao', 'chegaram')).toEqual([
         {
           chave: 'chegaram-orcamento',
-          rotulo: 'Chegaram → orçamento',
+          rotulo: 'Contato → orçamento',
           de: 'chegaram',
           para: 'orcamento',
         },
-        {
-          chave: 'chegaram-conversaram',
-          rotulo: 'Chegaram → conversaram',
-          de: 'chegaram',
-          para: 'conversaram',
-        },
+        // item 451: "Chegaram → conversaram" saiu (as conversas passam do
+        // número de contatos, dava mais de 100%)
         {
           chave: 'chegaram-agendaram',
-          rotulo: 'Chegaram → agendaram',
+          rotulo: 'Contato → agendou',
           de: 'chegaram',
           para: 'agendaram',
         },
@@ -258,18 +254,16 @@ describe('cevicoOrigem (item 446)', () => {
     // item 449: a confirmação sobre o total agora tem origem (avaliacoes_av)
     it('a turma do orçamento fica fora; a confirmação usa as avaliações da agenda', () => {
       const orc = taxasDaGavetaOrigem('aquisicao', 'orcamento');
-      expect(orc.map(t => t.chave)).toEqual([
-        'chegaram-orcamento',
-        'orcamento-agendaram',
-      ]);
+      // item 451: "orçamento → agendou" é conta de turma (vem do funil)
+      expect(orc.map(t => t.chave)).toEqual(['chegaram-orcamento']);
       const conf = taxasDaGavetaOrigem('agendamento', 'confirmaram_av');
+      // item 451: comparecimento sobre as avaliações da agenda (a conta fecha)
       expect(conf.map(t => t.rotulo)).toEqual([
         'Confirmação',
         'Comparecimento',
-        'Falta',
       ]);
       expect(conf[0].de).toBe('avaliacoes_av');
-      expect(conf[1].de).toEqual(['compareceram_av', 'faltaram_av']);
+      expect(conf[1].de).toBe('avaliacoes_av');
     });
 
     it('gaveta sem configuração = nenhuma taxa', () => {
@@ -279,17 +273,16 @@ describe('cevicoOrigem (item 446)', () => {
     it('bloco: a taxa grande primeiro, depois os passos', () => {
       expect(taxasDoBlocoOrigem('aquisicao').map(t => t.rotulo)).toEqual([
         'Chegaram → agendaram',
-        'Chegaram → orçamento',
-        'Orçamento → agendaram',
+        'Contato → orçamento',
+        'Orçamento → agendou',
       ]);
       expect(taxasDoBlocoOrigem('agendamento').map(t => t.rotulo)).toEqual([
         'Comparecimento',
         'Confirmaram',
         'Faltaram',
       ]);
-      expect(taxasDoBlocoOrigem('cirurgia')[0].rotulo).toBe(
-        'Compareceram → cirurgias'
-      );
+      // item 451: a cirurgia segue a turma (taxasOrigemTurma, no helper do funil)
+      expect(taxasDoBlocoOrigem('cirurgia')).toEqual([]);
       expect(taxasDoBlocoOrigem('nada')).toEqual([]);
     });
   });

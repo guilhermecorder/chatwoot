@@ -8,13 +8,18 @@
 #   google_organico     orgânico vindo da busca (página 'google_organico'/'busca') ou "Google · busca" da equipe
 #   outros              todo o resto (indicação, WhatsApp direto, ligação, balcão, sem rastro…)
 # TikTok entra depois como chave nova; a tela desenha a lista que vier daqui.
+# 🧭 item 451 (02/12, ele: "'Outros' carrega 70–80% dos fechamentos… você não está
+# mensurando nada"): no Painel Aquisição a fonte de cada pessoa passa a vir do
+# Crm::Acquisition::Rastro (clique → mensagem pronta → caixa → equipe); entra a fonte
+# `parceiros` (OftalmoFácil, médico parceiro, indicação) e "Outros" vira "Sem origem",
+# sempre com o MOTIVO à vista. `key_for` continua sendo a régua do 1º toque (clique).
 module Crm::Acquisition::Fontes
   module_function
 
   TZ = ActiveSupport::TimeZone['America/Sao_Paulo']
   LIST = [
     ['google_ads', 'Google anúncio'], ['meta_ads', 'Meta anúncio'], ['instagram_organico', 'Instagram orgânico'],
-    ['google_organico', 'Google orgânico'], %w[outros Outros]
+    ['google_organico', 'Google orgânico'], ['parceiros', 'Parceiros e indicação'], ['outros', 'Sem origem']
   ].freeze
   KEYS = LIST.map(&:first).freeze
   PAID = %w[google_ads meta_ads].freeze

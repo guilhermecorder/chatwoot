@@ -17,7 +17,13 @@
 # Aqui tudo é ACONTECIMENTO do período (quem agendou hoje pode ter chegado
 # semana passada) — a turma que chegou e o que virou dela fica no bloco
 # "Chegaram" / "Agendaram" da Visão geral.
+# 🩺 item 451 (02/12): + a TURMA da cirurgia (`etapas_turma`: das consultas realizadas
+# do período, quem teve indicação, fechou e operou, mesmo depois) e o bloco `funil`
+# (contato → agenda → cirurgia com as conversões e a atividade à parte), em
+# Crm::Journey::FunnelJson e Crm::Journey::SurgeryCohort.
 class Crm::JourneyService # rubocop:disable Metrics/ClassLength
+  include Crm::Journey::FunnelJson
+
   TZ = ActiveSupport::TimeZone['America/Sao_Paulo']
   SURGERY_DONE_STAGE = /cirurgia\s+realizada/i
   MONTH_AFTER_DAYS = 95
@@ -133,7 +139,7 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
       orcamento_consulta: { agora: budget_to_booking(@since, @until_at),
                             antes: versus? ? nil : budget_to_booking(@compare.since, @compare.until_at) },
       desvios: DETOURS.map { |detour| detour_json(detour, keys, prev_keys) }
-    }.merge(evaluation_json(keys, prev_keys))
+    }.merge(evaluation_json(keys, prev_keys)).merge(turma_json(keys, prev_keys))
   end
 
   # 🩺 item 443: a avaliação à parte e o tempo até agendar
@@ -294,6 +300,9 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
     when 'faltas' then consultas_do(since, until_at).where(attendance: 'missed').pluck(:contact_id, :due_at)
     when 'reagendamentos' then rescheduled_events(since, until_at)
     when 'cancelamentos' then consultas_todas.where(canceled_at: since..until_at).pluck(:contact_id, :canceled_at)
+    # 🩺 item 451: a turma da cirurgia e as cirurgias marcadas no período (Crm::Journey::FunnelJson)
+    when *Crm::Journey::SurgeryCohort::KEYS then cohort_events(key, since, until_at)
+    when 'cirurgias_marcadas' then scheduled_surgery_events(since, until_at)
     else []
     end
   end
@@ -331,7 +340,11 @@ class Crm::JourneyService # rubocop:disable Metrics/ClassLength
   # receberam orçamento no período, quantas entraram na coluna de agendamento
   # DEPOIS do orçamento. A base de comparação ganha a mesma folga de tempo que o
   # período de agora já teve (senão o passado sempre pareceria melhor).
-  def budget_to_booking(since, until_at) # rubocop:disable Metrics/AbcSize
+  def budget_to_booking(since, until_at)
+    (@budget_to_booking ||= {})[[since, until_at]] ||= compute_budget_to_booking(since, until_at)
+  end
+
+  def compute_budget_to_booking(since, until_at) # rubocop:disable Metrics/AbcSize
     budget = budget_logs(since, until_at).joins(:crm_contact).reorder('crm_contact_stage_logs.entered_at')
                                          .pluck('crm_contacts.contact_id', 'crm_contact_stage_logs.entered_at')
                                          .uniq(&:first).to_h

@@ -4,6 +4,9 @@
 # qual caixa de entrada". Cada etapa: o total (bate com o `valor` da Jornada no
 # mesmo período), a divisão pelas 5 fontes e pelas caixas de entrada, sempre com a
 # base de comparação. Sem dinheiro: vale para quem vê o painel completo.
+# 🧭 item 451 (02/12): a fonte vem do rastro (6 fontes, com "Parceiros e indicação" e
+# "Sem origem"), cada etapa traz os MOTIVOS de quem ficou sem origem, e entram a turma
+# da cirurgia (indicacao_tm, fecharam_tm, operaram_tm) e as cirurgias marcadas.
 class Crm::Acquisition::Origin
   FONTES = Crm::Acquisition::Fontes
   MAX_INBOXES = 8
@@ -31,7 +34,14 @@ class Crm::Acquisition::Origin
   def etapa(key)
     cur = @people.events(key).map(&:first)
     prev = @people.events(key, :antes).map(&:first)
-    { total: cur.size, anterior: prev.size, fontes: fontes_json(cur, prev), caixas: caixas_json(cur, prev) }
+    { total: cur.size, anterior: prev.size, fontes: fontes_json(cur, prev), caixas: caixas_json(cur, prev), motivos: motivos_json(cur) }
+  end
+
+  # [{ key:, label:, valor: }] da fatia "Sem origem", maior primeiro, sem os zerados
+  def motivos_json(cur)
+    found = cur.filter_map { |id| @people.motivo_of(id) if @people.fonte_of(id) == 'outros' }.tally
+    Crm::Acquisition::Rastro::MOTIVOS.filter_map { |key, label| { key: key, label: label, valor: found[key] } if found[key].to_i.positive? }
+                                     .sort_by { |row| -row[:valor] }
   end
 
   def fontes_json(cur, prev)

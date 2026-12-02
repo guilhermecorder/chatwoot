@@ -10,13 +10,19 @@
 // com ~metade da largura e mais altura (empilha quando o cartão é estreito).
 // A gaveta de cada número segue o molde da gaveta da taxa (montarGaveta).
 // 🧭 item 446: o "origin" (de onde vieram) desce do P3Numeros até a gaveta.
+// 🔗 item 451 (02/12, ele: "subiu X% / caiu X%… isso não me interessa"; sobre
+// este layout: "bonito, clean, organizado finalmente… não queria piorar
+// isso"): o layout fica. Sai o selo subiu/caiu do canto de cada quadro e
+// entram até duas pílulas com a CONVERSÃO daquela etapa ("61% dos
+// contatos"); no cartão azul, o período anterior só como "antes 69%". No
+// bloco da cirurgia, embaixo dos quadros, a faixa "Aconteceu no período"
+// (atividade de qualquer turma, fora da conversão).
 import { ref, computed, nextTick } from 'vue';
 import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
 import CvPainelLateral from 'dashboard/components-next/cevico/guia/CvPainelLateral.vue';
 import {
   formatarTaxa,
   montarGaveta,
-  textoVariacao,
 } from 'dashboard/helper/cevicoPainel3Funil';
 import P3Detalhe from './P3Detalhe.vue';
 
@@ -39,7 +45,6 @@ const VARS_PAINEL = {
 
 const n = v =>
   v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR');
-const tv = v => textoVariacao(v);
 
 const idTitulo = computed(() => `p3n-bloco-${props.bloco.key}`);
 const extras = t => ({
@@ -84,20 +89,24 @@ const painelValor = computed(() => {
     ? n(tileAberto.value.valor)
     : formatarTaxa(props.bloco.principal.atual);
 });
-const painelVar = computed(() => {
-  if (!aberto.value) return null;
-  return tileAberto.value
-    ? tileAberto.value.variacao
-    : props.bloco.principal.variacao;
-});
+const antesPrincipal = computed(() =>
+  props.bloco.principal.anterior === null
+    ? ''
+    : `antes ${formatarTaxa(props.bloco.principal.anterior)}`
+);
+const temAtividade = computed(() => (props.bloco.atividade || []).length > 0);
 const painelSub = computed(() => {
   if (!aberto.value) return '';
   const t = tileAberto.value;
-  if (t)
-    return t.ausente ? 'sem dados' : `${t.medida} · antes ${n(t.anterior)}`;
-  return `${props.bloco.principal.frase} · antes ${formatarTaxa(
-    props.bloco.principal.anterior
-  )}`;
+  if (t) {
+    if (t.ausente) return 'sem dados';
+    return [t.medida, t.anterior === null ? '' : `antes ${n(t.anterior)}`]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  return [props.bloco.principal.frase, antesPrincipal.value]
+    .filter(Boolean)
+    .join(' · ');
 });
 </script>
 
@@ -128,13 +137,10 @@ const painelSub = computed(() => {
           >
             <span class="p3n-etapa-topo">
               <span class="p3-etapa-n">{{ t.n }}</span>
-              <span
-                v-if="!t.ausente"
-                class="p3-var"
-                :class="tv(t.variacao).classe"
-              >
-                <span :class="tv(t.variacao).icone" aria-hidden="true" />
-                {{ tv(t.variacao).texto }}
+              <span v-if="t.pilulas.length" class="p3n-pilulas">
+                <span v-for="p in t.pilulas" :key="p.chave" class="p3-taxa">
+                  {{ p.texto }}
+                </span>
               </span>
             </span>
             <span class="p3n-etapa-rotulo">{{ t.rotulo }}</span>
@@ -163,6 +169,7 @@ const painelSub = computed(() => {
             </span>
           </button>
         </div>
+
         <p v-if="rodape" class="p3n-rodape">{{ rodape }}</p>
       </div>
 
@@ -180,15 +187,8 @@ const painelSub = computed(() => {
           {{ formatarTaxa(bloco.principal.atual) }}
         </span>
         <span class="p3n-conv-frase">{{ bloco.principal.frase }}</span>
-        <span class="p3n-conv-antes">
-          <span>antes {{ formatarTaxa(bloco.principal.anterior) }}</span>
-          <span class="p3-var" :class="tv(bloco.principal.variacao).classe">
-            <span
-              :class="tv(bloco.principal.variacao).icone"
-              aria-hidden="true"
-            />
-            {{ tv(bloco.principal.variacao).texto }}
-          </span>
+        <span v-if="antesPrincipal" class="p3n-conv-antes">
+          {{ antesPrincipal }}
         </span>
         <span class="p3n-conv-passos">
           <span
@@ -207,6 +207,51 @@ const painelSub = computed(() => {
       </button>
     </div>
 
+    <!-- item 451: o que aconteceu no período, fora da conversão -->
+    <div
+      v-if="temAtividade"
+      class="p3n-ativ"
+      role="group"
+      :aria-labelledby="`${idTitulo}-ativ`"
+    >
+      <p :id="`${idTitulo}-ativ`" class="p3n-ativ-titulo">
+        <span class="i-lucide-calendar-check" aria-hidden="true" />
+        Aconteceu no período
+        <small>fora da conversão</small>
+      </p>
+      <div class="p3n-ativ-grade">
+        <div
+          v-for="a in bloco.atividade"
+          :key="a.chave"
+          class="p3n-ativ-item"
+          :title="a.formula"
+        >
+          <span class="p3n-ativ-rot">{{ a.rotulo }}</span>
+          <span class="p3n-ativ-corpo">
+            <b class="p3n-ativ-num">{{ n(a.valor) }}</b>
+            <span v-if="a.serie.length" class="p3n-ativ-spark">
+              <CompareLine
+                :values="a.serie"
+                :prev-values="a.serieAnterior"
+                :labels="journey?.rotulos || []"
+                :prev-labels="journey?.rotulos_anterior || []"
+                :weekends="journey?.fins_de_semana || []"
+                :partial="!!journey?.parcial"
+                :height="40"
+                :legend="false"
+                :axis-headroom="1.1"
+                color="#3b82f6"
+                bare
+              />
+            </span>
+          </span>
+          <small v-if="a.anterior !== null" class="p3n-ativ-antes">
+            antes {{ n(a.anterior) }}
+          </small>
+        </div>
+      </div>
+    </div>
+
     <CvPainelLateral
       :aberto="!!aberto"
       :titulo="painelTitulo"
@@ -217,14 +262,6 @@ const painelSub = computed(() => {
     >
       <template #cabecalho>
         <p v-if="painelSub" class="p3n-painel-sub">{{ painelSub }}</p>
-        <span
-          v-if="painelVar"
-          class="p3n-painel-var"
-          :class="`p3n-painel-var-${painelVar.sentido}`"
-        >
-          <span :class="tv(painelVar).icone" aria-hidden="true" />
-          {{ tv(painelVar).texto }}
-        </span>
       </template>
       <P3Detalhe
         v-if="aberto"
@@ -261,7 +298,7 @@ const painelSub = computed(() => {
 .p3n-esq {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 .p3n-etapa {
@@ -272,9 +309,30 @@ const painelSub = computed(() => {
 .p3n-etapa-topo {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
+}
+/* item 451: as pílulas de conversão (até duas), à direita do número */
+.p3n-pilulas {
+  display: flex;
+  /* ocupa o resto da linha do número: duas pílulas empilham ao lado dele,
+     sem empurrar o nome do quadro para baixo */
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+/* quadro estreito (celular): a pílula quebra a linha em vez de estourar */
+@container (max-width: 190px) {
+  .p3n-pilulas {
+    justify-content: flex-start;
+  }
+  .p3n-etapa .p3n-pilulas .p3-taxa {
+    white-space: normal;
+  }
 }
 .p3n-etapa-rotulo {
   font-size: 0.82rem;
@@ -366,13 +424,7 @@ const painelSub = computed(() => {
   overflow-wrap: anywhere;
 }
 .p3n-conv-antes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
-.p3-conv.p3n-conv .p3-var.p3-var-igual {
-  color: rgba(255, 255, 255, 0.82);
+  font-variant-numeric: tabular-nums;
 }
 .p3n-conv-passos {
   display: flex;
@@ -389,33 +441,93 @@ const painelSub = computed(() => {
   gap: 4px;
   margin-top: auto;
 }
+/* item 451: "Aconteceu no período", uma faixa discreta separada por um fio:
+   número + mini-linha por dia, sem cartão azul (não é conversão) */
+.p3n-ativ {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px dashed rgb(var(--p3-azul-rgb, 37 99 235) / 0.22);
+}
+.p3n-ativ-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--p3-tinta);
+}
+.p3n-ativ-titulo small {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--p3-tinta-2);
+}
+.p3n-ativ-grade {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+.p3n-ativ-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgb(var(--p3-azul-rgb, 37 99 235) / 0.04);
+  border: 1px solid rgb(var(--p3-azul-rgb, 37 99 235) / 0.1);
+}
+.p3n-ativ-rot {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--p3-tinta-2);
+}
+.p3n-ativ-corpo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.p3n-ativ-num {
+  flex: none;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3-tinta);
+}
+.p3n-ativ-spark {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.p3n-ativ-antes {
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3-tinta-2);
+}
+:global(.dark .p3n-ativ) {
+  border-top-color: rgb(255 255 255 / 0.14);
+}
+:global(.dark .p3n-ativ-item) {
+  background: rgb(255 255 255 / 0.03);
+  border-color: rgb(255 255 255 / 0.1);
+}
 /* cabeçalho do painel lateral (fora do .p3: cores do guia) */
 .p3n-painel-sub {
   margin: 4px 0 0;
   font-size: 13px;
   line-height: 18px;
   color: var(--g-texto-3, #6b7280);
-}
-.p3n-painel-var {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--g-texto-3, #6b7280);
-}
-.p3n-painel-var-sobe {
-  color: #1d4ed8;
-}
-.p3n-painel-var-desce {
-  color: #c2410c;
-}
-:global(.dark .p3n-painel-var-sobe) {
-  color: #93c5fd;
-}
-:global(.dark .p3n-painel-var-desce) {
-  color: #fdba74;
 }
 @media (prefers-reduced-motion: reduce) {
   .p3n-conv {

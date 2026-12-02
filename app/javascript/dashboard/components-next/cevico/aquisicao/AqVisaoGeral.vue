@@ -1,21 +1,24 @@
 <script setup>
-// 🧭 item 446 → 448 — VISÃO GERAL do Meu Painel · Aquisição.
+// 🧭 item 446 → 448 → 451 — VISÃO GERAL do Meu Painel · Aquisição.
 // Retorno dele (01/12): "a visão de planilha eu não tenho interesse, me
-// interessa a visão de dashboard, os indicadores… o que for zero a gente
-// pode tirar… adicionar e tirar". Então, no lugar da grade fontes × etapas:
+// interessa a visão de dashboard… o que for zero a gente pode tirar…
+// adicionar e tirar". Então:
 //   • uma fileira de chips das fontes (tocar põe/tira; fonte sem nada no
 //     período começa fora e aparece na linha "Sem dados no período");
 //   • o cartão RESULTADOS (a soma), largo e na frente;
-//   • um cartão por fonte que aparece (AqCartaoFonte): agendamentos grande,
-//     os outros números ligados, e o dinheiro quando a fonte tem verba;
-//   • "Números" (na faixa da sanfona) abre os chips dos indicadores.
-// O que a pessoa escolhe fica lembrado neste navegador (a página guarda).
+//   • um cartão por fonte que aparece (AqCartaoFonte).
+// 🧭 item 451 (02/12): os cartões perderam as barras e os selos
+// "subiu/caiu"; agora seguem a jornada em três grupos com a conversão de
+// cada etapa (ver AqCartaoFonte). "Blocos" (na faixa da sanfona) liga e
+// desliga as partes dos cartões (Contato, Agenda, Cirurgia, No período,
+// Dinheiro). As fontes vêm do servidor (agora 6, com "Parceiros e
+// indicação" e "Sem origem"). O que a pessoa escolhe fica lembrado.
 import { ref, computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import AqSecao from './AqSecao.vue';
 import AqCartaoFonte from './AqCartaoFonte.vue';
 import {
-  INDICADORES,
+  PARTES,
   TOTAL_INFO,
   cartaoFonte,
 } from 'dashboard/helper/cevicoAquisicao';
@@ -25,29 +28,26 @@ const props = defineProps({
   carregando: { type: Boolean, default: false },
   // fontesVisiveis(): [{ key, label, cor, icone, temDados, visivel }]
   fontes: { type: Array, default: () => [] },
-  indicadores: { type: Array, default: () => [] },
+  // as partes ligadas dos cartões (normalizarPartes)
+  partes: { type: Array, default: () => [] },
 });
 
-const emit = defineEmits(['alternarFonte', 'alternarIndicador']);
+const emit = defineEmits(['alternarFonte', 'alternarParte']);
 
 const ajustar = ref(false);
 
 const cartoes = computed(() =>
   props.fontes
     .filter(f => f.visivel)
-    .map(f => cartaoFonte(props.board, f, props.indicadores))
+    .map(f => cartaoFonte(props.board, f, props.partes))
 );
 const total = computed(() =>
-  cartaoFonte(props.board, TOTAL_INFO, props.indicadores)
+  cartaoFonte(props.board, TOTAL_INFO, props.partes)
 );
 const semDados = computed(() =>
   props.fontes.filter(f => !f.temDados && !f.visivel).map(f => f.label)
 );
-const ligado = k => props.indicadores.includes(k);
-const iconeEstado = i => {
-  if (i.fixo) return 'i-lucide-lock';
-  return ligado(i.key) ? 'i-lucide-check' : 'i-lucide-plus';
-};
+const ligada = k => props.partes.includes(k);
 </script>
 
 <template>
@@ -55,7 +55,7 @@ const iconeEstado = i => {
   <AqSecao
     id="geral"
     titulo="Visão geral"
-    subtitulo="Os números de cada fonte."
+    subtitulo="A jornada de cada fonte, com a conversão."
     icone="i-lucide-layout-dashboard"
   >
     <template #acoes>
@@ -63,37 +63,35 @@ const iconeEstado = i => {
         type="button"
         class="p3-botao"
         :aria-expanded="ajustar"
-        aria-controls="aq-vg-numeros"
+        aria-controls="aq-vg-partes"
         @click="ajustar = !ajustar"
       >
         <span class="i-lucide-sliders-horizontal" aria-hidden="true" />
-        Números
+        Blocos
       </button>
     </template>
 
-    <!-- os indicadores dos cartões (liga e desliga) -->
+    <!-- as partes dos cartões (liga e desliga) -->
     <div
       v-if="ajustar"
-      id="aq-vg-numeros"
+      id="aq-vg-partes"
       class="aq-vg-ajuste"
       role="group"
-      aria-label="Números dos cartões"
+      aria-label="Blocos dos cartões"
     >
       <button
-        v-for="i in INDICADORES"
-        :key="i.key"
+        v-for="p in PARTES"
+        :key="p.key"
         type="button"
         class="aq-chip"
-        :aria-pressed="ligado(i.key)"
-        :disabled="i.fixo"
-        :title="i.fixo ? 'Sempre aparece: é a conversão principal' : undefined"
-        @click="emit('alternarIndicador', i.key)"
+        :aria-pressed="ligada(p.key)"
+        @click="emit('alternarParte', p.key)"
       >
-        <span :class="i.icone" aria-hidden="true" />
-        {{ i.label }}
+        <span :class="p.icone" aria-hidden="true" />
+        {{ p.label }}
         <span
           class="aq-chip-estado"
-          :class="iconeEstado(i)"
+          :class="ligada(p.key) ? 'i-lucide-check' : 'i-lucide-plus'"
           aria-hidden="true"
         />
       </button>
@@ -153,7 +151,7 @@ const iconeEstado = i => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 .aq-vg-ajuste {
   padding: 12px;
@@ -165,13 +163,14 @@ const iconeEstado = i => {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: -4px 0 12px;
+  margin: -4px 0 16px;
 }
 .aq-vg-cartoes {
   display: grid;
-  gap: 16px;
+  gap: 20px;
   margin-top: 8px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  align-items: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
 }
 .aq-vg-largo {
   grid-column: 1 / -1;

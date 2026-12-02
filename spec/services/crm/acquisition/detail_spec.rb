@@ -63,7 +63,7 @@ RSpec.describe Crm::Acquisition::Detail do
 
       expect(payload).to include(fonte: 'meta_ads', tem_anuncios: true, aviso: nil)
       expect(campanha).to include(id: '120001', nome: 'CEV-TOP-V01', objetivo: 'Mensagens', investimento: 100.0, ctr: 2.0,
-                                  leads: 1, agendaram: 1, custo_agendamento: 100.0)
+                                  leads: 1, agendaram: 1, custo_agendamento: 100.0, taxa_agendamento: 100.0)
       expect(campanha[:serie].last).to include(dia: now.to_date.iso8601, investimento: 100.0, leads: 1, agendaram: 1)
       expect(anuncio).to include(id: '111', campanha_id: '120001', formato: 'video', gancho: 30.0, retencao_media: 33.33, curva: [100.0, 80.0, 60.0])
       expect(anuncio[:retencao].first(2)).to eq([{ ponto: '3s', pct: 30.0 }, { ponto: '25%', pct: 20.0 }])
@@ -103,5 +103,13 @@ RSpec.describe Crm::Acquisition::Detail do
     expect(payload[:campanhas].size).to eq(1)
     expect(payload[:campanhas].first).to include(nome: 'Redes sociais', leads: 1, investimento: nil, cpl: nil, roas: nil)
     expect(payload[:campanhas].first[:serie].sum { |p| p[:leads] }).to eq(1)
+  end
+
+  # 🧭 item 451: na "Sem origem", as origens detalhadas são os MOTIVOS
+  it 'Sem origem: agrupa pelo motivo', :aggregate_failures do
+    person('Edu', now - 1.day) # conversa sem mensagem nenhuma
+    payload = detail('outros')
+
+    expect(payload[:campanhas].map { |c| [c[:nome], c[:leads]] }).to eq([['Escreveu sem nenhuma pista', 1]])
   end
 end

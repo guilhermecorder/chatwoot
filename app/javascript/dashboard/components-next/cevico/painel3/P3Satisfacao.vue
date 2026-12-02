@@ -9,17 +9,19 @@
 // (`serie`, `serie_anterior`, `rotulos`); hoje ele manda só os totais.
 // Sem respostas no período: anel vazio + "Sem respostas no período".
 // `dados` = GET crm/home/satisfaction (null = sem o endpoint ou falhou).
+// 🔗 item 451 (02/12, ele: barra horizontal "eu odeio"; "subiu X%… isso não
+// me interessa"): as faixas de nota viraram colunas em pé (P3Colunas) e o
+// anel mostra só o "antes", sem seta.
 import { computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import CompareLine from 'dashboard/components-next/cevico/CompareLine.vue';
-import HBars from 'dashboard/components-next/cevico/HBars.vue';
 import {
   barrasFaixas,
+  formatarTaxa,
   semNumeros,
-  variacaoPontos,
-  GRADIENTE_BARRA,
 } from 'dashboard/helper/cevicoPainel3Funil';
 import P3Anel from './P3Anel.vue';
+import P3Colunas from './P3Colunas.vue';
 
 const props = defineProps({
   dados: { type: Object, default: null },
@@ -41,14 +43,17 @@ const pct = computed(() => {
   const v = props.dados?.satisfacao_pct;
   return v === null || v === undefined ? null : Number(v);
 });
-const barras = computed(() => barrasFaixas(props.dados?.faixas));
-// item 442: barra em gradiente (o kit aceita um gradiente como cor)
-const SERIE_FAIXA = [{ label: 'Respostas', color: GRADIENTE_BARRA.azul }];
+const faixas = computed(() => barrasFaixas(props.dados?.faixas));
+const SERIE_FAIXA = [{ label: 'Respostas' }];
 const anterior = computed(() => {
   const a = props.dados?.anterior;
   return a && Number(a.total) > 0 ? a.satisfacao_pct : null;
 });
-const vari = computed(() => variacaoPontos(pct.value, anterior.value));
+const antes = computed(() =>
+  anterior.value === null || anterior.value === undefined
+    ? ''
+    : formatarTaxa(anterior.value)
+);
 const geral = computed(() => {
   const g = props.dados?.geral;
   return g && Number(g.total) > 0 ? g : null;
@@ -106,19 +111,14 @@ const temLinha = computed(
           :pct="pct"
           :sub="respostas(total)"
           rotulo="ficaram satisfeitos"
-          :variacao="vari"
+          :antes="antes"
           :tamanho="136"
           :espessura="13"
         />
       </div>
 
       <div class="p3g-zona">
-        <HBars
-          :rows="barras"
-          :series="SERIE_FAIXA"
-          :label-width="9"
-          :highlight-max="false"
-        />
+        <P3Colunas :rows="faixas" :series="SERIE_FAIXA" :height="120" />
         <div v-if="temLinha" class="p3g-linha">
           <h4 class="p3-rotulo p3g-h4">Respostas no período</h4>
           <CompareLine
