@@ -14,7 +14,6 @@
 // cartão mostra a linha só dele. No orgânico e na "Sem origem" as
 // campanhas são as ORIGENS, sem R$.
 import { ref, computed, watch } from 'vue';
-import P3Anel from 'dashboard/components-next/cevico/painel3/P3Anel.vue';
 import AqSecao from './AqSecao.vue';
 import AqLinhas from './AqLinhas.vue';
 import {
@@ -26,6 +25,7 @@ import {
   dinheiroCurto,
   formatarDinheiro,
   formatarNumero,
+  formatarTaxa,
   serieDesenhavel,
   serieSomada,
   temDinheiro,
@@ -136,7 +136,55 @@ const miniSerie = c => [
     cor: COR_AGENDAMENTO,
   },
 ];
-const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
+// 🧭 item 457 (02/12): o cartão no molde do Meu Painel 3 — 4 quadros
+// (agendamentos com a parte na fonte e a linha, leads, investido ou
+// consultas, consultas ou fecharam) e o cartão azul com o número que decide
+// (custo por agendamento; sem R$, o % de agendamento) e as outras contas.
+const QUADROS_COM_RS = ['leads', 'investimento', 'compareceram'];
+const QUADROS_SEM_RS = ['leads', 'compareceram', 'fecharam'];
+const metrica = (c, k) => c.metricas.find(m => m.key === k) || null;
+const quadrosDe = c => {
+  const chaves = metrica(c, 'investimento') ? QUADROS_COM_RS : QUADROS_SEM_RS;
+  return [
+    {
+      key: 'agendaram',
+      label: c.agendaram === 1 ? 'Agendamento' : 'Agendamentos',
+      texto: formatarNumero(c.agendaram),
+      pilula:
+        c.participacao === null
+          ? ''
+          : `${formatarTaxa(c.participacao)} da fonte`,
+      linha: !!c.linha,
+      foco: criterioOk.value === 'agendaram',
+    },
+    ...chaves.map(k => {
+      const m = metrica(c, k);
+      const rotulo = CAMPOS_CAMPANHA.find(x => x.key === k)?.label || k;
+      return {
+        key: k,
+        label: rotulo,
+        texto: m ? m.texto : '—',
+        foco: !!m?.foco,
+      };
+    }),
+  ];
+};
+const destaqueDe = c => {
+  const usados = new Set(['agendaram', ...quadrosDe(c).map(q => q.key)]);
+  const principal =
+    metrica(c, 'custo_agendamento') || metrica(c, 'taxa_agendamento');
+  if (!principal) return null;
+  return {
+    label:
+      principal.label === 'Custo por agend.'
+        ? 'Custo por agendamento'
+        : principal.label,
+    texto: principal.texto,
+    passos: c.metricas.filter(
+      m => m.key !== principal.key && !usados.has(m.key)
+    ),
+  };
+};
 </script>
 
 <template>
@@ -195,37 +243,42 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
             <span class="i-lucide-info" aria-hidden="true" />
             sem clique: não dá para saber a campanha
           </span>
-          <span class="aq-cp-destaque">
-            <span class="aq-it-ag">
-              <b>{{ formatarNumero(c.agendaram) }}</b>
-              <small>{{ plural(c.agendaram) }}</small>
+          <!-- item 457: 4 quadros + o cartão azul (molde do Meu Painel 3) -->
+          <span class="aq-cp-corpo">
+            <span class="aq-cp-quatro">
+              <span
+                v-for="(q, i) in quadrosDe(c)"
+                :key="q.key"
+                class="aq-cp-q"
+                :class="{ 'aq-cp-q-foco': q.foco }"
+              >
+                <span class="aq-cp-q-topo">
+                  <span class="p3-etapa-n">{{ i + 1 }}</span>
+                  <span v-if="q.pilula" class="p3-taxa">{{ q.pilula }}</span>
+                </span>
+                <small class="aq-cp-q-rot">{{ q.label }}</small>
+                <b class="aq-cp-q-num">{{ q.texto }}</b>
+                <span v-if="q.linha" class="aq-cp-mini" aria-hidden="true">
+                  <AqLinhas
+                    :series="miniSerie(c)"
+                    :labels="[]"
+                    :altura="30"
+                    compacto
+                  />
+                </span>
+              </span>
             </span>
-            <P3Anel
-              v-if="c.participacao !== null"
-              :pct="c.participacao"
-              :tamanho="64"
-              :espessura="7"
-              decorativo
-              title="Parte nos agendamentos desta fonte"
-            />
-          </span>
-          <span v-if="c.linha" class="aq-cp-mini" aria-hidden="true">
-            <AqLinhas
-              :series="miniSerie(c)"
-              :labels="[]"
-              :altura="40"
-              compacto
-            />
-          </span>
-          <span v-if="c.metricas.length" class="aq-qs">
-            <span
-              v-for="m in c.metricas"
-              :key="m.key"
-              class="aq-q aq-q-p"
-              :class="{ 'aq-q-chave': m.chave, 'aq-q-foco': m.foco }"
-            >
-              <small class="aq-q-rot">{{ m.label }}</small>
-              <b class="aq-q-num">{{ m.texto }}</b>
+            <span v-if="destaqueDe(c)" class="p3-conv aq-cp-conv">
+              <span class="aq-cp-conv-rot">{{ destaqueDe(c).label }}</span>
+              <b class="aq-cp-conv-num">{{ destaqueDe(c).texto }}</b>
+              <span
+                v-for="m in destaqueDe(c).passos"
+                :key="m.key"
+                class="p3-conv-linha"
+              >
+                <span>{{ m.label }}</span>
+                <strong>{{ m.texto }}</strong>
+              </span>
             </span>
           </span>
         </component>
@@ -308,17 +361,87 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
 </template>
 
 <style scoped>
-.aq-cp-destaque {
+.aq-cp-corpo {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+.aq-cp-quatro {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.aq-cp-q {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 18px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgb(var(--p3-azul-rgb) / 0.14);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.aq-cp-q-foco {
+  border-color: rgb(var(--p3-azul-rgb) / 0.5);
+  box-shadow: 0 0 0 3px rgb(var(--p3-azul-rgb) / 0.1);
+}
+.aq-cp-q-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.aq-cp-q-rot {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--p3-tinta-2);
+}
+.aq-cp-q-num {
+  font-size: clamp(1.1rem, 0.9rem + 0.8vw, 1.6rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3-tinta);
 }
 .aq-cp-mini {
   display: block;
   min-width: 0;
-  padding: 0 2px;
+  overflow: hidden;
+}
+/* o cartão azul: o número que decide e as outras contas embaixo */
+.cv-page.p3 .p3-conv.aq-cp-conv {
+  gap: 8px;
+  padding: 16px 18px;
+  border-radius: 20px;
+}
+.aq-cp-conv-rot {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+}
+.aq-cp-conv-num {
+  font-size: clamp(1.6rem, 1.3rem + 1vw, 2.2rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cv-page.p3 .aq-cp-conv .p3-conv-linha {
+  padding-top: 8px;
+}
+:global(.dark .aq-cp-q) {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
 }
 .cv-page.p3 .p3-vidro.aq-it-grafico {
   display: flex;

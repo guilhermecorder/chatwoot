@@ -79,6 +79,10 @@ const corpoId = `aq-sec-${props.id}`;
           />
         </component>
       </component>
+      <!-- item 457: o resumo para bater o olho, aberta ou fechada -->
+      <div v-if="$slots.resumo" class="aq-sec-resumo">
+        <slot name="resumo" />
+      </div>
       <div v-if="$slots.acoes && aberta" class="aq-sec-acoes">
         <slot name="acoes" />
       </div>
@@ -212,6 +216,17 @@ button.aq-sec-botao:hover .aq-sec-seta {
   align-items: center;
   gap: 8px;
   max-width: 100%;
+}
+.aq-sec-resumo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.aq-sec-n3.aq-sec-fechada > .aq-sec-cab {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .aq-sec-corpo {
   margin-top: 24px;

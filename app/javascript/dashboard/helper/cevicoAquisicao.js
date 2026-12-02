@@ -502,6 +502,9 @@ export const cartaoFonte = (board, fonte, partes) => {
 };
 
 // ── FUNIL COMPARADO: um indicador escolhido, todas as fontes ────────────
+// a parte de uma fonte no total (%, 1 casa; null sem total)
+const parteDoTotal = (valor, total) =>
+  total > 0 ? r1((valor / total) * 100) : null;
 // colunas VERTICAIS (altura contra a maior fonte) + anel por fonte: a
 // conversão daquela etapa (quando existe) ou a parte da fonte no total.
 export const indicadoresFunil = board => [
@@ -559,9 +562,7 @@ export const funilComparado = (board, fontes, key) => {
           : 0,
       pct: conversao
         ? (taxaDaEtapa(col(c.key), ind.key)?.pct ?? null)
-        : total > 0
-          ? r1((c.valor / total) * 100)
-          : null,
+        : parteDoTotal(c.valor, total),
     })),
   };
 };
@@ -1392,4 +1393,300 @@ export const marcasEixo = (maximo, { quantas = 4, inteiro = false } = {}) => {
     (_, i) => Math.round(i * passo * 1e6) / 1e6
   );
   return { teto: marcas[marcas.length - 1], marcas };
+};
+
+// ── 🧭 item 457 (02/12) — a JORNADA de uma fonte no molde do Meu Painel 3 ─
+// Ele: "4 indicadores maiores, principais, e um indicador de conversão em
+// destaque… traz contraste, traz direção ao olho… mais divisória, agrupar
+// os dados em outras caixas". Cada fonte (e o total) vira até 4 BLOCOS, cada
+// um com quadros numerados (número + conversão em pílula + linha do período)
+// e o cartão azul da conversão do bloco com os passos. Os mesmos números de
+// antes (servidor igual): só a arrumação muda.
+//   contato  Contato → Agendamento (3 quadros; o Agendamento ocupa a linha
+//            toda, é a conversão que mais importa)
+//   agenda   Agendamento → Consulta realizada (+ "Não vieram" = avaliações
+//            − consultas, como o bloco do Painel 3)
+//   cirurgia Consulta → Cirurgia (+ a faixa "Aconteceu no período")
+//   dinheiro Investimento → Retorno (só fonte com verba e o total)
+// Bloco sem nenhum número some (zero some); "Blocos" liga e desliga.
+const pctDe = (parte, todo) => {
+  const a = num(parte);
+  const b = num(todo);
+  if (a === null || !(b > 0)) return null;
+  const t = (a / b) * 100;
+  return t > 100 ? null : r1(t);
+};
+const pilula = (pct, frase) =>
+  pct === null || pct === undefined
+    ? null
+    : { chave: frase, texto: `${formatarTaxa(pct)} ${frase}` };
+const linhaDoPasso = (rotulo, texto) => (texto ? { rotulo, texto } : null);
+
+export const jornadaFonte = (board, fonte, partes) => {
+  const d = board?.colunas?.[fonte?.key] || {};
+  const on = new Set(normalizarPartes(partes));
+  const v = k => num(d.etapas?.[k]?.valor) ?? 0;
+  const t = k => taxaDaEtapa(d, k)?.pct ?? null;
+  const tx = k => {
+    const taxas = d?.taxas;
+    if (taxas && Object.prototype.hasOwnProperty.call(taxas, k)) {
+      const x = num(taxas[k]);
+      return x !== null && x > 100 ? null : x;
+    }
+    return null;
+  };
+  const serieBruta = Array.isArray(d.serie) ? d.serie : [];
+  const rotulos = serieBruta.map(p => rotuloDia(p?.dia));
+  const serie = campo => {
+    const s = serieBruta.map(p => num(p?.[campo]) ?? 0);
+    return serieDesenhavel(s) ? s : [];
+  };
+  const quadro = (n, chave, rotulo, valor, extra = {}) => ({
+    n,
+    chave,
+    rotulo,
+    valor,
+    texto: extra.dinheiro ? formatarDinheiro(valor) : formatarNumero(valor),
+    medida: extra.medida || '',
+    pilulas: (extra.pilulas || []).filter(Boolean),
+    serie: extra.serie ? serie(extra.serie) : [],
+    largo: !!extra.largo,
+    chaveDoBloco: !!extra.chaveDoBloco,
+  });
+  const algum = qs => qs.some(q => (num(q.valor) || 0) > 0);
+  const blocos = [];
+
+  // 1. Contato → Agendamento
+  if (on.has('contato')) {
+    const pctAg = taxaAgendamentoPorContato(d);
+    const quadros = [
+      quadro(1, 'chegaram', 'Novos contatos', v('chegaram'), {
+        medida: 'chegaram no período',
+        serie: 'chegaram',
+      }),
+      quadro(2, 'orcamento', 'Orçamento enviado', v('orcamento'), {
+        medida: 'pessoas',
+        pilulas: [pilula(t('orcamento'), 'dos contatos')],
+        serie: 'orcamento',
+      }),
+      quadro(3, 'agendaram', 'Agendaram', v('agendaram'), {
+        medida: 'pessoas',
+        pilulas: [
+          pilula(t('agendaram'), 'dos orçamentos'),
+          pilula(pctAg, 'dos contatos'),
+        ],
+        serie: 'agendaram',
+        largo: true,
+      }),
+    ];
+    if (algum(quadros))
+      blocos.push({
+        key: 'contato',
+        de: 'Contato',
+        para: 'Agendamento',
+        quadros,
+        principal: { pct: pctAg, frase: 'de quem chegou, agendou' },
+        passos: [
+          linhaDoPasso('Contato → orçamento', formatarTaxa(t('orcamento'))),
+          linhaDoPasso('Orçamento → agendou', formatarTaxa(t('agendaram'))),
+        ].filter(p => p && p.texto !== '—'),
+        atividade: [],
+      });
+  }
+
+  // 2. Agendamento → Consulta realizada
+  if (on.has('agenda')) {
+    const av = v('avaliacoes_av');
+    const vieram = v('compareceram_av');
+    const naoVieram = Math.max(av - vieram, 0);
+    const pctNao = pctDe(naoVieram, av);
+    const quadros = [
+      quadro(1, 'avaliacoes_av', 'Avaliações na agenda', av, {
+        medida: 'primeiras consultas',
+        serie: 'avaliacoes_av',
+      }),
+      quadro(2, 'confirmaram_av', 'Confirmaram', v('confirmaram_av'), {
+        medida: 'disseram sim',
+        pilulas: [pilula(t('confirmaram_av'), 'das avaliações')],
+      }),
+      quadro(3, 'compareceram_av', 'Consultas realizadas', vieram, {
+        medida: 'vieram',
+        pilulas: [pilula(t('compareceram_av'), 'das avaliações')],
+        serie: 'compareceram_av',
+      }),
+      quadro(4, 'nao_vieram', 'Não vieram', naoVieram, {
+        medida: 'faltaram ou sem registro',
+        pilulas: [pilula(pctNao, 'das avaliações')],
+      }),
+    ];
+    if (algum(quadros))
+      blocos.push({
+        key: 'agenda',
+        de: 'Agendamento',
+        para: 'Consulta realizada',
+        quadros,
+        principal: {
+          pct: t('compareceram_av'),
+          frase: 'das avaliações, vieram',
+        },
+        passos: [
+          linhaDoPasso('Confirmaram', formatarTaxa(t('confirmaram_av'))),
+          linhaDoPasso('Não vieram', formatarTaxa(pctNao)),
+        ].filter(p => p && p.texto !== '—'),
+        atividade: [],
+      });
+  }
+
+  // 3. Consulta → Cirurgia (+ o que aconteceu no período, fora da conversão)
+  if (on.has('cirurgia') || on.has('atividade')) {
+    const quadros = on.has('cirurgia')
+      ? [
+          quadro(1, 'consultas', 'Consultas realizadas', v('compareceram_av'), {
+            medida: 'a turma do período',
+          }),
+          quadro(
+            2,
+            'indicacao_tm',
+            'Indicação de cirurgia',
+            v('indicacao_tm'),
+            {
+              medida: 'com indicação',
+              pilulas: [pilula(t('indicacao_tm'), 'das consultas')],
+            }
+          ),
+          quadro(3, 'fecharam_tm', 'Fecharam', v('fecharam_tm'), {
+            medida: 'cirurgia marcada',
+            pilulas: [
+              pilula(t('fecharam_tm'), 'das indicações'),
+              pilula(tx('fechamento_por_consulta'), 'das consultas'),
+            ],
+          }),
+          quadro(4, 'operaram_tm', 'Operaram', v('operaram_tm'), {
+            medida: 'da turma, já operaram',
+            pilulas: [pilula(t('operaram_tm'), 'dos que fecharam')],
+          }),
+        ]
+      : [];
+    const atividade = on.has('atividade')
+      ? atividadesDoBoard(board)
+          .map(a => ({
+            chave: a.key,
+            rotulo: a.label,
+            valor: num(d.atividade?.[a.key]?.valor) ?? 0,
+            serie: serie(a.key),
+          }))
+          .filter(a => a.valor > 0)
+          .map(a => ({ ...a, texto: formatarNumero(a.valor) }))
+      : [];
+    if (algum(quadros) || atividade.length) {
+      const pctFech =
+        tx('fechamento_por_consulta') ??
+        pctDe(v('fecharam_tm'), v('compareceram_av'));
+      blocos.push({
+        key: 'cirurgia',
+        de: 'Consulta',
+        para: 'Cirurgia',
+        quadros: algum(quadros) ? quadros : [],
+        principal: { pct: pctFech, frase: 'das consultas, fecharam' },
+        passos: [
+          linhaDoPasso('Consulta → indicação', formatarTaxa(t('indicacao_tm'))),
+          linhaDoPasso('Indicação → fechou', formatarTaxa(t('fecharam_tm'))),
+          linhaDoPasso('Fechou → operou', formatarTaxa(t('operaram_tm'))),
+        ].filter(p => p && p.texto !== '—'),
+        atividade,
+      });
+    }
+  }
+
+  // 4. Investimento → Retorno (só com verba)
+  const inv = num(d.investimento);
+  if (on.has('dinheiro') && inv > 0) {
+    const custo = k => num(d.custo_por?.[k]);
+    const custoAg =
+      custo('agendaram') ?? (v('agendaram') ? inv / v('agendaram') : null);
+    const quadros = [
+      quadro(1, 'investimento', 'Investido', inv, {
+        dinheiro: true,
+        medida: 'no período',
+        serie: 'investimento',
+      }),
+      quadro(2, 'custo_lead', 'Custo por contato', custo('chegaram'), {
+        dinheiro: true,
+        medida: 'cada contato novo',
+      }),
+      quadro(3, 'custo_agendamento', 'Custo por agendamento', custoAg, {
+        dinheiro: true,
+        medida: 'cada agendamento',
+        chaveDoBloco: true,
+      }),
+      quadro(
+        4,
+        'custo_fechamento',
+        'Custo por fechamento',
+        custo('fecharam_tm'),
+        {
+          dinheiro: true,
+          medida: 'cada cirurgia fechada',
+        }
+      ),
+    ]
+      .filter(q => q.valor !== null)
+      .map((q, i) => ({ ...q, n: i + 1 }));
+    const roas = num(d.roas);
+    blocos.push({
+      key: 'dinheiro',
+      de: 'Investimento',
+      para: 'Retorno',
+      dinheiro: true,
+      quadros,
+      principal:
+        roas > 0
+          ? {
+              texto: formatarVezes(roas),
+              frase: 'voltou para cada R$ 1 investido',
+            }
+          : {
+              texto: custoAg ? formatarDinheiro(custoAg) : null,
+              frase: 'por agendamento',
+            },
+      passos: [
+        linhaDoPasso(
+          'Receita',
+          positivo(d.receita) ? formatarDinheiro(d.receita) : ''
+        ),
+        linhaDoPasso(
+          'Custo por consulta',
+          custo('compareceram_av')
+            ? formatarDinheiro(custo('compareceram_av'))
+            : ''
+        ),
+        linhaDoPasso(
+          'Custo por cirurgia',
+          custo('operaram') ? formatarDinheiro(custo('operaram')) : ''
+        ),
+      ].filter(Boolean),
+      atividade: [],
+    });
+  }
+
+  const semOrigem = !!FONTE_INFO[fonte?.key]?.semOrigem;
+  const custoResumo = num(d.custo_por?.agendaram);
+  return {
+    key: fonte?.key,
+    label: fonte?.label,
+    cor: fonte?.cor,
+    icone: fonte?.icone,
+    total: !!fonte?.total,
+    semOrigem,
+    temDados: fonteTemDados(board, fonte?.key),
+    rotulos,
+    blocos,
+    resumo: {
+      agendaram: formatarNumero(v('agendaram')),
+      conversao: taxaAgendamentoPorContato(d),
+      custo: custoResumo > 0 ? formatarDinheiro(custoResumo) : '',
+    },
+    evidencias: fonte?.total || semOrigem ? [] : evidenciasDe(d),
+    motivos: semOrigem ? motivosDe(d) : [],
+  };
 };

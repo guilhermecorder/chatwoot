@@ -6,21 +6,28 @@
 //   • uma fileira de chips das fontes (tocar põe/tira; fonte sem nada no
 //     período começa fora e aparece na linha "Sem dados no período");
 //   • o cartão RESULTADOS (a soma), largo e na frente;
-//   • um cartão por fonte que aparece (AqCartaoFonte).
+//   • um cartão por fonte que aparece (item 457: AqJornada).
 // 🧭 item 451 (02/12): os cartões perderam as barras e os selos
 // "subiu/caiu"; agora seguem a jornada em três grupos com a conversão de
-// cada etapa (ver AqCartaoFonte). "Blocos" (na faixa da sanfona) liga e
+// cada etapa. "Blocos" (na faixa da sanfona) liga e
 // desliga as partes dos cartões (Contato, Agenda, Cirurgia, No período,
 // Dinheiro). As fontes vêm do servidor (agora 6, com "Parceiros e
 // indicação" e "Sem origem"). O que a pessoa escolhe fica lembrado.
+// 🧭 item 457 (02/12), ele: quer a "lógica… de 4 indicadores maiores,
+// principais, e um indicador de conversão em destaque" do Meu Painel 3,
+// "mais divisória… agrupar os dados em outras caixas", nos tons de azul.
+// Então os cartões viraram a JORNADA em blocos (AqJornada/AqBloco):
+// "Resultados" (todas as fontes) aberto; cada fonte numa sanfona fechada
+// com o resumo à vista (agendamentos, % dos contatos, custo).
 import { ref, computed } from 'vue';
 import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import AqSecao from './AqSecao.vue';
-import AqCartaoFonte from './AqCartaoFonte.vue';
+import AqJornada from './AqJornada.vue';
 import {
   PARTES,
   TOTAL_INFO,
-  cartaoFonte,
+  formatarTaxa,
+  jornadaFonte,
 } from 'dashboard/helper/cevicoAquisicao';
 
 const props = defineProps({
@@ -39,10 +46,15 @@ const ajustar = ref(false);
 const cartoes = computed(() =>
   props.fontes
     .filter(f => f.visivel)
-    .map(f => cartaoFonte(props.board, f, props.partes))
+    .map(f => jornadaFonte(props.board, f, props.partes))
 );
+// a soma de todas as fontes, no azul do Painel 3
 const total = computed(() =>
-  cartaoFonte(props.board, TOTAL_INFO, props.partes)
+  jornadaFonte(
+    props.board,
+    { ...TOTAL_INFO, label: 'Resultados', cor: '#1d4ed8' },
+    props.partes
+  )
 );
 const semDados = computed(() =>
   props.fontes.filter(f => !f.temDados && !f.visivel).map(f => f.label)
@@ -126,19 +138,44 @@ const ligada = k => props.partes.includes(k);
     </p>
 
     <div v-if="!board && carregando" class="aq-vg-cartoes">
-      <SkeletonPiece variant="block" class="h-44 aq-vg-largo" :order="1" />
+      <SkeletonPiece variant="block" class="h-72" :order="1" />
       <SkeletonPiece
         v-for="i in 3"
         :key="i"
         variant="block"
-        class="h-64"
+        class="h-16"
         :order="i + 1"
       />
     </div>
     <div v-else-if="board" class="aq-vg-cartoes">
-      <AqCartaoFonte :cartao="total" destaque />
-      <AqCartaoFonte v-for="c in cartoes" :key="c.key" :cartao="c" />
-      <p v-if="!cartoes.length" class="aq-mudo aq-vg-largo m-0">
+      <AqSecao
+        v-for="c in [total, ...cartoes]"
+        :id="`geral-${c.key}`"
+        :key="c.key"
+        :titulo="c.key === 'total' ? 'Resultados' : c.label"
+        :subtitulo="c.key === 'total' ? 'Todas as fontes somadas' : ''"
+        :icone="c.icone"
+        :cor="c.cor"
+        :nivel="3"
+        :padrao-aberta="c.key === 'total'"
+      >
+        <template #resumo>
+          <span class="aq-vg-res">
+            <b>{{ c.resumo.agendaram }}</b>
+            agendamentos
+          </span>
+          <span v-if="c.resumo.conversao !== null" class="aq-vg-res">
+            <b>{{ formatarTaxa(c.resumo.conversao) }}</b>
+            dos contatos
+          </span>
+          <span v-if="c.resumo.custo" class="aq-vg-res aq-vg-res-azul">
+            <b>{{ c.resumo.custo }}</b>
+            por agendamento
+          </span>
+        </template>
+        <AqJornada :jornada="c" />
+      </AqSecao>
+      <p v-if="!cartoes.length" class="aq-mudo m-0">
         Nenhuma fonte escolhida. Toque numa fonte acima.
       </p>
     </div>
@@ -166,14 +203,52 @@ const ligada = k => props.partes.includes(k);
   margin: -4px 0 16px;
 }
 .aq-vg-cartoes {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 20px;
   margin-top: 8px;
-  align-items: start;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  min-width: 0;
 }
-.aq-vg-largo {
-  grid-column: 1 / -1;
+/* o resumo de cada fonte no cabeçalho da sanfona (aberta ou fechada) */
+.aq-vg-res {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--p3-tinta-2);
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgb(var(--p3-azul-rgb) / 0.16);
+}
+.aq-vg-res b {
+  font-size: 1rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--p3-tinta);
+}
+/* o custo por agendamento: o azul-escuro do cartão de conversão */
+.aq-vg-res-azul {
+  color: rgba(255, 255, 255, 0.85);
+  background: linear-gradient(150deg, #0b1a40, #1d4ed8 70%, #2563eb);
+  border-color: transparent;
+}
+.aq-vg-res-azul b {
+  color: #fff;
+}
+:global(.dark .aq-vg-res) {
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+:global(.dark .aq-vg-res b) {
+  color: #f1f5f9;
+}
+:global(.dark .aq-vg-res.aq-vg-res-azul) {
+  color: rgba(255, 255, 255, 0.85);
+  background: linear-gradient(150deg, #0b1a40, #1d4ed8 70%, #2563eb);
 }
 :global(.dark .aq-vg-ajuste) {
   background: rgba(255, 255, 255, 0.05);

@@ -720,7 +720,7 @@ describe('cevicoPainel3Funil', () => {
     const g = montarGaveta(j, b, 'agendaram');
     expect(g.aneis.map(a => a.rotulo)).toEqual([
       'Contato → agendou',
-      'Orçados que agendaram',
+      'Orçamento → agendou',
       'Contato → orçamento',
     ]);
     expect(g.colunas.map(x => x.label)).toContain('Consultas marcadas');

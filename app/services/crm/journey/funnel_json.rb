@@ -58,11 +58,19 @@ module Crm::Journey::FunnelJson
     whole.to_i.zero? ? nil : (part.to_f * 100 / whole).round(1)
   end
 
+  # 🔗 item 457 (02/12, ele: "11% dos orçamentos… seria 16 dividido por 55"): a
+  # conta que se vê nos quadros (agendaram ÷ orçamentos do período), a mesma do
+  # Painel Aquisição; acima de 100% (agendou quem recebeu orçamento antes) some.
+  def share(part, whole)
+    value = rate(part, whole)
+    value && value > 100 ? nil : value
+  end
+
   def contact_block(since, until_at)
     c = CONTACT_KEYS.index_with { |key| count_of(key, since, until_at) }
     { chegaram: c['chegaram'], conversaram: c['conversaram'], orcamento: c['orcamento'], agendaram: c['agendaram'],
       taxas: { orcamento_por_contato: rate(c['orcamento'], c['chegaram']),
-               agendamento_por_orcamento: budget_to_booking(since, until_at)[:taxa],
+               agendamento_por_orcamento: share(c['agendaram'], c['orcamento']),
                agendamento_por_contato: rate(c['agendaram'], c['chegaram']) } }
   end
 

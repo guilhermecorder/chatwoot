@@ -244,7 +244,8 @@ RSpec.describe Crm::JourneyService do
       funil = journey[:funil]
 
       expect(funil[:contato]).to include(chegaram: 2, conversaram: 2, orcamento: 1, agendaram: 2)
-      expect(funil[:contato][:taxas]).to eq(orcamento_por_contato: 50.0, agendamento_por_orcamento: 100.0, agendamento_por_contato: 100.0)
+      # item 457: agendaram ÷ orçamentos (2 ÷ 1 passa de 100%: some, nunca "200%")
+      expect(funil[:contato][:taxas]).to eq(orcamento_por_contato: 50.0, agendamento_por_orcamento: nil, agendamento_por_contato: 100.0)
       # Ana veio com indicação e tem a cirurgia marcada (daqui a 5 dias): fechou, ainda não operou
       expect(funil[:cirurgia]).to include(consultas: 1, indicacao: 1, sem_indicacao: 0, sem_registro: 0, fecharam: 1, operaram: 0)
       expect(funil[:cirurgia][:taxas]).to eq(indicacao_por_consulta: 100.0, fechamento_por_indicacao: 100.0,

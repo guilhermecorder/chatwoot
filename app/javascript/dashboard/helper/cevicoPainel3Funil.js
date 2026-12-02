@@ -93,7 +93,8 @@ export const BLOCOS_P3 = [
         rotulo: 'Orçamento → agendou',
       },
     ],
-    nota: 'Contatos, orçamentos e conversas são totais do período. "Dos orçamentos" segue as mesmas pessoas: de quem recebeu orçamento no período, quantos agendaram depois.',
+    // item 457 (02/12): "dos orçamentos" = agendaram ÷ orçamentos do período
+    nota: 'Contatos, orçamentos e conversas são totais do período. "Dos orçamentos" = agendaram ÷ orçamentos enviados no período.',
   },
   // 🩺 item 442 / 449: só a AVALIAÇÃO (primeira consulta), pela DATA DA
   // CONSULTA no período. item 451: todas as taxas sobre as avaliações (ou
@@ -1051,8 +1052,9 @@ const tx = (de, para, rotulo, extra = {}) => ({ de, para, rotulo, ...extra });
 const TURMA = {
   turma: 'orcamento_consulta',
   funil: ['contato', 'agendamento_por_orcamento'],
-  rotulo: 'Orçados que agendaram',
-  dica: 'Das pessoas que receberam orçamento no período, quantas agendaram consulta depois. Segue as mesmas pessoas.',
+  // item 457 (02/12): a mesma conta dos quadros (agendaram ÷ orçamentos)
+  rotulo: 'Orçamento → agendou',
+  dica: 'Agendaram ÷ orçamentos enviados no período (a mesma conta dos quadros).',
 };
 const CONTATO_ORCAMENTO = tx('chegaram', 'orcamento', 'Contato → orçamento', {
   funil: ['contato', 'orcamento_por_contato'],

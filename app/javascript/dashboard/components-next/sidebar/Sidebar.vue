@@ -1,4 +1,7 @@
 <script setup>
+// item 457: avisos antigos deste arquivo (sobras do Chatwoot sem uso e
+// computados declarados abaixo de quem os usa); não mudam o comportamento
+/* eslint-disable no-unused-vars, no-use-before-define */
 import { h, ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { provideSidebarContext, useSidebarResize } from './provider';
 import { useAccount } from 'dashboard/composables/useAccount';
@@ -628,10 +631,22 @@ const menuItemsForRole = computed(() => {
 //   { rest: 'Pai', … }         o que sobrou, como subgrupo fechável
 // Item que não couber em gaveta nenhuma cai em "Mais" — nunca desaparece.
 const MENU_LAYOUT = [
-  { solo: 'Business' }, // 👑 27/09: a mesa do dono, acima de tudo (só admin)
+  // 🟢 item 457 (02/12, ele: "o meu painel verdinho… verdinho clarinho
+  // WhatsApp… e os outros dois painéis dentro do meu painel"): uma gaveta
+  // "Meu Painel" com o dia, o Painel do empresário e o Painel Aquisição.
+  // Quem só vê o Meu Painel (atendente) continua com ele sozinho, sem gaveta.
+  {
+    name: 'group:paineis',
+    label: 'Meu Painel',
+    icon: 'i-lucide-house',
+    color: '#25D366',
+    // o aviso do Radar aparece também com a gaveta fechada
+    getterKeys: { count: 'crm/getRadarAlertCount' },
+    countVariant: 'radar',
+    soloSeUm: true,
+    items: ['Inicio', 'Business', 'Inicio Aquisicao'],
+  },
   { solo: 'Negocios' }, // 🏢 21/10: os negócios do dono (só MEUS_NEGOCIOS_DONOS)
-  { solo: 'Inicio' }, // como está meu dia?
-  { solo: 'Inicio Aquisicao' }, // 🧭 item 446: de onde vem cada pessoa?
   {
     name: 'group:atendimento', // quem eu atendo agora?
     // 23/09: laranja (o verde ficava repetido 3x com Conversas e Chamadas)
@@ -870,6 +885,8 @@ const tileColor = name => TILE_COLORS[name] || '#8e8e93';
 // nome do item continua ao lado — a cor só ajuda a achar o grupo.
 const MENU_TONES = {
   amarelo: '#A98A04',
+  // 🟢 item 457: o verde clarinho do WhatsApp, só na gaveta Meu Painel
+  whatsapp: '#25D366',
   azul: '#2966BE',
   vermelho: '#F3425B',
   verde: '#24A16C',
@@ -880,7 +897,8 @@ const MENU_TONES = {
 const MENU_CATEGORY = {
   Business: 'amarelo',
   Negocios: 'amarelo',
-  Inicio: 'amarelo',
+  Inicio: 'whatsapp',
+  'group:paineis': 'whatsapp',
   'Inicio Aquisicao': 'amarelo',
   'group:atendimento': 'azul',
   CRM: 'azul',
@@ -1004,11 +1022,22 @@ const groupedMenuItems = computed(() => {
     }
     const children = g.items.flatMap(resolve);
     if (!children.length) return;
+    // item 457: gaveta com um item só vira o item sozinho
+    if (g.soloSeUm && children.length === 1) {
+      const item = findItem(children[0].name);
+      if (item) {
+        out.push({ ...item, iconColor: tileColor(item.name) });
+        return;
+      }
+    }
     out.push({
       name: g.name,
       label: g.label,
       icon: g.icon,
       iconColor: g.color,
+      ...(g.getterKeys
+        ? { getterKeys: g.getterKeys, countVariant: g.countVariant }
+        : {}),
       children,
     });
   });
@@ -1948,6 +1977,7 @@ const menuItems = computed(() => {
 </script>
 
 <template>
+  <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
   <aside
     v-on-click-outside="[
       closeMobileSidebar,

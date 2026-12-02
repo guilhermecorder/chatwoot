@@ -113,7 +113,8 @@ describe('Meu Painel · Aquisição (item 448 → 451)', () => {
 
   it('cartões: Resultados + só as fontes com dados; zero vira linha calma', () => {
     const w = visao();
-    const nomes = w.findAll('.aq-cf-nome').map(n => n.text());
+    // item 457: cada fonte é uma sanfona (Resultados aberta) com a jornada
+    const nomes = w.findAll('.aq-vg-cartoes .aq-sec-titulo').map(n => n.text());
     expect(nomes).toEqual([
       'Resultados',
       'Google anúncio',
@@ -128,22 +129,25 @@ describe('Meu Painel · Aquisição (item 448 → 451)', () => {
 
   it('a conversão no lugar do "subiu/caiu"; sem barra', () => {
     const w = visao();
-    const total = w.findAll('.aq-cf')[0];
+    const total = w.findAll('.aq-vg-cartoes .aq-sec')[0];
     expect(total.text()).toContain('60% dos contatos');
+    // item 457: 4 quadros + o cartão azul da conversão do bloco
+    expect(total.findAll('.aq-bl-conv').length).toBeGreaterThan(0);
+    expect(total.text()).toContain('de quem chegou, agendou');
     expect(w.text()).not.toMatch(/subiu|caiu/);
     expect(w.find('.aq-fn-trilho').exists()).toBe(false);
   });
 
   it('evidências na fonte e motivos na "Sem origem"', async () => {
     const w = visao();
-    const google = w.findAll('.aq-cf')[1];
+    const google = w.findAll('.aq-vg-cartoes .aq-sec')[1];
     expect(google.text()).toContain('clique 2');
     expect(google.text()).toContain('mensagem do anúncio 1');
-    const ajuda = google.get('button.aq-cf-ajuda');
+    const ajuda = google.get('button.aq-jo-ajuda');
     expect(ajuda.attributes('aria-expanded')).toBe('false');
     await ajuda.trigger('click');
-    expect(google.text()).toContain('Como cada agendamento');
-    const outros = w.findAll('.aq-cf')[3];
+    expect(google.text()).toContain('Clique: veio do anúncio');
+    const outros = w.findAll('.aq-vg-cartoes .aq-sec')[3];
     expect(outros.text()).toContain('Por que sem origem');
     expect(outros.text()).toContain('Conversa aberta pela clínica');
   });
