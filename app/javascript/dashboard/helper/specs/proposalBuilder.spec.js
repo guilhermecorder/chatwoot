@@ -120,6 +120,28 @@ describe('proposalBuilder', () => {
     expect(
       prefillFromSummary([{ label: 'Consumo médio', value: '350 kWh por mês' }])
     ).toEqual(expect.objectContaining({ hoje: 0, kwh: 350 }));
+    // 02/12 (edson barbosa): a média da conta com vírgula virava 6 kWh
+    expect(
+      prefillFromSummary([
+        { label: 'Conta de luz', value: 'R$ 365,95 (foto da conta)' },
+        { label: 'Consumo médio', value: '296,6 kWh (média da conta)' },
+        { label: 'Cidade', value: 'Mogi-Guaçu, Jardim Ypê III' },
+      ])
+    ).toEqual(
+      expect.objectContaining({
+        hoje: 365.95,
+        kwh: 296.6,
+        cidade: 'Mogi-Guaçu',
+      })
+    );
+    expect(
+      prefillFromSummary([
+        { label: 'Conta de luz', value: 'R$ 1.250 por mês, 1.020 kWh' },
+        { label: 'Cidade', value: 'Piracicaba - SP' },
+      ])
+    ).toEqual(
+      expect.objectContaining({ hoje: 1250, kwh: 1020, cidade: 'Piracicaba' })
+    );
     expect(prefillFromSummary([])).toEqual({
       hoje: 0,
       kwh: 0,

@@ -21,7 +21,8 @@ class Crm::KitQuote::ClientData
       'hoje' => money(field('conta')),
       'kwh' => kwh,
       'aumento' => increase,
-      'cidade' => field('cidade').to_s.split(%r{[/,-]}).first.to_s.strip,
+      # "Piracicaba/SP", "Piracicaba - SP", "Mogi-Guaçu, Jardim Ypê III" (o hífen do nome fica)
+      'cidade' => field('cidade').to_s.split(%r{[/,]|\s-\s}).first.to_s.strip,
       'telhado' => self.class.roof_from_text(field('telhado')),
       'telhado_texto' => field('telhado').to_s.strip[0, 80] # 24/11: o que a ficha diz, mesmo sem tipo reconhecido
     }
@@ -47,9 +48,10 @@ class Crm::KitQuote::ClientData
     found ? found[1].delete('.').tr(',', '.').to_f : 0.0
   end
 
+  # 02/12: "296,6 kWh (média da conta)" virava 6 kWh (a vírgula ficava fora) → agora 297
   def kwh
-    found = "#{field('consumo_medio')} #{field('conta')}".match(/([\d.]+)\s*kwh/i)
-    found ? found[1].delete('.').to_i : 0
+    found = "#{field('consumo_medio')} #{field('conta')}".match(/(\d[\d.]*(?:,\d+)?)\s*kwh/i)
+    found ? found[1].delete('.').tr(',', '.').to_f.round : 0
   end
 
   def increase

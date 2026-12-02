@@ -114,19 +114,31 @@ export const roofFromText = text => {
 
 // Do resumo escrito do cliente ("Conta de luz: R$ 300 por mês") para os campos da tela.
 // Só preenche o que dá para ler com segurança; o resto fica para quem está gerando.
+// número escrito do jeito brasileiro: "296,6" = 296,6 · "1.250" = mil duzentos e cinquenta · "1.250,5"
+export const brNumber = text => {
+  const raw = String(text || '').trim();
+  if (!raw) return 0;
+  const n = raw.includes(',')
+    ? Number(raw.replace(/\./g, '').replace(',', '.'))
+    : Number(/^\d{1,3}(\.\d{3})+$/.test(raw) ? raw.replace(/\./g, '') : raw);
+  return Number.isFinite(n) ? n : 0;
+};
+
 export const prefillFromSummary = (summary = []) => {
   const find = pattern =>
     summary.find(line => pattern.test(String(line.label || '')))?.value || '';
-  const bill = find(/conta de luz/i).match(/R\$\s*([\d.]+(?:,\d{1,2})?)/);
-  // consumo médio em kWh: do campo "Consumo médio" ou escrito junto da conta ("350 kWh")
+  const bill = find(/conta de luz/i).match(/R\$\s*(\d[\d.]*(?:,\d{1,2})?)/);
+  // consumo médio em kWh: do campo "Consumo médio" ou escrito junto da conta ("350 kWh", "296,6 kWh")
+  // 02/12: antes a vírgula ficava fora e "296,6 kWh" virava 6 kWh → a cotação era recusada
   const kwhText = `${find(/consumo m[eé]dio/i)} ${find(/conta de luz/i)}`;
-  const kwh = kwhText.match(/([\d.]+)\s*kwh/i);
+  const kwh = kwhText.match(/(\d[\d.]*(?:,\d+)?)\s*kwh/i);
+  // "Piracicaba/SP", "Piracicaba - SP", "Mogi-Guaçu, Jardim Ypê III" (o hífen do nome fica)
   const city = find(/^cidade$/i)
-    .split(/[/,-]/)[0]
+    .split(/[/,]|\s-\s/)[0]
     .trim();
   return {
-    hoje: bill ? parseMoney(bill[1]) : 0,
-    kwh: kwh ? parseMoney(kwh[1]) : 0,
+    hoje: bill ? brNumber(bill[1]) : 0,
+    kwh: kwh ? Math.round(brNumber(kwh[1]) * 10) / 10 : 0,
     acrescimo: find(/aumentar/i).trim(),
     cidade: city,
     telhado: roofFromText(find(/telhado/i)),

@@ -680,9 +680,11 @@ const trocarTipo = novo => {
   }
 };
 // mao: { placas, potencia_w, marca } = montar na mão; sem ele, o kit sai pelo consumo da conta
+const cotarErro = ref('');
 const cotar = async (mao = null) => {
   if (cotando.value) return;
   cotando.value = true;
+  cotarErro.value = '';
   montagem.cotando = !!mao;
   if (!mao) resultado.value = null;
   escolhida.value = null;
@@ -708,7 +710,8 @@ const cotar = async (mao = null) => {
     );
     if (comOpcao) trocarTipo(comOpcao);
   } catch (e) {
-    useAlert(erroDe(e, 'Não foi possível cotar agora. Tente de novo.'));
+    cotarErro.value = erroDe(e, 'Não foi possível cotar agora. Tente de novo.');
+    useAlert(cotarErro.value);
   } finally {
     cotando.value = false;
     montagem.cotando = false;
@@ -910,9 +913,12 @@ const fazerSozinho = async () => {
   auto.passo = 1;
   await cotar();
   if (!resultado.value) {
+    // 02/12: mostra o motivo de verdade (ex.: consumo inválido), não só "confira os acessos"
     pararAuto(
       1,
-      'A cotação não voltou. Confira os "Acessos dos fornecedores" e aperte Continuar.'
+      cotarErro.value
+        ? `${cotarErro.value} Confira a etapa 2 e aperte Continuar.`
+        : 'A cotação não voltou. Confira os "Acessos dos fornecedores" e aperte Continuar.'
     );
     return;
   }
