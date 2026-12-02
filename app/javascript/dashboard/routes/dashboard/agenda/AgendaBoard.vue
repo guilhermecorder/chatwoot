@@ -1141,6 +1141,11 @@ const taskStartMin = t => {
 // consulta (avaliação, retorno, pós-op) na janela do médico. Vale também para
 // o que vem do Oftalmofácil (antes o item do hub ocupava qualquer janela da unidade).
 const occupiesWindow = (t, win) => {
+  // 🧹 item 452 (02/12, print da agenda do Dr. Henrique com 19 cartões "23:59"):
+  // tarefa da equipe (🙋 pedido de atendimento humano, 🎯 Campanhas, 📄 Páginas…)
+  // não tem unidade nem médico e caía no fim do bloco do médico como se fosse
+  // paciente. A grade do médico, da sala cirúrgica e dos exames é só de agendamento.
+  if (!isAppointment(t)) return false;
   const fromHub = t.source === 'oftalmofacil';
   const unitOk = t.unit ? t.unit === win.unit : !fromHub;
   if (!unitOk) return false;
@@ -5075,12 +5080,22 @@ class="text-xs"/></span>
                     >
                       <template v-for="slot in slotsFor(lw)" :key="slot">
                         <!-- item 319: um balão POR PACIENTE (antes o encaixe virava "+2" escondido) -->
-                        <template v-if="taskAtSlot(cursor, lw, slot)">
+                        <!-- item 452: o encaixe fica DENTRO da casinha do horário (um embaixo do outro),
+                             para a grade seguir 13:00, 13:10, 13:20… sem casinha a mais empurrando -->
+                        <span
+                          v-if="taskAtSlot(cursor, lw, slot)"
+                          class="relative group min-w-0 ag3-casinha"
+                          :class="
+                            tasksAtSlotAll(cursor, lw, slot).length > 1
+                              ? 'ag3-encaixe'
+                              : ''
+                          "
+                        >
                           <span
-                            v-for="(st, si) in tasksAtSlotAll(cursor, lw, slot)"
+                            v-for="st in tasksAtSlotAll(cursor, lw, slot)"
                             :key="slot + '-' + st.id"
                             v-cv-menu="() => taskMenu(st)"
-                            class="relative group min-w-0"
+                            class="block min-w-0"
                           >
                             <button
                               class="cv-ag-slot cv-ag-slot-taken truncate"
@@ -5115,20 +5130,20 @@ class="text-xs"/></span>
                               />
                               <span class="truncate">{{ displayName(st) }}</span>
                             </button>
-                            <button
-                              v-if="si === 0 && !lw.fechado"
-                              class="cv-ag-corner"
-                              :title="
-                                isSoloWindow(lw)
-                                  ? 'Faixa SEM ENCAIXE (um paciente por horário) — encaixar só confirmando'
-                                  : 'Encaixe: agendar OUTRO paciente neste mesmo horário'
-                              "
-                              @click.stop="openCreateSlot(cursor, lw, slot)"
-                            >
-                              <span class="i-lucide-plus" />
-                            </button>
                           </span>
-                        </template>
+                          <button
+                            v-if="!lw.fechado"
+                            class="cv-ag-corner"
+                            :title="
+                              isSoloWindow(lw)
+                                ? 'Faixa SEM ENCAIXE (um paciente por horário) — encaixar só confirmando'
+                                : 'Encaixe: agendar OUTRO paciente neste mesmo horário'
+                            "
+                            @click.stop="openCreateSlot(cursor, lw, slot)"
+                          >
+                            <span class="i-lucide-plus" />
+                          </button>
+                        </span>
                         <template v-else-if="lw.fechado" />
                         <button
                           v-else-if="isBlocked(cursor, lw, slot)"

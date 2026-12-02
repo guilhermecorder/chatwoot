@@ -61,12 +61,16 @@ RSpec.describe 'CEVICO Campaign Agent API', type: :request do
     expect(organico.reload.id).to be_present
   end
 
-  it 'item 362: paciente cujo "como chegou" a equipe informou vira a linha "(informado pela equipe)" do canal' do
-    create(:contact, account: account, additional_attributes: { 'canal_origem' => { 'key' => 'meta_anuncio', 'por' => 'Vaneide',
-                                                                                    'em' => (1.day.ago).iso8601 } })
+  # 🧭 item 454: a linha do canal passa a ser "(sem clique gravado)" — contatos novos do
+  # período que vieram do canal sem clique (aqui, pela equipe), com as evidências
+  it 'item 362/454: paciente novo que a equipe marcou como anúncio da Meta vira a linha "(sem clique gravado)" do canal' do
+    create(:contact, account: account, created_at: 1.day.ago,
+                     additional_attributes: { 'canal_origem' => { 'key' => 'meta_anuncio', 'por' => 'Vaneide', 'em' => (1.day.ago).iso8601 } })
     get base, params: { preset: 'last7', channel: 'meta' }, headers: admin.create_new_auth_token, as: :json
     row = response.parsed_body['campaigns'].find { |c| c['id'] == 'meta-team' }
-    expect(row).to include('team' => true, 'leads' => 1, 'channel' => 'meta')
+    expect(row).to include('team' => true, 'leads' => 1, 'channel' => 'meta', 'name' => '(sem clique gravado)',
+                           'evidencias' => { 'mensagem' => 0, 'caixa' => 0, 'equipe' => 1 })
+    expect(row['note']).to eq('pessoas que vieram deste canal sem clique gravado: 1 informada pela equipe')
   end
 
   it 'monta o plano da ficha e guarda' do

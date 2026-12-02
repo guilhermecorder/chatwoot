@@ -4,6 +4,8 @@
 # tempo de cada campanha: investimento do dia (foto diária) + contatos novos e
 # agendamentos do dia de quem veio daquela campanha (1º toque, Crm::AcquisitionChannel).
 # MetaDetail e GoogleDetail completam (anúncios, palavras, objetivo).
+# 🧭 item 454 (02/12): a linha "(sem clique gravado)" do Reader (quem veio do canal sem
+# clique) ganha a própria linha do tempo, pelo rastro de cada pessoa.
 class Crm::Acquisition::PaidDetail
   FONTES = Crm::Acquisition::Fontes
 
@@ -71,9 +73,18 @@ class Crm::Acquisition::PaidDetail
     @people_buckets[key] ||= people.events(key).each_with_object(Hash.new { |h, k| h[k] = Hash.new(0) }) do |(id, at), acc|
       next unless people.fonte_of(id) == @fonte
 
-      campaign_id = campaign_id_for(people.result_of(id))
+      campaign_id = campaign_of(id)
       acc[campaign_id][FONTES.bucket_of(at, @monthly)] += 1 if campaign_id
     end
+  end
+
+  # 🧭 item 454 (02/12): quem veio sem clique gravado vai para a linha "(sem clique
+  # gravado)" do Reader (id "<canal>-team"); antes casava pelo nome "(informado pela equipe)"
+  def campaign_of(contact_id)
+    evidencia = people.evidencia_of(contact_id)
+    return "#{channel}-team" if evidencia.present? && evidencia != 'clique'
+
+    campaign_id_for(people.result_of(contact_id))
   end
 
   def people

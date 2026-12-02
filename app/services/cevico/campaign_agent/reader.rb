@@ -16,6 +16,10 @@
 #           (CRM × Agenda × Oftalmofácil), os mesmos degraus dos Criativos
 # O que não encontrou campanha aparece como "sem rastreio" — dinheiro ou lead
 # que ainda não dá para ligar um ao outro.
+# 🧭 item 454 (02/12): quem veio da Meta ou do Google SEM clique gravado (mensagem
+# pronta do anúncio, número dos anúncios, equipe — a regra nova de origem do item 451)
+# entra na linha "(sem clique gravado)" de cada canal (Crm::Acquisition::SemClique),
+# sem gasto, com as `evidencias` e uma nota simples.
 class Cevico::CampaignAgent::Reader # rubocop:disable Metrics/ClassLength
   ROW = Cevico::CampaignAgent::Row
   ID_LOOKBACK = 120.days
@@ -131,16 +135,54 @@ class Cevico::CampaignAgent::Reader # rubocop:disable Metrics/ClassLength
     campaigns
   end
 
-  # ── INFORMADO PELA EQUIPE (item 362) ────────────────────────────────────
-  # pacientes sem carimbo automático cujo "como chegou" a equipe informou no
-  # cadastro (Crm::LeadChannel): uma linha por canal, sem gasto próprio — o
-  # gasto do canal já está nas campanhas; aqui entram leads, consultas e
-  # cirurgias que antes ficavam invisíveis
-  def team_row(channel) # rubocop:disable Metrics/MethodLength
+  # ── SEM CLIQUE GRAVADO (item 362 → item 454) ────────────────────────────
+  # uma linha por canal, sem gasto próprio — o gasto do canal já está nas
+  # campanhas; aqui entram leads, consultas e cirurgias que antes ficavam
+  # invisíveis. Status nil: nunca vira alvo de decisão de verba (Rules).
+  # 🧭 item 454 (02/12): Meta e Google = contatos novos do período que vieram do
+  # canal SEM clique gravado, pela regra nova de origem (Crm::Acquisition::SemClique:
+  # mensagem pronta do anúncio · escreveu primeiro no número dos anúncios · equipe).
+  # O orgânico (linha seo-team) segue com o "como chegou" da equipe, como antes.
+  def team_row(channel)
     @team_rows ||= {}
     return @team_rows[channel] if @team_rows.key?(channel)
 
-    keys = Crm::LeadChannel.keys_for(channel)
+    @team_rows[channel] = channel == 'organico' ? organic_team_row : no_click_row(channel)
+  end
+
+  NO_CLICK_NOTE = {
+    'mensagem' => ['pela mensagem pronta do anúncio', 'pela mensagem pronta do anúncio'],
+    'caixa' => ['por escrever primeiro no número dos anúncios', 'por escreverem primeiro no número dos anúncios'],
+    'equipe' => ['informada pela equipe', 'informadas pela equipe']
+  }.freeze
+
+  def no_click_row(channel)
+    cids = sem_clique.contact_ids(channel)
+    return nil if cids.empty?
+
+    counts = sem_clique.evidencias(channel)
+    row = ROW.add_funnel!(ROW.blank, Crm::AdFunnel.funnel_row(cids, steps_for(cids)))
+    finish(row, 'campaign', Crm::Acquisition::Canal::NO_CLICK_CAMPAIGN, channel, id: "#{channel}-team", parent_id: nil, video: false)
+      .merge('team' => true, 'children' => [], 'status' => nil, 'note' => no_click_note(counts), 'evidencias' => counts)
+  end
+
+  # "pessoas que vieram deste canal sem clique gravado: 79 pela mensagem pronta do anúncio, 3 informadas pela equipe"
+  def no_click_note(counts)
+    parts = NO_CLICK_NOTE.filter_map do |kind, (one, many)|
+      count = counts[kind].to_i
+      count.positive? && "#{count} #{count == 1 ? one : many}"
+    end
+    "pessoas que vieram deste canal sem clique gravado: #{parts.join(', ')}"
+  end
+
+  def sem_clique
+    @sem_clique ||= Crm::Acquisition::SemClique.new(@account, since_date: @since_date, until_date: @until_date)
+  end
+
+  # pacientes sem carimbo automático cujo "como chegou" a equipe informou no
+  # cadastro (Crm::LeadChannel) — só o orgânico (linha seo-team)
+  def organic_team_row
+    keys = Crm::LeadChannel.keys_for('organico')
     cids = @account.contacts
                    .where("additional_attributes -> 'canal_origem' ->> 'key' IN (?)", keys)
                    .where("additional_attributes -> 'meta_ads' ->> 'source_id' IS NULL")
@@ -148,18 +190,13 @@ class Cevico::CampaignAgent::Reader # rubocop:disable Metrics/ClassLength
                    .where("(additional_attributes -> 'canal_origem' ->> 'em')::timestamptz BETWEEN ? AND ?",
                           @since_date.beginning_of_day, @until_date.end_of_day)
                    .pluck(:id)
-    @team_rows[channel] = if cids.empty?
-                            nil
-                          else
-                            funnel = Crm::AdFunnel.funnel_row(cids, steps_for(cids))
-                            row = ROW.add_funnel!(ROW.blank, funnel)
-                            finish(row, 'campaign', Crm::AcquisitionChannel::TEAM_CAMPAIGN, channel, id: "#{channel}-team", parent_id: nil,
-                                                                                                     video: false)
-                              .merge('team' => true, 'children' => [], 'status' => nil,
-                                     'note' => "pacientes cujo \"como chegou\" a equipe informou no cadastro: #{keys.map do |k|
-                                       Crm::LeadChannel.label_for(k)
-                                     end.join(', ')}")
-                          end
+    return nil if cids.empty?
+
+    row = ROW.add_funnel!(ROW.blank, Crm::AdFunnel.funnel_row(cids, steps_for(cids)))
+    labels = keys.map { |k| Crm::LeadChannel.label_for(k) }.join(', ')
+    finish(row, 'campaign', Crm::AcquisitionChannel::TEAM_CAMPAIGN, 'organico', id: 'organico-team', parent_id: nil, video: false)
+      .merge('team' => true, 'children' => [], 'status' => nil,
+             'note' => "pacientes cujo \"como chegou\" a equipe informou no cadastro: #{labels}")
   end
 
   def meta_ad_rows # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity

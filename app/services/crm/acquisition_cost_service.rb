@@ -11,9 +11,17 @@
 # Gastos: Google = GA4 (custo automático), Meta = conta de anúncios (Marketing
 # API; campanhas pelo espelho diário cevico_ad_insights), WhatsApp = fatura da
 # Meta (crm_whatsapp_charges, item 303), IA = crm_ai_usages.
+# 🧭 item 454 (02/12): o canal de cada paciente e de cada lead vem da regra nova de
+# origem (Crm::Acquisition::Canal = Rastro do item 451: clique → mensagem pronta do
+# anúncio → caixa da 1ª conversa → equipe → Sem origem). Quem veio da Meta/Google
+# sem clique gravado conta no canal, na campanha "(sem clique gravado)" (gasto 0);
+# cada canal traz `evidencias` (pacientes por clique · mensagem · caixa · equipe).
+# Só a contagem de leads (o universo inteiro do período) fica guardada 10 min.
 class Crm::AcquisitionCostService # rubocop:disable Metrics/ClassLength
   TZ = ActiveSupport::TimeZone['America/Sao_Paulo']
   PEOPLE_LIMIT = 400
+  SLICE = 2000
+  CANAL = Crm::Acquisition::Canal
 
   def initialize(account:, since:, until_at:, manual_usd: nil)
     @account = account
@@ -141,8 +149,11 @@ class Crm::AcquisitionCostService # rubocop:disable Metrics/ClassLength
   end
 
   def attribution
-    @attribution ||= Crm::AcquisitionChannel.new(@account)
-                                            .for_contacts((patients.cevico.map(&:contact_id) + revenue_contact_ids).compact)
+    @attribution ||= begin
+      ids = (patients.cevico.map(&:contact_id) + revenue_contact_ids).compact.uniq
+      canal = CANAL.new(@account)
+      ids.each_slice(SLICE).with_object({}) { |slice, acc| acc.merge!(canal.for_contacts(slice)) }
+    end
   end
 
   def revenue_contact_ids
@@ -150,10 +161,15 @@ class Crm::AcquisitionCostService # rubocop:disable Metrics/ClassLength
   end
 
   def channel_of(key)
-    attribution[key] || Crm::AcquisitionChannel::Result.new(
+    attribution[key] || CANAL::Result.new(
       channel: 'organico',
       detail: key.to_s.start_with?('of:') ? 'só no Oftalmofácil (sem cadastro no sistema)' : Crm::AcquisitionChannel::NO_TRACE
     )
+  end
+
+  # o canal de cada paciente da CEVICO (na ordem de patients.cevico)
+  def patient_channels
+    @patient_channels ||= patients.cevico.map { |p| channel_of(p.key) }
   end
 
   # receita do período da CEVICO (sem parceiros), por canal e por campanha
@@ -173,24 +189,33 @@ class Crm::AcquisitionCostService # rubocop:disable Metrics/ClassLength
   end
 
   # ══ LEADS (universo oficial) por canal e campanha — para o custo por lead ══
+  # a parte pesada (todo o universo de leads): só este hash de contagens vai para o cache
   def leads
-    @leads ||= begin
-      ids = Crm::LeadsUniverse.scope(@account, @since, @until_at).pluck(:id)
-      classifier = Crm::AcquisitionChannel.new(@account)
-      ids.each_slice(2000).with_object(Hash.new(0)) do |slice, acc|
-        classifier.for_contacts(slice).each_value do |r|
-          acc[r.channel] += 1
-          acc[[r.channel, r.campaign]] += 1 if r.campaign
-          acc[:total] += 1
-        end
-      end
+    @leads ||= Hash.new(0).merge(Rails.cache.fetch(leads_cache_key, expires_in: 10.minutes) { count_leads })
+  end
+
+  def leads_cache_key
+    ['cevico_cac_leads', 'v454', @account.id, @since.iso8601, @until_at.iso8601]
+  end
+
+  def count_leads
+    ids = Crm::LeadsUniverse.scope(@account, @since, @until_at).pluck(:id)
+    canal = CANAL.new(@account)
+    ids.each_slice(SLICE).with_object({}) { |slice, acc| count_lead_slice(canal.for_contacts(slice), acc) }
+  end
+
+  def count_lead_slice(results, acc)
+    results.each_value do |r|
+      acc[r.channel] = acc[r.channel].to_i + 1
+      acc[[r.channel, r.campaign]] = acc[[r.channel, r.campaign]].to_i + 1 if r.campaign
+      acc[:total] = acc[:total].to_i + 1
     end
   end
 
   # ══ RESUMO ══
   def summary # rubocop:disable Metrics/AbcSize
     all = patients.cevico
-    paid = all.count { |p| Crm::AcquisitionChannel::PAID.include?(channel_of(p.key).channel) }
+    paid = patient_channels.count { |r| Crm::AcquisitionChannel::PAID.include?(r.channel) }
     paid_revenue = Crm::AcquisitionChannel::PAID.sum { |c| revenue_by[c] }
     {
       patients: all.size,
@@ -210,22 +235,28 @@ class Crm::AcquisitionCostService # rubocop:disable Metrics/ClassLength
 
   def channels # rubocop:disable Metrics/AbcSize
     Crm::AcquisitionChannel::CHANNELS.map do |key, label|
-      count = patients.cevico.count { |p| channel_of(p.key).channel == key }
+      count = patient_channels.count { |r| r.channel == key }
       cost = { 'google' => google[:cost], 'meta' => meta[:spend] }[key].to_f
       {
         key: key, label: label, spend: cost.round(2), patients: count, leads: leads[key],
         revenue: revenue_by[key].round(2), cac: key == 'organico' ? nil : per(cost, count),
         cpl: key == 'organico' ? nil : per(cost, leads[key]), roas: key == 'organico' ? nil : ratio(revenue_by[key], cost),
-        details: channel_details(key)
+        details: channel_details(key), evidencias: channel_evidencias(key)
       }
     end
   end
 
   # de onde vieram os orgânicos (e as portas de entrada dos pagos)
   def channel_details(key)
-    patients.cevico.map { |p| channel_of(p.key) }.select { |r| r.channel == key }
-            .group_by(&:detail).map { |detail, rows| { label: detail, patients: rows.size } }
-            .sort_by { |r| -r[:patients] }
+    patient_channels.select { |r| r.channel == key }
+                    .group_by(&:detail).map { |detail, rows| { label: detail, patients: rows.size } }
+                    .sort_by { |r| -r[:patients] }
+  end
+
+  # 🧭 item 454: pacientes do canal por forma de reconhecimento (Sem origem não entra em nenhuma)
+  def channel_evidencias(key)
+    counts = patient_channels.select { |r| r.channel == key }.map(&:evidencia).tally
+    CANAL::EVIDENCIAS.to_h { |kind| [kind.to_sym, counts[kind].to_i] }
   end
 
   # ══ CAMPANHAS ══

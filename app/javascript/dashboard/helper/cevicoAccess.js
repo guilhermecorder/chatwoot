@@ -66,6 +66,7 @@ export const ROUTE_NODES = {
   traffic_funnel_reports: 'relatorios.funil_trafego',
   doctors_reports: 'relatorios.medicos',
   agents_dashboard_reports: 'relatorios.agentes',
+  agents2_dashboard_reports: 'relatorios.agentes', // 🎧 item 455
   agenda_dashboard_reports: 'relatorios.agenda',
   calls_dashboard_reports: 'relatorios.ligacoes',
   ads_reports: 'relatorios.anuncios',
@@ -123,6 +124,7 @@ export const MENU_NODES = {
   'Traffic Funnel': 'relatorios.funil_trafego',
   'Doctors Dashboard': 'relatorios.medicos',
   'Agents Dashboard': 'relatorios.agentes',
+  'Agents Dashboard 2': 'relatorios.agentes', // 🎧 item 455
   'Agenda Dashboard': 'relatorios.agenda',
   'Calls Dashboard': 'relatorios.ligacoes',
   'Ads Report': 'relatorios.anuncios',

@@ -33,6 +33,7 @@ import CampaignAgent from './CampaignAgent.vue';
 import TrafficFunnel from './TrafficFunnel.vue';
 import DoctorsDashboard from './DoctorsDashboard.vue';
 import AgentsDashboard from './AgentsDashboard.vue';
+import AgentsDashboard2 from './AgentsDashboard2.vue';
 import GoogleDashboard from './GoogleDashboard.vue';
 import AgendaDashboard from './AgendaDashboard.vue';
 import AdsReport from './AdsReport.vue';
@@ -258,6 +259,15 @@ export default {
             permissions: ['administrator', 'agent', 'report_manage'],
           },
           component: AgentsDashboard,
+        },
+        {
+          // 🎧 item 455: Dashboard dos Agentes 2.0
+          path: 'agents_dashboard_2',
+          name: 'agents2_dashboard_reports',
+          meta: {
+            permissions: ['administrator', 'agent', 'report_manage'],
+          },
+          component: AgentsDashboard2,
         },
         {
           path: 'agenda_dashboard',

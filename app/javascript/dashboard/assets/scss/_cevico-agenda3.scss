@@ -242,6 +242,17 @@
   background: linear-gradient(135deg, var(--w, var(--cv)), color-mix(in srgb, var(--w, var(--cv)) 82%, #fff));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 14px -10px rgb(var(--w-rgb) / 0.95);
 }
+/* item 452: ENCAIXE dentro da casinha do horário — os pacientes um embaixo do outro */
+.cv-page.cv-agenda .ag3-bloco .ag3-encaixe {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cv-page.cv-agenda .ag3-bloco .ag3-encaixe .cv-ag-slot {
+  height: 26px;
+  border-radius: 9px;
+  font-size: 11px;
+}
 .cv-page.cv-agenda .ag3-bloco .cv-ag-slot-locked {
   background: repeating-linear-gradient(135deg, rgba(15, 23, 42, 0.07) 0 6px, rgba(15, 23, 42, 0.02) 6px 12px);
   border: 1px solid rgba(15, 23, 42, 0.1);

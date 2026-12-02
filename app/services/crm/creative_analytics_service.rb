@@ -4,6 +4,8 @@
 #   overview  → um card por anúncio, com gancho/corpo/CTA, taxas e diagnóstico
 #   detail    → série diária, curva de retenção, quebras e ativos de um anúncio
 #   assets    → ranking de ganchos, corpos e CTAs da conta (criativo dinâmico)
+# 🧭 item 454 (02/12): o overview traz `sem_clique` — quem veio da Meta sem clique
+# gravado (regra nova de origem do item 451), à parte dos números por anúncio.
 class Crm::CreativeAnalyticsService # rubocop:disable Metrics/ClassLength
   RATE_KEYS = %w[hook_rate hold_rate link_ctr conv_rate].freeze
   SORTS = {
@@ -49,11 +51,24 @@ class Crm::CreativeAnalyticsService # rubocop:disable Metrics/ClassLength
       campaigns: campaigns_list, campaign_stats: campaign_stats, formats: formats_count,
       daily: account_daily, prev_daily: account_daily(prev_daily_by_ad), prev_totals: prev_totals_for(rows),
       targets: targets, data_since: data_since,
-      period_days: period_days
+      period_days: period_days, sem_clique: sem_clique
     }
   end
   # rubocop:enable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Metrics/MethodLength
   # rubocop:enable Metrics/AbcSize
+
+  # 🧭 item 454 (02/12): quem veio da Meta SEM clique gravado (mensagem pronta, número
+  # dos anúncios, equipe — Crm::Acquisition::SemClique). Não dá para saber de qual
+  # criativo: fica num cartão à parte, os números por anúncio não mudam. nil = ninguém.
+  def sem_clique
+    finder = Crm::Acquisition::SemClique.new(@account, since_date: @since_date, until_date: @until_date)
+    ids = finder.contact_ids('meta')
+    return nil if ids.empty?
+
+    funnel = Crm::AdFunnel.funnel_row(ids, Crm::AdFunnelSteps.new(@account, ids))
+    funnel.slice(:leads, :booked, :attended, :closed, :surgeries, :revenue)
+          .merge(evidencias: finder.evidencias('meta').transform_keys(&:to_sym))
+  end
 
   # ── Um anúncio a fundo ────────────────────────────────────────────────────
   # 🧭 item 299: a linha do tempo convergente de UM anúncio no período deste serviço

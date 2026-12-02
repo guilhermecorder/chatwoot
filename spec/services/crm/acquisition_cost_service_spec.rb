@@ -98,6 +98,28 @@ RSpec.describe Crm::AcquisitionCostService do
     expect(result[:sources]).to eq('crm' => 1, 'agenda' => 1, 'oftalmofacil' => 2)
   end
 
+  # 🧭 item 454: a regra nova de origem (Crm::Acquisition::Canal) — quem chegou com a
+  # mensagem pronta do anúncio do Google, sem clique gravado, conta no Google
+  it 'item 454: sem clique gravado conta no canal, na campanha "(sem clique gravado)", com as evidências', :aggregate_failures do
+    inbox = create(:inbox, account: account, name: 'GOOGLE')
+    bia = contact('Bia Pronta')
+    conv = create(:conversation, account: account, inbox: inbox, contact: bia)
+    create(:message, account: account, inbox: inbox, conversation: conv, message_type: :incoming, sender: bia,
+                     content: 'Olá! Gostaria de solicitar informações sobre a cirurgia refrativa.')
+    card_done(bia, at: tz.parse('2026-09-12 09:00'), value: 4000)
+
+    by = result[:channels].index_by { |c| c[:key] }
+    expect(by['google']).to include(patients: 2, revenue: 14_000.0, cac: 500.0,
+                                    evidencias: { clique: 1, mensagem: 1, caixa: 0, equipe: 0 })
+    expect(by['google'][:details]).to include({ label: 'mensagem pronta do anúncio (sem clique gravado)', patients: 1 })
+    expect(by['meta'][:evidencias]).to eq(clique: 1, mensagem: 0, caixa: 0, equipe: 0)
+    expect(by['organico'][:evidencias]).to eq(clique: 0, mensagem: 0, caixa: 0, equipe: 0) # Sem origem não entra
+    expect(by['organico'][:details].pluck(:label)).to include('Sem origem: cadastrado pela equipe, sem conversa')
+    expect(result[:campaigns]).to include(a_hash_including(channel: 'google', name: '(sem clique gravado)', spend: 0.0, patients: 1,
+                                                           revenue: 4000.0))
+    expect(result[:people].find { |p| p[:name] == 'Bia Pronta' }).to include(channel: 'google', campaign: '(sem clique gravado)')
+  end
+
   it 'sem gasto da Meta ao vivo usa o espelho diário dos anúncios' do
     stub_service(Crm::MetaInsightsService, { configured: true, error: 'token' })
     expect(result[:spend][:meta]).to include(spend: 3000.0, source: 'espelho')

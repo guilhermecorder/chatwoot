@@ -368,6 +368,35 @@ watch(tab, t => {
 const rows = computed(() => (data.value && data.value.rows) || []);
 const totals = computed(() => (data.value && data.value.totals) || {});
 const averages = computed(() => (data.value && data.value.averages) || {});
+// 454 (02/12): quem veio da Meta sem clique gravado (não dá para saber o
+// criativo). Só aparece com gente dentro.
+const semClique = computed(() => {
+  const s = data.value && data.value.sem_clique;
+  return s && Number(s.leads) > 0 ? s : null;
+});
+// "1 pessoa veio… 1 agendou, 1 operou" × "12 pessoas vieram… 5 agendaram"
+const semCliqueFrase = computed(() => {
+  const s = semClique.value;
+  if (!s) return '';
+  const um = n => Number(n) === 1;
+  const vieram = um(s.leads) ? 'pessoa veio' : 'pessoas vieram';
+  const agendaram = um(s.booked) ? 'agendou' : 'agendaram';
+  const operaram = um(s.surgeries) ? 'operou' : 'operaram';
+  return (
+    `${fmtNum(s.leads)} ${vieram} da Meta sem clique gravado. ` +
+    `${fmtNum(s.booked)} ${agendaram}, ${fmtNum(s.surgeries)} ${operaram}. ` +
+    'Não dá para saber de qual criativo.'
+  );
+});
+const semCliqueEvidencias = computed(() => {
+  const ev = (semClique.value && semClique.value.evidencias) || {};
+  const list = [
+    { key: 'mensagem', label: 'Mensagem pronta' },
+    { key: 'caixa', label: 'Número do anúncio' },
+    { key: 'equipe', label: 'Equipe informou' },
+  ].map(e => ({ ...e, value: Number(ev[e.key]) || 0 }));
+  return list.some(e => e.value > 0) ? list : [];
+});
 const targets = computed(() => (data.value && data.value.targets) || {});
 const prevTotals = computed(
   () => (data.value && data.value.prev_totals) || null
@@ -1000,6 +1029,38 @@ v-if="targets.mode === 'auto'" class="cevico-hero-chip"
                   ver
                 </button>
               </span>
+            </div>
+            <!-- 454: gente da Meta sem clique gravado (sem criativo) -->
+            <div
+              v-if="semClique && !selectedCampaign"
+              class="cv-sub p-4 sm:p-5 mt-5 min-w-0"
+            >
+              <div class="flex items-center gap-2 mb-1">
+                <span class="i-lucide-circle-help text-sm text-n-slate-10" />
+                <p class="text-sm font-bold text-n-slate-12">
+                  Sem anúncio identificado
+                </p>
+              </div>
+              <p class="text-xs text-n-slate-10 leading-relaxed">
+                {{ semCliqueFrase }}
+              </p>
+              <div
+                v-if="semCliqueEvidencias.length"
+                class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3"
+              >
+                <div
+                  v-for="e in semCliqueEvidencias"
+                  :key="e.key"
+                  class="cv-sub px-3.5 py-2.5 min-w-0"
+                >
+                  <p class="text-[10px] text-n-slate-9 leading-tight">
+                    {{ e.label }}
+                  </p>
+                  <p class="text-sm font-bold text-n-slate-12">
+                    {{ fmtNum(e.value) }}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -2235,7 +2296,9 @@ v-if="targets.mode === 'auto'" class="cevico-hero-chip"
                     </td>
                     <td class="py-2 pr-3 whitespace-nowrap">
                       <span
-                        v-if="canEditCreatives && targetForm[def.key] && !isAuto"
+                        v-if="
+                          canEditCreatives && targetForm[def.key] && !isAuto
+                        "
                         class="inline-flex items-center gap-1"
                       >
                         <span class="text-n-slate-9">{{
@@ -2266,7 +2329,9 @@ v-if="targets.mode === 'auto'" class="cevico-hero-chip"
                     </td>
                     <td class="py-2 pr-3 whitespace-nowrap">
                       <span
-                        v-if="canEditCreatives && targetForm[def.key] && !isAuto"
+                        v-if="
+                          canEditCreatives && targetForm[def.key] && !isAuto
+                        "
                         class="inline-flex items-center gap-1"
                       >
                         <span class="text-n-slate-9">{{

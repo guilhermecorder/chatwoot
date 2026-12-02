@@ -1,0 +1,47 @@
+require 'rails_helper'
+
+# 🎧 item 455 — a porta do Dashboard dos Agentes 2.0: o mesmo acesso do Dashboard dos Agentes (relatorios.agentes)
+# e a marca de presença do dia (1º e último acesso) em toda chamada da tela.
+RSpec.describe 'Dashboard dos Agentes 2.0 API', type: :request do
+  let(:account) { create(:account) }
+  let(:admin) { create(:user, account: account, role: :administrator) }
+  let(:agent) { create(:user, account: account, role: :agent) }
+  let(:url) { "/api/v1/accounts/#{account.id}/crm/team_monitor" }
+
+  before do
+    travel_to Time.current.in_time_zone('America/Sao_Paulo').change(hour: 12)
+    Rails.cache.clear
+    CrmSetting.create!(account: account, agenda_config: {})
+  end
+
+  it 'pede login' do
+    get url
+
+    expect(response).to have_http_status(:unauthorized)
+  end
+
+  it 'devolve a equipe do período para quem vê o relatório', :aggregate_failures do
+    get url, params: { preset: 'last7' }, headers: admin.create_new_auth_token, as: :json
+
+    expect(response).to have_http_status(:success)
+    body = response.parsed_body
+    expect(body).to include('period' => 'last7', 'hours' => 'seg a sex, 8h às 17h', 'people' => [])
+    expect(body['team']).to include('messages' => 0, 'moved' => 0)
+    expect(body['days'].size).to eq(7)
+  end
+
+  it 'quem não vê o relatório dos agentes não vê esta tela' do
+    get url, headers: agent.create_new_auth_token, as: :json
+
+    expect(response).to have_http_status(:forbidden)
+  end
+
+  it 'marca a entrada no sistema do dia (uma linha por pessoa por dia)', :aggregate_failures do
+    get url, headers: admin.create_new_auth_token, as: :json
+    get url, headers: admin.create_new_auth_token, as: :json
+
+    days = Crm::UserDay.where(account_id: account.id, user_id: admin.id)
+    expect(days.count).to eq(1)
+    expect(days.first.day).to eq(Time.current.in_time_zone('America/Sao_Paulo').to_date)
+  end
+end

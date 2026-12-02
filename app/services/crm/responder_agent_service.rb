@@ -27,7 +27,7 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
       agendar: {
         type: 'boolean',
         description: 'true SOMENTE quando nome + telefone + dia + hora + unidade estão confirmados pelo paciente e o horário está ' \
-                     'na lista HORÁRIOS DISPONÍVEIS'
+                     'na lista HORÁRIOS DISPONÍVEIS (ou é o horário EXATO da OFERTA DA EQUIPE do contexto)'
       },
       agendamento: {
         type: 'object',
@@ -634,6 +634,7 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
       - Coluna do paciente no CRM: #{card_stage_name || 'sem card (contato novo)'}
       - Consulta futura já marcada: #{future_appointment_text}
       #{attention_lines}
+      #{team_offer_line}
       #{OTHER_PERSON_RULE unless voice?}
       #{"- Motivo da ligação: #{call_objective}\n" if voice?}#{pos_op_context if pos_op?}
       HORÁRIOS DISPONÍVEIS (vagas LIVRES reais das próximas 4 semanas; ofereça no máximo 2 por vez, só destes; para um dia específico fora desta lista use a ferramenta horarios_do_dia — agendamento futuro é liberado):#{slots_note}
@@ -641,6 +642,16 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
 
       #{Crm::AgendaSlots.rules_block(@account)}
     CTX
+  end
+
+  # 🙋 item 453: a equipe ofereceu dia/horário na conversa (lido pelo sistema, Crm::TeamOffer)
+  def team_offer_line
+    return '' if voice?
+
+    Crm::TeamOffer.context_line(@conversation, task_tool: Crm::ResponderTools::TASK_TOOL_KEYS.include?(@agent_key)).to_s
+  rescue StandardError => e
+    Rails.logger.warn "[Crm::ResponderAgent##{@agent_key}] oferta da equipe: #{e.message}"
+    ''
   end
 
   # ── 🔁 23/11 (atendimento sem buraco): avisos de SITUAÇÃO para o modelo ────
@@ -725,7 +736,7 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
       header = if voice?
                  'LIGAÇÃO ATÉ AGORA (PACIENTE = quem está na linha; CLÍNICA = você, falando):'
                else
-                 'CONVERSA ATÉ AGORA (PACIENTE = quem você atende; CLÍNICA = você/equipe):'
+                 'CONVERSA ATÉ AGORA (PACIENTE = quem você atende; CLÍNICA = você ou a equipe; CLÍNICA (equipe, nome) = uma pessoa da equipe):'
                end
       [
         { type: 'text', text: "#{header}\n#{transcript}", cache_control: { type: 'ephemeral' } },
@@ -822,7 +833,7 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
     types = simulated? ? %i[incoming outgoing activity] : %i[incoming outgoing]
     messages = @conversation.messages
                             .where(message_type: types)
-                            .includes(:attachments)
+                            .includes(:attachments, :sender)
                             .reorder(created_at: :desc)
                             .limit(MAX_MESSAGES)
                             .reverse
@@ -836,12 +847,20 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
       text = [body.presence, marks.presence&.join(' ')].compact.join(' ')
       next if text.blank?
 
-      author = m.incoming? ? 'PACIENTE' : 'CLÍNICA'
+      author = m.incoming? ? 'PACIENTE' : clinic_author(m)
       # áudio transcrito/imagem lida podem passar de 600: o corte vale só para o texto digitado
       stamp = m.created_at.in_time_zone('America/Sao_Paulo').strftime('%d/%m %H:%M')
       "[#{stamp}] #{author}: #{text.truncate(marks.any? ? 2400 : 600)}"
     end
     lines.empty? ? nil : lines.join("\n")
+  end
+
+  # 🙋 item 453: a fala de uma PESSOA da equipe vem marcada — a IA sabe que foi a equipe
+  # que ofereceu (e não desmente), em vez de achar que foi ela mesma
+  def clinic_author(message)
+    return 'CLÍNICA' unless Crm::TeamOffer.human?(message)
+
+    "CLÍNICA (equipe, #{message.sender&.name.presence || 'atendimento'})"
   end
 
   def simulated?

@@ -40,6 +40,8 @@ const props = defineProps({
 });
 
 const LIMITE = 6;
+// 454 (02/12): nome da linha de quem veio sem clique gravado (servidor)
+const SEM_CLIQUE = '(sem clique gravado)';
 const criterio = ref(CRITERIOS_CAMPANHA[0].key);
 const mostrarTudo = ref(false);
 const quantas = ref(LIMITE);
@@ -187,6 +189,11 @@ const plural = n => (n === 1 ? 'agendamento' : 'agendamentos');
           <span v-if="c.item.objetivo" class="aq-it-obj">
             <span class="i-lucide-flag" aria-hidden="true" />
             {{ c.item.objetivo }}
+          </span>
+          <!-- 454: a linha de quem veio da fonte sem clique gravado -->
+          <span v-else-if="c.nome === SEM_CLIQUE" class="aq-it-obj">
+            <span class="i-lucide-info" aria-hidden="true" />
+            sem clique: não dá para saber a campanha
           </span>
           <span class="aq-cp-destaque">
             <span class="aq-it-ag">

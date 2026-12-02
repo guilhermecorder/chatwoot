@@ -94,6 +94,18 @@ RSpec.describe Crm::AcquisitionTimelineService do
     expect(stages['Cirurgia Realizada'][:color]).to eq('#10B981')
   end
 
+  # 🧭 item 454: a fonte do lead vem da regra nova de origem (Crm::Acquisition::Canal)
+  it 'item 454: lead sem clique que escreveu primeiro no número do Google conta no Google', :aggregate_failures do
+    cris = create(:contact, account: account, name: 'Cris Sem Clique', created_at: tz.parse('2026-09-05 09:00'))
+    conv = create(:conversation, account: account, inbox: inbox, contact: cris, created_at: tz.parse('2026-09-05 09:01'))
+    create(:message, account: account, inbox: inbox, conversation: conv, message_type: :incoming, sender: cris, content: 'oi, quanto custa?',
+                     created_at: tz.parse('2026-09-05 09:02'))
+    day5 = result[:buckets].index('2026-09-05')
+
+    expect(result[:sources]['google']['leads'][day5]).to eq(1)
+    expect(result[:sources]['organico']['leads'].sum).to eq(0)
+  end
+
   it 'agrupa por semana até 4 meses e por mês acima disso', :aggregate_failures do
     weekly = described_class.new(account: account, since: tz.parse('2026-07-10 00:00'), until_at: until_at).call
     expect(weekly[:period][:unit]).to eq('week')

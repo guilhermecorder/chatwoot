@@ -2115,12 +2115,25 @@ const goTo = async key => {
                     <span
                       v-if="row.team"
                       class="cvg-chip cvg-chip--apoio flex-shrink-0"
-                      title="pacientes cujo 'como chegou' a equipe informou no cadastro (item 362)"
+                      :title="
+                        row.name === '(sem clique gravado)'
+                          ? 'vieram do canal, mas sem clique gravado: não dá para saber a campanha'
+                          : 'pacientes cujo \'como chegou\' a equipe informou no cadastro (item 362)'
+                      "
                     >
-                      equipe
+                      {{
+                        row.name === '(sem clique gravado)'
+                          ? 'sem clique'
+                          : 'equipe'
+                      }}
                     </span>
                   </button>
-                  <p v-if="row.note" class="cvg-legenda pl-1">
+                  <!-- 454: a nota da linha sem clique é longa: quebra na
+                       largura do nome, sem alargar a coluna -->
+                  <p
+                    v-if="row.note"
+                    class="cvg-legenda pl-1 max-w-[380px] whitespace-normal"
+                  >
                     {{ row.note }}
                   </p>
                 </td>

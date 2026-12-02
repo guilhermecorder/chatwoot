@@ -158,7 +158,7 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
   # vaga que ele agendaria é válida (nil quando não agendaria).
   def self.write_shadow_note!(conversation, agent_key, result, trigger_message_id) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
     account = conversation.account
-    slot_valid = result[:agendar] ? new.send(:slot_valid?, account, result[:agendamento]) : nil
+    slot_valid = result[:agendar] ? new.send(:slot_valid?, account, result[:agendamento], conversation) : nil
     shadow = {
       'agent' => agent_key, 'etapa' => result[:etapa], 'mensagens' => Array(result[:mensagens]).first(3),
       'agendar' => result[:agendar] == true, 'agendamento' => (result[:agendamento] || {}),
@@ -690,10 +690,16 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
     return false unless lock_manager.lock(lock_key, 30.seconds)
 
     begin
-      return false unless Crm::AgendaSlots.slot_available?(account, date: date, time: time, unit: ag[:unidade])
+      # 🙋 item 453: fora da lista dos robôs, só passa o horário EXATO que a equipe ofereceu na conversa
+      team = nil
+      unless Crm::AgendaSlots.slot_available?(account, date: date, time: time, unit: ag[:unidade])
+        team = Crm::TeamOffer.authorization(conversation, date: date, time: time, unit: ag[:unidade])
+        return false unless team
+      end
 
       starts_at = Crm::AgendaSlots::TZ.parse("#{date} #{time}")
-      doctor = Crm::AgendaSlots.doctor_at(account, date, time, ag[:unidade]) # item 311: o médico da faixa do horário
+      # item 311: o médico da faixa do horário (no encaixe da equipe, o da faixa que aceitou o encaixe)
+      doctor = team ? team[:doctor] : Crm::AgendaSlots.doctor_at(account, date, time, ag[:unidade])
       requester = conversation.contact
       # 👪 item 346: consulta de OUTRA pessoa → cadastro e card DELA (nunca o de
       # quem conversa); sem telefone próprio, a consulta leva o de quem agendou
@@ -708,7 +714,8 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
                   # 👪 item 431: o número de quem agendou fica na consulta como contato de referência
                   booked_by: (other ? requester : nil), relation: ag[:parentesco],
                   notes: ["Agendado pelo #{agent_name(agent_key)} (WhatsApp)",
-                          other && "👪 #{Crm::PatientLink.summary(requester, patient)}"].compact.join("\n") },
+                          other && "👪 #{Crm::PatientLink.summary(requester, patient)}",
+                          team && Crm::TeamOffer.note_text(team)].compact.join("\n") },
         contact: patient, conversation: conversation, new_only: other && patient.phone_number.blank?
       )
       # a Agenda não gravou (:skipped — conta sem criador, por exemplo): sem
@@ -717,6 +724,7 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
         log_event(account, agent_key, conversation, 'erro', "#{ag[:dia]} #{ag[:hora]} não entrou na Agenda (#{outcome})")
         return false
       end
+      Crm::TeamOffer.consume!(conversation, team) if team
 
       # item 200: etiqueta + card na coluna (a do card do agente ou a da tela Agendamentos)
       effects = Crm::BookingSideEffects.apply(account: account, contact: patient, conversation: conversation,
@@ -731,7 +739,7 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
                  "#{starts_at.strftime('%d/%m/%Y às %H:%M')} " \
                  "(#{Crm::AgendaSlots::UNIT_LABELS[ag[:unidade]] || ag[:unidade]}). " \
                  "[📆 Ver na agenda](/app/accounts/#{account.id}/agenda?date=#{starts_at.strftime('%Y-%m-%d')})" \
-                 "#{" #{effects_text}" if effects_text.present?}"
+                 "#{" #{effects_text}" if effects_text.present?}#{" · #{Crm::TeamOffer.note_text(team)}" if team}"
       )
       true
     ensure
@@ -834,9 +842,12 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
     conversation.messages.where(message_type: :incoming, private: false).maximum(:id)
   end
 
-  def slot_valid?(account, agendamento)
+  # 🙋 item 453: com a conversa, o encaixe autorizado pela equipe também vale (a sombra mede o que o ao vivo faria)
+  def slot_valid?(account, agendamento, conversation = nil)
     ag = (agendamento || {}).symbolize_keys
     date = Date.parse(ag[:dia].to_s)
+    return Crm::TeamOffer.slot_ok?(conversation, date: date, time: ag[:hora].to_s.strip, unit: ag[:unidade]) if conversation
+
     Crm::AgendaSlots.slot_available?(account, date: date, time: ag[:hora].to_s.strip, unit: ag[:unidade])
   rescue ArgumentError, TypeError
     false

@@ -1139,6 +1139,12 @@ class CrmAPI extends ApiClient {
     return axios.get(`${this.url}/agents_dashboard`, { params });
   }
 
+  // 🎧 item 455: Dashboard dos Agentes 2.0 (rotina, resposta, intervalos,
+  // com quem conversou e quem andou no funil, por atendente)
+  getTeamMonitor(params = {}) {
+    return axios.get(`${this.url}/team_monitor`, { params });
+  }
+
   // dashboard da agenda (comparecimento, modalidades, médicos, cirurgias)
   getAgendaDashboard(params = {}) {
     return axios.get(`${this.url}/agenda_dashboard`, { params });

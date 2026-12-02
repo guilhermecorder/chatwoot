@@ -457,6 +457,8 @@ namespace :crm do
     post :save_profiles
   end
   resource :agents_dashboard, only: [:show], controller: 'agents_dashboards'
+  # 🎧 item 455: Dashboard dos Agentes 2.0 (monitoramento a fundo de cada atendente, tecnologia da LIFE)
+  resource :team_monitor, only: [:show], controller: 'team_monitors'
   # Dashboard dos AGENTES DE IA (item 85, só admin)
   resource :ai_dashboard, only: [:show], controller: 'ai_dashboards'
   # 🆚 Comparativo de caixas de entrada (item 413): a turma de cada caixa lado a lado

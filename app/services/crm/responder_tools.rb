@@ -337,27 +337,36 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
     # item 307: retorno e pós-operatório são remarcados nas faixas DELES
     modality = Crm::AgendaSlots.slot_modality(task)
     unless @live
-      free = Crm::AgendaSlots.slot_available?(@account, date: date, time: time, unit: unit, modality: modality)
+      # 🙋 item 453: o encaixe que a equipe ofereceu na conversa também vale
+      free = Crm::TeamOffer.slot_ok?(@conversation, date: date, time: time, unit: unit, modality: modality)
       log_acao('remarcar_consulta', free, "remarcaria #{patient_name(task)} p/ #{label} (simulado#{free ? '' : ', vaga ocupada'})")
       mensagem = free ? 'Em sombra nada foi alterado; a vaga está livre.' : 'Em sombra nada foi alterado; a vaga NÃO está livre — ofereça outra.'
       return { simulado: true, ok: free, mensagem: mensagem }
     end
 
     with_slot_lock(date, time, unit) do
-      next refuse('remarcar_consulta', 'Essa vaga não está mais livre. Ofereça outra de HORÁRIOS DISPONÍVEIS.') unless
-        Crm::AgendaSlots.slot_available?(@account, date: date, time: time, unit: unit, modality: modality)
+      # 🙋 item 453: fora da lista dos robôs, só o horário EXATO que a equipe ofereceu na conversa
+      team = nil
+      unless Crm::AgendaSlots.slot_available?(@account, date: date, time: time, unit: unit, modality: modality)
+        team = Crm::TeamOffer.authorization(@conversation, date: date, time: time, unit: unit, modality: modality)
+        next refuse('remarcar_consulta', 'Essa vaga não está mais livre. Ofereça outra de HORÁRIOS DISPONÍVEIS.') unless team
+      end
 
       starts_at = TZ.parse("#{date} #{time}")
-      doctor = Crm::AgendaSlots.doctor_at(@account, date, time, unit, modality: modality) # item 311
+      doctor = team ? team[:doctor] : Crm::AgendaSlots.doctor_at(@account, date, time, unit, modality: modality) # item 311
+      note = "Remarcada pelo #{agent_name} via WhatsApp (conversa ##{@conversation.display_id}) em #{stamp}"
+      note += "\n#{Crm::TeamOffer.note_text(team)}" if team
       task.update!(
         due_at: starts_at, unit: unit, doctor: doctor.presence || task.doctor,
         rescheduled_count: task.rescheduled_count + 1, status: :todo, canceled_at: nil,
-        description: append_note(task.description, "Remarcada pelo #{agent_name} via WhatsApp (conversa ##{@conversation.display_id}) em #{stamp}")
+        description: append_note(task.description, note)
       )
+      Crm::TeamOffer.consume!(@conversation, team) if team
       Crm::AgentAlert.push(account: @account, kind: 'agente_remarcou', task: task, conversation: @conversation, agent_key: @agent_key)
       effects = side_effects(task, :rescheduled)
-      activity_note!("🔁 #{agent_name} remarcou: #{patient_name(task)} — #{label}. #{agenda_link(starts_at)} #{effects}".strip)
-      log_acao('remarcar_consulta', true, "remarcou #{patient_name(task)} p/ #{label}")
+      team_text = team ? " #{Crm::TeamOffer.note_text(team)}." : ''
+      activity_note!("🔁 #{agent_name} remarcou: #{patient_name(task)} — #{label}.#{team_text} #{agenda_link(starts_at)} #{effects}".strip)
+      log_acao('remarcar_consulta', true, "remarcou #{patient_name(task)} p/ #{label}#{' (encaixe autorizado pela equipe)' if team}")
       { ok: true, consulta: serialize(task.reload) }
     end
   end
@@ -440,6 +449,24 @@ class Crm::ResponderTools # rubocop:disable Metrics/ClassLength
                        'tranquilo da lista HORÁRIOS DISPONÍVEIS. Se o paciente PEDIU este dia (quer antecipar, tem urgência ou ' \
                        'só pode nele), marque num dos horários devolvidos — não negue um dia que tem horário.'
     end
+    add_team_offer(result, date, modality)
+  end
+
+  # 🙋 item 453: a equipe já ofereceu ESTE dia na conversa? A orientação dela vale por cima
+  # do "dia no limite" (exato = marcar nesse horário; vago = a equipe confirma o horário)
+  def add_team_offer(result, date, modality) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    offer = Crm::TeamOffer.latest(@conversation)
+    return result unless offer&.dates&.include?(date) && !Crm::TeamOffer.used?(@conversation, offer)
+
+    slots = offer.exact? ? Crm::TeamOffer.open_slots(@conversation, offer, modality: modality).select { |s| s[:date] == date } : []
+    if slots.any?
+      result[:encaixe_da_equipe] = slots.map { |s| { hora: s[:time], unidade: unit_label(s[:unit]), unidade_chave: s[:unit], medico: s[:doctor] } }
+      result[:aviso] = "A EQUIPE (#{offer.author}) ofereceu este dia na conversa: os horários de encaixe_da_equipe são ENCAIXE " \
+                       'AUTORIZADO PELA EQUIPE. Se o paciente aceitar, marque neles (mesmo fora da lista); nunca diga que não dá.'
+    else
+      result[:aviso] = Crm::TeamOffer.vague_guidance(offer, task_tool: TASK_TOOL_KEYS.include?(@agent_key), exact_blocked: offer.exact?)
+    end
+    log_acao('horarios_do_dia', true, "oferta da equipe neste dia (#{slots.any? ? 'horário exato' : 'sem horário exato'})")
     result
   end
 

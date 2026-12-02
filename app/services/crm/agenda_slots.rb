@@ -1032,6 +1032,41 @@ module Crm::AgendaSlots # rubocop:disable Metrics/ModuleLength
     free_slots_on(account, date, unit: unit.presence, modality: modality).any? { |s| s[:time] == time }
   end
 
+  # 🙋 item 453: ENCAIXE AUTORIZADO PELA EQUIPE (Crm::TeamOffer). A equipe ofereceu
+  # este dia e horário ao paciente na conversa: vale MESMO com a régua dos robôs cheia
+  # (teto por hora, 1 a cada 15 min, espaçamento, carga). Continua valendo tudo o que
+  # é "não" de verdade: horário passado ou além do horizonte, dia fechado, médico ou
+  # unidade fechados, cadeado do horário, faixa reservada a outro tipo (já fora das
+  # faixas deste tipo), fora do horário do médico. Margem: até 2 no mesmo horário da
+  # grade (o 3º só a equipe pela tela); faixa SEM ENCAIXE (item 415) segue 1 por horário.
+  # Devolve o médico da faixa (nil = não dá).
+  TEAM_MAX_SAME_SLOT = 2
+
+  def team_slot(account, date:, time:, unit:, modality: AI_MODALITY) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    day = date.to_date
+    time = time.to_s.strip
+    return nil unless time.match?(/\A\d{2}:\d{2}\z/) && %w[tatuape paulista].include?(unit.to_s)
+    return nil if day > TZ.now.to_date + MAX_FUTURE_DAYS
+
+    ctx = slot_context(account, day, day, modality: modality)
+    return nil if TZ.parse("#{day} #{time}") <= ctx[:now] || ctx[:blocked_days].include?(day.to_s)
+
+    minute = hm_to_min(time)
+    win = windows_on(ctx, day).find do |w|
+      w['unit'] == unit.to_s && minute >= hm_to_min(w['start']) && minute < hm_to_min(w['end']) &&
+        !window_blocked?(ctx, day, w) && !slot_locked?(ctx, day, time, w) && team_room?(ctx, day, w, time)
+    end
+    return nil if win.nil? || closed_on?(account, day, unit: unit, doctor: win['doctor'])
+
+    win['doctor']
+  end
+
+  # cabe mais um neste horário? (os da grade + o paciente do OftalmoFácil, se houver)
+  def team_room?(ctx, day, win, hhmm)
+    taken = lane_count(ctx, day, win, hhmm) + (hub_overlap?(ctx, day, hhmm, win) ? 1 : 0)
+    taken < (solo?(win) ? 1 : TEAM_MAX_SAME_SLOT)
+  end
+
   # 🩺 item 311 (02/10, "a IA está agendando terça o dia todo com o Dr. Henrique;
   # à tarde a agenda é da Dra. Roberta"): o médico da consulta é o da FAIXA que
   # cobre o horário. Antes cada agente pegava a 1ª faixa do dia naquela unidade —

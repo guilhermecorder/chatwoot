@@ -179,6 +179,7 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
     'crm/traffic_reports' => { node: 'relatorios.funil_trafego', view: %w[show] },
     'crm/doctors_dashboards' => { node: 'relatorios.medicos', view: %w[show] },
     'crm/agents_dashboards' => { node: 'relatorios.agentes', view: %w[show] },
+    'crm/team_monitors' => { node: 'relatorios.agentes', view: %w[show] }, # 🎧 item 455
     'crm/agenda_dashboards' => { node: 'relatorios.agenda', view: %w[show] },
     'crm/ads_reports' => { node: 'relatorios.anuncios', view: %w[show backfill] },
     'crm/google_dashboards' => { node: 'relatorios.google', view: %w[show] },

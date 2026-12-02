@@ -229,13 +229,41 @@ const channelBars = computed(() =>
     }))
 );
 
+// 454 (02/12): como o paciente foi reconhecido no canal, em quadradinhos.
+// Só aparece se o servidor mandar `evidencias` com algum número.
+const EVIDENCIAS = [
+  { key: 'clique', label: 'Clique gravado' },
+  { key: 'mensagem', label: 'Mensagem pronta' },
+  { key: 'caixa', label: 'Número do anúncio' },
+  { key: 'equipe', label: 'Equipe informou' },
+];
+const evidenciasOf = c => {
+  const ev = c?.evidencias;
+  if (!ev) return [];
+  const list = EVIDENCIAS.map(e => ({ ...e, value: Number(ev[e.key]) || 0 }));
+  return list.some(e => e.value > 0) ? list : [];
+};
+
 // ── campanhas ──
+// 454: quem veio do canal sem clique gravado cai nesta "campanha" (sem gasto).
+const NO_CLICK_CAMPAIGN = '(sem clique gravado)';
+const NO_CLICK_NOTE =
+  'vieram do canal, mas sem clique gravado: não dá para saber a campanha';
+const isNoClick = c => c?.name === NO_CLICK_CAMPAIGN;
+// Na lista de pacientes, o nome genérico da campanha esconde o detalhe útil
+// (mensagem pronta, número do anúncio, equipe): nesses casos mostra o detalhe.
+const personOrigin = p =>
+  p.campaign === NO_CLICK_CAMPAIGN || p.campaign === '(informado pela equipe)'
+    ? p.detail || p.campaign
+    : p.campaign || p.detail;
 const campaigns = computed(() => data.value?.campaigns || []);
 const campaignBars = computed(() =>
   campaigns.value.map((c, i) => ({
     key: `${c.channel}-${c.name}`,
     label: c.name,
-    sub: `${c.channel === 'google' ? 'Google' : 'Meta'} · ${money(c.spend, 0)} · ${fmtNum(c.patients)} paciente(s) · retorno ${roasFmt(c.roas)}`,
+    sub: isNoClick(c)
+      ? `${c.channel === 'google' ? 'Google' : 'Meta'} · ${fmtNum(c.patients)} paciente(s) · ${NO_CLICK_NOTE}`
+      : `${c.channel === 'google' ? 'Google' : 'Meta'} · ${money(c.spend, 0)} · ${fmtNum(c.patients)} paciente(s) · retorno ${roasFmt(c.roas)}`,
     values: [c.cac || 0],
     color: CHANNEL_COLORS[c.channel] || blockFamily('campanhas')[i % 4],
   }))
@@ -660,7 +688,9 @@ const partner = computed(() => data.value?.partner || {});
       <!-- ══ OS DOIS CACs ══ -->
       <div class="cv-block p-5 sm:p-6 mb-4" :style="blockVars('cac')">
         <div class="flex items-center gap-2 mb-1 flex-wrap">
-          <span class="cv-icon"><span class="i-lucide-piggy-bank text-base"/></span>
+          <span class="cv-icon"
+            ><span class="i-lucide-piggy-bank text-base"
+          /></span>
           <h2 class="text-sm font-bold text-n-slate-12">Os dois CACs</h2>
           <span v-if="usd.mode === 'manual'" class="cv-chip cv-amber ml-auto">
             🧪 simulação com dólar a R$
@@ -850,8 +880,9 @@ const partner = computed(() => data.value?.partner || {});
           <b class="text-n-slate-11">De onde vem:</b> gasto da Meta = foto
           diária dos anúncios (mesma base do Agente de Campanhas); gasto do
           Google = GA4 por campanha e dia; lead novo = contato novo das caixas
-          de captação, fonte pelo primeiro carimbo (anúncio → WhatsApp ou
-          página); agendamento = primeira entrada na coluna de agendamento ou
+          de captação, origem pela ordem: clique gravado no anúncio, mensagem
+          pronta do anúncio, número em que a pessoa escreveu primeiro, marcação
+          da equipe; agendamento = primeira entrada na coluna de agendamento ou
           consulta na Agenda; cirurgia fechada = primeira entrada em "Cirurgia
           Agendada", cirurgia na Agenda ou no Oftalmofácil. Pacientes de
           parceiro ficam fora.
@@ -950,7 +981,9 @@ const partner = computed(() => data.value?.partner || {});
       <!-- ══ DE ONDE VEM O GASTO ══ -->
       <div class="cv-block p-5 sm:p-6 mb-4" :style="blockVars('gasto')">
         <div class="flex items-center gap-2 mb-1">
-          <span class="cv-icon"><span class="i-lucide-wallet text-base"/></span>
+          <span class="cv-icon"
+            ><span class="i-lucide-wallet text-base"
+          /></span>
           <h2 class="text-sm font-bold text-n-slate-12">De onde vem o gasto</h2>
           <span class="text-[11px] text-n-slate-9 ml-auto">{{ usdLabel }}</span>
         </div>
@@ -1002,13 +1035,16 @@ const partner = computed(() => data.value?.partner || {});
       <!-- ══ POR CANAL ══ -->
       <div class="cv-block p-5 sm:p-6 mb-4" :style="blockVars('canais')">
         <div class="flex items-center gap-2 mb-1">
-          <span class="cv-icon"><span class="i-lucide-git-fork text-base"/></span>
+          <span class="cv-icon"
+            ><span class="i-lucide-git-fork text-base"
+          /></span>
           <h2 class="text-sm font-bold text-n-slate-12">Por canal</h2>
         </div>
         <p class="text-[11px] text-n-slate-9 mb-4">
-          o canal é o primeiro carimbo do paciente: clique no anúncio que abre o
-          WhatsApp, ou a landing page (utm/gclid). Sem carimbo = orgânico /
-          indicação. O CAC por canal é só com anúncio.
+          de onde o paciente veio, nesta ordem: clique gravado no anúncio →
+          mensagem pronta do anúncio → número em que escreveu primeiro →
+          marcação da equipe. Sem nada disso = orgânico, com o motivo. O CAC por
+          canal é só com anúncio.
         </p>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
           <div v-for="c in channels" :key="c.key" class="cv-sub p-4">
@@ -1067,9 +1103,32 @@ const partner = computed(() => data.value?.partner || {});
                 :key="d.label"
                 class="text-[10px] text-n-slate-10 flex justify-between gap-2"
               >
-                <span class="truncate">{{ d.label }}</span>
+                <span class="truncate" :title="d.label">{{ d.label }}</span>
                 <b class="text-n-slate-11">{{ fmtNum(d.patients) }}</b>
               </p>
+            </div>
+            <div
+              v-if="evidenciasOf(c).length"
+              class="mt-3 pt-3"
+              style="border-top: 1px solid rgb(var(--cv-rgb) / 0.16)"
+            >
+              <p class="text-[10px] text-n-slate-9 mb-1.5">
+                como os pacientes foram reconhecidos
+              </p>
+              <div class="grid grid-cols-2 gap-2">
+                <div
+                  v-for="e in evidenciasOf(c)"
+                  :key="e.key"
+                  class="cv-sub px-3 py-2.5 min-w-0"
+                >
+                  <p class="text-[10px] text-n-slate-9 leading-tight">
+                    {{ e.label }}
+                  </p>
+                  <p class="text-sm font-bold text-n-slate-12">
+                    {{ fmtNum(e.value) }}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1086,7 +1145,9 @@ const partner = computed(() => data.value?.partner || {});
       <!-- ══ POR CAMPANHA ══ -->
       <div class="cv-block p-5 sm:p-6 mb-4" :style="blockVars('campanhas')">
         <div class="flex items-center gap-2 mb-1">
-          <span class="cv-icon"><span class="i-lucide-megaphone text-base"/></span>
+          <span class="cv-icon"
+            ><span class="i-lucide-megaphone text-base"
+          /></span>
           <h2 class="text-sm font-bold text-n-slate-12">Por campanha</h2>
           <div class="ml-auto flex items-center gap-1">
             <button
@@ -1108,7 +1169,8 @@ const partner = computed(() => data.value?.partner || {});
         <p class="text-[11px] text-n-slate-9 mb-4">
           Meta: gasto do espelho diário de cada anúncio, somado pela campanha ·
           Google: gasto por nome de campanha no GA4, cruzado com o utm_campaign
-          da landing page. Barra = CAC da campanha.
+          da landing page. Barra = CAC da campanha. "(sem clique gravado)" =
+          vieram do canal, mas sem clique gravado: não dá para saber a campanha.
         </p>
         <HBars
           v-if="campaignView === 'list'"
@@ -1137,6 +1199,12 @@ const partner = computed(() => data.value?.partner || {});
                 {{ c.name }}
               </p>
             </div>
+            <p
+              v-if="isNoClick(c)"
+              class="text-[11px] text-n-slate-9 leading-snug -mt-1 mb-2"
+            >
+              {{ NO_CLICK_NOTE }}
+            </p>
             <div class="grid grid-cols-3 gap-2 text-xs">
               <div>
                 <p class="text-[10px] text-n-slate-9">CAC</p>
@@ -1180,7 +1248,9 @@ const partner = computed(() => data.value?.partner || {});
       <!-- ══ MÊS A MÊS ══ -->
       <div class="cv-block p-5 sm:p-6 mb-4" :style="blockVars('meses')">
         <div class="flex items-center gap-2 mb-1">
-          <span class="cv-icon"><span class="i-lucide-activity text-base"/></span>
+          <span class="cv-icon"
+            ><span class="i-lucide-activity text-base"
+          /></span>
           <h2 class="text-sm font-bold text-n-slate-12">Mês a mês</h2>
         </div>
         <template v-if="monthly.length">
@@ -1294,7 +1364,8 @@ const partner = computed(() => data.value?.partner || {});
                     v-if="contactHref(p.contact_id)"
                     :href="contactHref(p.contact_id)"
                     class="hover:underline"
-                    >{{ p.name }}</a>
+                    >{{ p.name }}</a
+                  >
                   <span v-else>{{ p.name }}</span>
                 </td>
                 <td class="py-1.5 pr-3 text-n-slate-11 whitespace-nowrap">
@@ -1316,7 +1387,7 @@ const partner = computed(() => data.value?.partner || {});
                   </span>
                 </td>
                 <td class="py-1.5 pr-3 text-n-slate-10 max-w-[18rem] truncate">
-                  {{ p.campaign || p.detail }}
+                  {{ personOrigin(p) }}
                 </td>
                 <td class="py-1.5 text-right text-n-slate-11">
                   {{ p.revenue ? moneyShort(p.revenue) : '—' }}
@@ -1342,13 +1413,14 @@ const partner = computed(() => data.value?.partner || {});
                 v-if="contactHref(p.contact_id)"
                 :href="contactHref(p.contact_id)"
                 class="text-sm font-bold text-n-slate-12 truncate hover:underline"
-                >{{ p.name }}</a>
+                >{{ p.name }}</a
+              >
               <span v-else class="text-sm font-bold text-n-slate-12 truncate">{{
                 p.name
               }}</span>
             </div>
             <p class="text-[11px] text-n-slate-10 truncate">
-              {{ p.campaign || p.detail }}
+              {{ personOrigin(p) }}
             </p>
             <p class="text-[11px] text-n-slate-9">
               1ª cirurgia {{ dateBR(p.date)
@@ -1363,7 +1435,9 @@ const partner = computed(() => data.value?.partner || {});
       <!-- ══ OFTALMOFÁCIL (parceiros) — fora do CAC ══ -->
       <div class="cv-block p-5 sm:p-6 mb-4" :style="blockVars('parceiros')">
         <div class="flex items-center gap-2 mb-1">
-          <span class="cv-icon"><span class="i-lucide-handshake text-base"/></span>
+          <span class="cv-icon"
+            ><span class="i-lucide-handshake text-base"
+          /></span>
           <h2 class="text-sm font-bold text-n-slate-12">
             Oftalmofácil (parceiros) — fora do CAC
           </h2>

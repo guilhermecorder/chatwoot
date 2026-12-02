@@ -704,6 +704,7 @@ const MENU_LAYOUT = [
       'Reports > Campaigns Dashboard', // o que empurra as etapas
       'Reports > Agenda Dashboard', // consulta marcada → compareceu
       'Reports > Doctors Dashboard', // consulta → indicação → fechou
+      'Reports > Agents Dashboard 2', // 🎧 item 455: a equipe a fundo
       'Reports > Agents Dashboard', // a equipe no processo
       'Reports > Calls Dashboard',
       'Reports > WhatsApp Health', // o canal está saudável?
@@ -822,6 +823,7 @@ const TILE_COLORS = {
   'Agenda Dashboard': '#ff3b30',
   'Doctors Dashboard': '#5ac8fa',
   'Agents Dashboard': '#ff2d55',
+  'Agents Dashboard 2': '#ff2d55',
   'Calls Dashboard': '#30d158',
   'WhatsApp Health': '#64d2ff',
   'WhatsApp Spend': '#25d366',
@@ -1386,6 +1388,13 @@ const menuItems = computed(() => {
             icon: 'i-lucide-stethoscope',
             label: 'Dashboard dos Médicos',
             route: 'doctors_reports',
+          },
+          {
+            // 🎧 item 455: o monitoramento a fundo de cada atendente
+            name: 'Agents Dashboard 2',
+            icon: 'i-lucide-user-round-search',
+            label: 'Dashboard dos Agentes 2.0',
+            route: 'agents2_dashboard_reports',
           },
           {
             name: 'Agents Dashboard',

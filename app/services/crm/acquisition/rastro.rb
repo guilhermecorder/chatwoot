@@ -20,7 +20,10 @@
 #   5. Sem origem (`outros`) com o motivo
 # Só leitura, em lote: 1 consulta para o "como chegou" da equipe, 1 para a 1ª
 # conversa e 1 para a 1ª mensagem — e só de quem NÃO tem clique. O
-# Crm::AcquisitionChannel não muda (Financeiro & CAC e Criativos usam).
+# Crm::AcquisitionChannel não muda (é o 1º toque do clique, lido aqui).
+# 🧭 item 454 (02/12): o Financeiro & CAC, a linha do tempo de custo, o Agente de
+# Campanhas e a Central de Criativos também passam por esta regra, pelo adaptador
+# Crm::Acquisition::Canal (3 canais) e pelo Crm::Acquisition::SemClique.
 class Crm::Acquisition::Rastro
   FONTES = Crm::Acquisition::Fontes
   CAIXAS = Crm::Acquisition::Caixas

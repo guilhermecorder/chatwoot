@@ -9,7 +9,9 @@
 #                   Agente de Campanhas e dos Criativos)
 #   gasto Google  = foto diária por campanha (cevico_campaign_days, GA4)
 #   lead novo     = contato novo do universo oficial (Crm::LeadsUniverse),
-#                   fonte pelo 1º carimbo (Crm::AcquisitionChannel)
+#                   fonte pela regra nova de origem (🧭 item 454, 02/12:
+#                   Crm::Acquisition::Canal — clique → mensagem pronta do
+#                   anúncio → caixa da 1ª conversa → equipe; antes só o clique)
 #   agendamento   = 1ª vez que o paciente entrou na coluna de agendamento
 #                   (ou além) OU teve consulta marcada na Agenda
 #   cirurgia      = 1ª vez em "Cirurgia Agendada" (ou além) OU cirurgia na
@@ -187,12 +189,13 @@ class Crm::AcquisitionTimelineService
   end
 
   # { contact_id => 'google' | 'meta' | 'organico' } de todo mundo que aparece
+  # (🧭 item 454: pela regra nova de origem, Crm::Acquisition::Canal)
   def channel_of
     @channel_of ||= begin
       ids = (lead_rows.map(&:first) + first_booked.keys + first_closed.keys).uniq
-      classifier = Crm::AcquisitionChannel.new(@account)
+      canal = Crm::Acquisition::Canal.new(@account)
       ids.each_slice(2000).with_object({}) do |slice, acc|
-        classifier.for_contacts(slice).each { |cid, r| acc[cid] = r.channel }
+        canal.for_contacts(slice).each { |cid, r| acc[cid] = r.channel }
       end
     end
   end

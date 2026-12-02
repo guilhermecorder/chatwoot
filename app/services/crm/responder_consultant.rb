@@ -197,7 +197,9 @@ class Crm::ResponderConsultant # rubocop:disable Metrics/ClassLength
 
   def slot_valid?(booking)
     data = (booking || {}).to_h.symbolize_keys
-    Crm::AgendaSlots.slot_available?(@account, date: Date.parse(data[:dia].to_s), time: data[:hora].to_s.strip, unit: data[:unidade])
+    # 🙋 item 453: o encaixe autorizado pela equipe na conversa também é vaga válida
+    Crm::TeamOffer.slot_ok?(@conversation, date: Date.parse(data[:dia].to_s), time: data[:hora].to_s.strip,
+                                           unit: data[:unidade], account: @account)
   rescue ArgumentError, TypeError
     false
   end
