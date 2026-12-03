@@ -182,6 +182,7 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
     'crm/scheduling_watches' => { node: 'crm.agendamentos', view: %w[show mark] },
     'crm/appointment_alerts' => { node: 'agenda.notificacoes', view: %w[index count] }, # 🔔 item 346
     'crm/surgery_indications' => { node: 'agenda.indicacoes', view: %w[index message message_models] }, # 🎯 itens 402/410
+    'crm/satisfaction_surveys' => { node: 'agenda.pesquisa', view: %w[show preview] }, # 📊 item 459
     'crm/sources' => { node: 'crm.fontes' },
     # ── Agenda / pacientes ──
     'crm/patients' => { node: 'pacientes', view: %w[show search phone_owner] }, # 🔎 item 346: a busca só lê

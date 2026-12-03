@@ -123,6 +123,12 @@
       levels: [view, edit]
       default: inherit
       segment: clinica
+    - key: pesquisa
+      label: Pesquisa de satisfação
+      hint: "ver = quem operou e a nota de cada um; editar = envia a pesquisa (NPS) pelo WhatsApp"
+      levels: [view, edit]
+      default: inherit
+      segment: clinica
     - key: bloqueios
       label: Fechar e reabrir dias
       hint: bloquear um dia, uma unidade ou um profissional

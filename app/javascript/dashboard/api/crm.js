@@ -611,6 +611,21 @@ class CrmAPI extends ApiClient {
     return axios.post(`${this.url}/surgery_indications/request_model`, payload);
   }
 
+  // 📊 item 459: Pesquisa de satisfação (NPS) enviada à mão
+  satisfactionSurveys(params) {
+    return axios.get(`${this.url}/satisfaction_survey`, { params });
+  }
+
+  satisfactionSurveyPreview(key) {
+    return axios.get(`${this.url}/satisfaction_survey/preview`, {
+      params: { key },
+    });
+  }
+
+  sendSatisfactionSurvey(payload) {
+    return axios.post(`${this.url}/satisfaction_survey/deliver`, payload);
+  }
+
   // item 277: quem entrou na coluna Agendamento de Consulta (caixa de origem, como foi, lista)
   appointmentsStageEntries(params) {
     return axios.get(`${this.url}/appointments/stage_entries`, { params });

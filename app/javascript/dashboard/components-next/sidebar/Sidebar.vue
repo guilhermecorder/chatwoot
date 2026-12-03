@@ -439,6 +439,7 @@ const FEATURE_BY_ITEM_NAME = {
   'Cevico Appointments': 'appointments',
   'Cevico Oftalmofacil': 'oftalmofacil',
   'Cevico Surgery Indications': 'indicacoes',
+  'Cevico Satisfaction Survey': 'pesquisa_satisfacao',
   Academy: 'academy',
   Settings: 'settings',
   Goals: 'goals',
@@ -490,6 +491,7 @@ const DEFAULT_MENU_ORDER = [
   'Agenda',
   'Cevico Appointments',
   'Cevico Surgery Indications',
+  'Cevico Satisfaction Survey', // 📊 item 459
   'Cevico Appointment Alerts',
   'Cevico Oftalmofacil',
   'Cevico Pages',
@@ -509,6 +511,7 @@ const AGENT_MENU_ORDER = [
   'Agenda',
   'Cevico Appointments',
   'Cevico Surgery Indications',
+  'Cevico Satisfaction Survey', // 📊 item 459
   'Cevico Appointment Alerts',
   'Cevico Oftalmofacil',
   'Goals',
@@ -656,6 +659,7 @@ const MENU_LAYOUT = [
       'Agenda',
       'Cevico Appointments',
       'Cevico Surgery Indications',
+      'Cevico Satisfaction Survey', // 📊 item 459
       'Cevico Appointment Alerts',
       'Cevico Oftalmofacil',
       'Canned',
@@ -792,6 +796,7 @@ const TILE_COLORS = {
   Agenda: '#ff3b30',
   'Cevico Appointments': '#0a84ff',
   'Cevico Surgery Indications': '#bf5af2', // 🎯 item 402
+  'Cevico Satisfaction Survey': '#30d158', // 📊 item 459
   'Cevico Appointment Alerts': '#ff9f0a', // 🔔 item 346: âmbar = conferir
   'Cevico Oftalmofacil': '#64d2ff',
   Tasks: '#ff9500',
@@ -1642,6 +1647,13 @@ const menuItems = computed(() => {
       label: 'Indicações cirúrgicas',
       icon: 'i-lucide-target',
       to: accountScopedRoute('crm_surgery_indications'),
+    },
+    // 📊 item 459: Pesquisa de satisfação — o NPS enviado à mão, um toque por paciente
+    {
+      name: 'Cevico Satisfaction Survey',
+      label: 'Pesquisa de satisfação',
+      icon: 'i-lucide-smile-plus',
+      to: accountScopedRoute('crm_satisfaction_survey'),
     },
     // 🔔 item 346: Notificações sobre agendamentos — cadastros e consultas
     // com dados que não batem (o número = quantos esperam conferência)

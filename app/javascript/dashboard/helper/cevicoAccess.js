@@ -32,6 +32,7 @@ export const ROUTE_NODES = {
   crm_appointments: 'crm.agendamentos',
   crm_appointment_alerts: 'agenda.notificacoes',
   crm_surgery_indications: 'agenda.indicacoes',
+  crm_satisfaction_survey: 'agenda.pesquisa', // 📊 item 459
   crm_oftalmofacil: 'pacientes.oftalmofacil',
   cevico_conversas2: 'conversas', // ✨ item 439: mesmo nó das Conversas
   crm_campaigns: 'automacoes.campanhas',
@@ -105,6 +106,7 @@ export const MENU_NODES = {
   'Cevico Appointments': 'crm.agendamentos',
   'Cevico Appointment Alerts': 'agenda.notificacoes',
   'Cevico Surgery Indications': 'agenda.indicacoes',
+  'Cevico Satisfaction Survey': 'agenda.pesquisa', // 📊 item 459
   'Cevico Oftalmofacil': 'pacientes.oftalmofacil',
   Canned: 'respostas',
   Tasks: 'tarefas',

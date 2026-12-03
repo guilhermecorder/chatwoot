@@ -554,6 +554,11 @@ namespace :crm do
       post :send_message
     end
   end
+  # 📊 item 459: Pesquisa de satisfação (NPS) enviada à mão
+  resource :satisfaction_survey, only: [:show] do
+    get :preview
+    post :deliver
+  end
   # 🌪️ item 271: funil de aquisição por turma + da porta pra dentro (Gestor)
   get 'funnels/acquisition', to: 'funnels#acquisition'
   get 'funnels/clinic', to: 'funnels#clinic'

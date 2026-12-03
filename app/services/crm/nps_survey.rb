@@ -341,6 +341,14 @@ class Crm::NpsSurvey # rubocop:disable Metrics/ClassLength
     nil
   end
 
+  # 📊 item 459: a mesma cerca do silêncio serve ao envio à mão (tela Pesquisa de satisfação)
+  def self.quiet?(contact)
+    return true if Crm::AiBlock.blocked?(contact)
+
+    quiet = QUIET_LABELS + Crm::StopSignals.robot_stop_labels(contact.account)
+    contact.label_list.any? { |l| quiet.include?(l) || l.start_with?('perda_') }
+  end
+
   # pesquisa recente (enviada nos últimos REPLY_WINDOW) — o Pós-operatório atende
   def self.recent?(contact)
     at = (contact&.additional_attributes || {}).dig(MARK_KEY, 'pending_at')
@@ -494,10 +502,7 @@ class Crm::NpsSurvey # rubocop:disable Metrics/ClassLength
   # nao_perturbe / perda_* + sinais de quem não quer receber com a chavinha ligada (16/10)
   # 🛑 item 428: IA desligada DE VEZ também cala a pesquisa, o obrigado e os lembretes dela
   def quiet_contact?(contact)
-    return true if Crm::AiBlock.blocked?(contact)
-
-    quiet = QUIET_LABELS + Crm::StopSignals.robot_stop_labels(contact.account)
-    contact.label_list.any? { |l| quiet.include?(l) || l.start_with?('perda_') }
+    self.class.quiet?(contact)
   end
 
   def reminder_blocked?(contact, since)

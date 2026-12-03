@@ -8,6 +8,7 @@ import CrmCalls from './CrmCalls.vue';
 import CrmAppointments from './CrmAppointments.vue';
 import AppointmentAlerts from './AppointmentAlerts.vue';
 import SurgeryIndications from './SurgeryIndications.vue';
+import SatisfactionSurvey from './SatisfactionSurvey.vue';
 import OftalmofacilHub from './OftalmofacilHub.vue';
 import CrmCampaignsDashboard from './CrmCampaignsDashboard.vue';
 import CrmForms from './CrmForms.vue';
@@ -50,6 +51,13 @@ export default {
       name: 'crm_surgery_indications',
       meta: { permissions: ['administrator', 'agent'] },
       component: SurgeryIndications,
+    },
+    // 📊 item 459: Pesquisa de satisfação (NPS enviado à mão)
+    {
+      path: frontendURL('accounts/:accountId/crm/pesquisa-satisfacao'),
+      name: 'crm_satisfaction_survey',
+      meta: { permissions: ['administrator', 'agent'] },
+      component: SatisfactionSurvey,
     },
     // 🔔 item 346: Notificações sobre agendamentos (divergências para conferir)
     {
