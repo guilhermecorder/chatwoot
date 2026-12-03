@@ -4,7 +4,7 @@
 class Api::V1::Accounts::Crm::ReactivationPlansController < Api::V1::Accounts::BaseController
   include Crm::AccessControl
 
-  before_action -> { require_access('crm.campanhas', :edit) }, only: %i[update activate pause run_now send_batch]
+  before_action -> { require_access('automacoes.campanhas', :edit) }, only: %i[update activate pause run_now send_batch]
   before_action :mother, only: %i[activate pause run_now send_batch preview_next queue batches]
 
   def show

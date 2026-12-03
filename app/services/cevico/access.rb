@@ -23,6 +23,8 @@
 class Cevico::Access
   LEVELS = Cevico::AccessCatalog::LEVELS
   RANK = Cevico::AccessCatalog::LEVEL_RANK
+  # nós que a conversão do modelo antigo não concede mais (item 458)
+  LEGACY_DROPPED = %w[metas].freeze
 
   attr_reader :account, :user, :perms, :company
 
@@ -77,11 +79,11 @@ class Cevico::Access
   end
 
   def own_tree
-    (perms.dig('tree', uid) || {}).to_h
+    Cevico::AccessCatalog.canonical_tree(perms.dig('tree', uid))
   end
 
   def role_tree
-    (role&.dig('tree') || {}).to_h
+    Cevico::AccessCatalog.canonical_tree(role&.dig('tree'))
   end
 
   # marcação própria vence a do papel; sem nada no modelo novo, lê o legado
@@ -99,7 +101,7 @@ class Cevico::Access
 
   # ── o nível efetivo ────────────────────────────────────────────────────
   def level(key) # rubocop:disable Metrics/CyclomaticComplexity
-    key = key.to_s
+    key = Cevico::AccessCatalog.canonical(key)
     return 'none' unless Cevico::AccessCatalog.exist?(key) && visible?(key)
     return 'none' if third_party? # 🚪 item 420: terceiro não tem nada do catálogo
     return 'edit' if admin? # admin faz tudo, até nos nós "só ver" (ações de sincronizar etc.)
@@ -155,7 +157,7 @@ class Cevico::Access
   end
 
   # tudo que o ADMIN precisa para a tela Acessos (todas as pessoas)
-  def self.admin_payload(account) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+  def self.admin_payload(account) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength, Metrics/CyclomaticComplexity
     perms = perms_for(account)
     company = Cevico::Company.for(account)
     users = team_account_users(account).map do |au|
@@ -169,14 +171,15 @@ class Cevico::Access
         role_id: perms.dig('role_by_user', uid).to_s.presence,
         # quem ainda está no modelo antigo aparece com as concessões CONVERTIDAS
         # como marcação própria — ao salvar, nada do que tinha se perde
-        tree: access.configured_new_model? ? (perms.dig('tree', uid) || {}).to_h : access.legacy_tree,
+        tree: access.configured_new_model? ? access.own_tree : access.legacy_tree,
         legacy: !access.configured_new_model? && access.legacy_data?,
         effective: access.effective,
         units: Array(perms.dig('units', uid)).map(&:to_s)
       }
     end
     {
-      roles: Array(perms['roles']),
+      # 🧹 item 458: papéis com as chaves novas (nó que mudou de lugar)
+      roles: Array(perms['roles']).map { |r| r.merge('tree' => Cevico::AccessCatalog.canonical_tree(r['tree'])) },
       users: users,
       catalog: Cevico::AccessCatalog.tree_for(company),
       units: company.units,
@@ -203,6 +206,10 @@ class Cevico::Access
     out = {}
     menu = perms.dig('menu', uid) || (Cevico::AccessCatalog::LEGACY_DAY_DEFAULT - Array(perms[uid]).map(&:to_s))
     Cevico::AccessCatalog::LEGACY_DAY_ITEMS.each do |item, node|
+      # 🧹 item 458 (03/12): o menu antigo dava Metas = editar a todo mundo
+      # (estava no padrão do dia a dia); agora Metas só com marcação no modelo novo
+      next if LEGACY_DROPPED.include?(node)
+
       out[node] = menu.include?(item) ? Cevico::AccessCatalog.max_level(node) : 'none'
     end
 
@@ -211,7 +218,7 @@ class Cevico::Access
       node, lvl = Cevico::AccessCatalog::LEGACY_CAPABILITIES[cap]
       out[node] = lvl if node
     end
-    out['crm.jornada'] = 'edit' if grants.include?('campaigns')
+    out['automacoes.jornada'] = 'edit' if grants.include?('campaigns')
     if grants.include?('automations')
       out['automacoes.fluxos'] = 'view'
       out['automacoes.resultados'] = 'view'

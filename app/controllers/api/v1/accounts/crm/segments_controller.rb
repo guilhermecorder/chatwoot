@@ -1,10 +1,10 @@
 # 🧪 item 383: SEGMENTAÇÃO DA BASE + TESTES DE MENSAGEM (menu Segmentação).
 # Leitura para o time; criar, iniciar, pausar, mandar leva e escalar = quem
-# edita campanhas (nó crm.campanhas).
+# edita campanhas (nó automacoes.campanhas).
 class Api::V1::Accounts::Crm::SegmentsController < Api::V1::Accounts::BaseController
   include Crm::AccessControl
 
-  before_action -> { require_access('crm.campanhas', :edit) }, only: %i[create update destroy start pause tick_now escalar]
+  before_action -> { require_access('automacoes.campanhas', :edit) }, only: %i[create update destroy start pause tick_now escalar]
   before_action :segment, only: %i[show update destroy start pause tick_now results members escalar]
 
   def index

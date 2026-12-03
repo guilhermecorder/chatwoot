@@ -196,7 +196,7 @@ describe('cevicoAccessTree (rodada 334)', () => {
             default: 'none',
             explicit: true,
           },
-          { key: 'crm.campanhas', levels: ['view', 'edit'], default: 'view' },
+          { key: 'crm.formularios', levels: ['view', 'edit'], default: 'view' },
         ],
       },
     ];
@@ -207,7 +207,7 @@ describe('cevicoAccessTree (rodada 334)', () => {
       effectiveLevel({
         ...base,
         explicit: { crm: 'edit' },
-        key: 'crm.campanhas',
+        key: 'crm.formularios',
       })
     ).toBe('edit');
     expect(

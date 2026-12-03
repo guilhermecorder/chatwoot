@@ -39,8 +39,20 @@ RSpec.describe 'CEVICO Jornada API', type: :request do
     end
   end
 
+  # 🧹 item 458: Jornada saiu de baixo do CRM; atendente sem marcação não vê
+  def grant_journey!(level = 'view')
+    CrmSetting.find_by(account: account)
+              .update!(agent_permissions: { 'tree' => { agent.id.to_s => { 'automacoes.jornada' => level } } })
+  end
+
   describe 'GET /crm/journey_messages' do
-    it 'lista para o time, com etapas, tokens e configuração' do
+    it 'atendente sem marcação em Jornada não vê (padrão: Nada)' do
+      get "#{base}/journey_messages", headers: agent.create_new_auth_token, as: :json
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it 'lista para quem tem Jornada = ver, com etapas, tokens e configuração' do
+      grant_journey!
       Crm::JourneyMessage.create!(valid.merge(account: account, inbox: inbox))
       get "#{base}/journey_messages", headers: agent.create_new_auth_token, as: :json
       expect(response).to have_http_status(:success)
@@ -66,6 +78,7 @@ RSpec.describe 'CEVICO Jornada API', type: :request do
     end
 
     it 'mostra os envios do dia e permite pular' do
+      grant_journey!
       get "#{base}/journey_sends/queue", headers: agent.create_new_auth_token, as: :json
       expect(response).to have_http_status(:success), response.body
       expect(response.parsed_body['sends'].map { |s| s['id'] }).to eq([send.id])

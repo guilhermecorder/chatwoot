@@ -33,6 +33,32 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
     index.key?(key.to_s)
   end
 
+  # 🧹 item 458 (03/12): nós que mudaram de lugar na árvore. Marcação gravada
+  # com a chave antiga (pessoa ou papel) vale para a chave nova — ninguém que
+  # tinha a marcação PRÓPRIA perde nada; o que vinha só por herança do pai
+  # antigo (CRM) deixa de valer, de propósito.
+  RENAMED_KEYS = {
+    'crm.campanhas' => 'automacoes.campanhas',
+    'crm.jornada' => 'automacoes.jornada'
+  }.freeze
+
+  def canonical(key)
+    key = key.to_s
+    RENAMED_KEYS.fetch(key, key)
+  end
+
+  # { chave => nível } com as chaves antigas trocadas pelas novas; se a mesma
+  # pessoa tiver as duas, a nova vence
+  def canonical_tree(tree)
+    tree = (tree || {}).to_h
+    tree.each_with_object({}) do |(k, v), out|
+      new_key = canonical(k)
+      next if new_key != k.to_s && tree.key?(new_key)
+
+      out[new_key] = v
+    end
+  end
+
   def parent_of(key)
     node(key)&.dig('parent')
   end
@@ -142,13 +168,13 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
     'crm/stages' => { node: 'crm.funis', actions: { 'index' => %w[crm view] } },
     'crm/contacts' => { node: 'crm', view: %w[index history detect_value detect_values_bulk] },
     'crm/funnels' => { node: 'crm', view: %w[acquisition clinic] },
-    'crm/campaigns' => { node: 'crm.campanhas', view: %w[index show results templates] },
-    'crm/call_campaigns' => { node: 'crm.campanhas', view: %w[index show] },
-    'crm/segments' => { node: 'crm.campanhas', view: %w[index show base preview results members dashboard] }, # 🧪 item 383
-    'crm/message_automations' => { node: 'crm.campanhas', view: %w[index preview_eligible] },
+    'crm/campaigns' => { node: 'automacoes.campanhas', view: %w[index show results templates] },
+    'crm/call_campaigns' => { node: 'automacoes.campanhas', view: %w[index show] },
+    'crm/segments' => { node: 'automacoes.campanhas', view: %w[index show base preview results members dashboard] }, # 🧪 item 383
+    'crm/message_automations' => { node: 'automacoes.campanhas', view: %w[index preview_eligible] },
     'crm/campaigns_dashboards' => { node: 'relatorios.campanhas', view: %w[show] },
-    'crm/journey_messages' => { node: 'crm.jornada', view: %w[index map settings_show] },
-    'crm/journey_sends' => { node: 'crm.jornada', view: %w[index queue] },
+    'crm/journey_messages' => { node: 'automacoes.jornada', view: %w[index map settings_show] },
+    'crm/journey_sends' => { node: 'automacoes.jornada', view: %w[index queue] },
     'crm/forms' => { node: 'crm.formularios', view: %w[index summary preview_link] },
     'crm/appointments' => { node: 'crm.agendamentos', view: %w[feed] },
     # 🔎 item 433: quem vê Agendamentos vê a lista e marca "Visto"/"Descartar" (fica gravado quem marcou);
@@ -169,7 +195,10 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
                      actions: { 'dashboard' => %w[relatorios.ligacoes view] } },
     # ── Tarefas e metas ──
     'tasks' => { node: 'tarefas', view: %w[index agenda_details] }, # a Agenda refina em TasksController
-    'crm/goal_plans' => { node: 'metas', view: %w[show] },
+    # 🧹 item 458: Metas passou a Nada por padrão, mas o Meu Painel das meninas
+    # mostra a meta do mês (agendamentos) — LER as metas fica com quem vê o Meu
+    # Painel; a tela de Metas e alterar o plano continuam pedindo o nó metas
+    'crm/goal_plans' => { node: 'metas', actions: { 'show' => %w[inicio view] } },
     'crm/closing_tools' => { node: 'metas.ferramentas', view: %w[show] },
     'crm/team_tools' => { node: 'metas.ferramentas', view: %w[index] },
     'crm/people' => { node: 'pessoas', view: %w[show] },
@@ -239,7 +268,7 @@ module Cevico::AccessCatalog # rubocop:disable Metrics/ModuleLength
   # require_capability continuam valendo, agora lendo a árvore)
   LEGACY_CAPABILITIES = {
     'reports' => %w[relatorios view],
-    'campaigns' => %w[crm.campanhas edit],
+    'campaigns' => %w[automacoes.campanhas edit],
     'automations' => %w[automacoes.robos edit],
     'data_tools' => %w[automacoes.tratamento edit],
     'settings' => %w[configuracoes.integracoes edit],

@@ -594,21 +594,19 @@ const menuItemsForRole = computed(() => {
   }
   const visible = name => itemVisible(name) === true;
   const meuPerfil = {
-    name: 'Settings',
+    name: 'Settings Profile',
     label: 'Meu perfil',
     icon: 'i-lucide-circle-user-round',
     to: accountScopedRoute('profile_settings_index'),
   };
-  const out = menuItems.value.flatMap(item => {
+  // 🧹 item 458 (03/12, ele: "configurações acho que poderia ficar lá
+  // embaixo"): sem nenhum filho de Configurações liberado, a gaveta some — o
+  // "Meu perfil" já mora no menu do nome, lá embaixo (Configurações do perfil).
+  // Com Integrações ou Tabela de preços liberadas, a gaveta volta com o perfil.
+  return menuItems.value.flatMap(item => {
     if (item.name === 'Settings') {
       const kids = (item.children || []).filter(c => visible(c.name));
-      if (!kids.length) return [meuPerfil];
-      return [
-        {
-          ...item,
-          children: [...kids, { ...meuPerfil, name: 'Settings Profile' }],
-        },
-      ];
+      return kids.length ? [{ ...item, children: [...kids, meuPerfil] }] : [];
     }
     if (item.children) {
       const kids = item.children.filter(c => visible(c.name));
@@ -616,8 +614,6 @@ const menuItemsForRole = computed(() => {
     }
     return visible(item.name) ? [item] : [];
   });
-  if (!out.some(i => i.name === 'Settings')) out.push(meuPerfil);
-  return out;
 });
 
 // ── 🗄️ GAVETAS DO MENU (pedido 20/09, "personal organizer"): cada gaveta
@@ -771,7 +767,7 @@ const MENU_LAYOUT = [
       'Captain',
       'Companies',
       'Integrations Hub',
-      'Settings', // atendente: "Meu perfil" (folha)
+      'Settings', // (item 458: atendente não tem mais a folha "Meu perfil" aqui)
     ],
   },
 ];

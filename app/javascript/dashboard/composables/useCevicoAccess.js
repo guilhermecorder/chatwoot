@@ -1,5 +1,6 @@
 import { computed } from 'vue';
 import { useMapGetter } from 'dashboard/composables/store';
+import { canonicalNode } from 'dashboard/helper/cevicoAccess';
 
 // 🔐 rodada 334 — acessos em ÁRVORE (ver × editar) no front.
 //
@@ -29,7 +30,7 @@ export function useCevicoAccess() {
   const level = key => {
     const me = access.value?.me;
     if (!me) return isAdmin.value ? 'edit' : 'none';
-    return me[key] ?? 'none';
+    return me[canonicalNode(key)] ?? 'none'; // 🧹 item 458: chave antiga vale
   };
   const can = (key, needed = 'view') =>
     (LEVEL_RANK[level(key)] ?? 0) >= (LEVEL_RANK[needed] ?? 1);
@@ -55,7 +56,9 @@ export function useCevicoAccess() {
         ? value.charAt(0).toUpperCase() + value.slice(1)
         : value;
     });
-  const isClinic = computed(() => (company.value?.segment ?? 'clinica') === 'clinica');
+  const isClinic = computed(
+    () => (company.value?.segment ?? 'clinica') === 'clinica'
+  );
   const hasModule = key => company.value?.modules?.[key] !== false;
 
   const catalog = computed(() => access.value?.catalog ?? []);

@@ -13,18 +13,28 @@
 // não puxar vuex/store no guard de rota nem nos specs)
 export const LEVEL_RANK = { none: 0, view: 1, edit: 2 };
 
+// 🧹 item 458 (03/12): nós que mudaram de lugar na árvore (mesma lista de
+// Cevico::AccessCatalog::RENAMED_KEYS no servidor). As telas antigas ainda
+// perguntam pela chave velha — canEdit('crm.campanhas') — e recebem o nível
+// da chave nova.
+export const RENAMED_NODES = {
+  'crm.campanhas': 'automacoes.campanhas',
+  'crm.jornada': 'automacoes.jornada',
+};
+export const canonicalNode = key => RENAMED_NODES[key] ?? key;
+
 export const ROUTE_NODES = {
   inicio_home: 'inicio',
   inicio_aquisicao: 'inicio.aquisicao', // 🧭 item 446: Meu Painel · Aquisição
   crm_board: 'crm',
-  crm_journey: 'crm.jornada',
+  crm_journey: 'automacoes.jornada',
   crm_calls: 'chamadas',
   crm_appointments: 'crm.agendamentos',
   crm_appointment_alerts: 'agenda.notificacoes',
   crm_surgery_indications: 'agenda.indicacoes',
   crm_oftalmofacil: 'pacientes.oftalmofacil',
   cevico_conversas2: 'conversas', // ✨ item 439: mesmo nó das Conversas
-  crm_campaigns: 'crm.campanhas',
+  crm_campaigns: 'automacoes.campanhas',
   crm_campaigns_dashboard: 'relatorios.campanhas',
   crm_forms: 'crm.formularios',
   crm_sources: 'crm.fontes',
@@ -101,12 +111,14 @@ export const MENU_NODES = {
   Goals: 'metas',
   People: 'pessoas',
   Academy: 'academia',
-  'Campanha WhatsApp': 'crm.campanhas',
-  Reativação: 'crm.campanhas',
-  'Jornada do paciente': 'crm.jornada',
+  'Campanha WhatsApp': 'automacoes.campanhas',
+  Reativação: 'automacoes.campanhas',
+  'Jornada do paciente': 'automacoes.jornada',
   Forms: 'crm.formularios',
   'Creatives Center': 'marketing.criativos',
-  Builder: 'inicio',
+  // 🧹 item 458: o Construtor (painel montado por pessoa) sai do menu das
+  // meninas — fica junto de "Painéis por pessoa", só administrador
+  Builder: 'configuracoes.paineis',
   Strategy: 'estrategia',
   Finance: 'financeiro',
   // Conteúdos (pai) e filhos

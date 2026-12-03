@@ -5,6 +5,7 @@ import {
   routeAllowed,
   routeNodesFor,
   menuNodeFor,
+  canonicalNode,
 } from '../cevicoAccess';
 
 // 🔐 rodada 334: acessos em árvore (ver × editar) — mapas do front
@@ -90,6 +91,23 @@ describe('cevicoAccess', () => {
     it('admin também perde o que não está em `me` depois de carregado', () => {
       expect(routeAllowed('doctors_reports', me, true)).toBe(false);
       expect(routeAllowed('crm_board', me, true)).toBe(true);
+    });
+  });
+
+  // 🧹 item 458: Jornada e Campanha saíram de baixo do CRM
+  describe('menu enxuto (item 458)', () => {
+    it('Jornada, Campanha e Reativação pedem os nós novos de Automações', () => {
+      expect(MENU_NODES['Jornada do paciente']).toBe('automacoes.jornada');
+      expect(MENU_NODES['Campanha WhatsApp']).toBe('automacoes.campanhas');
+      expect(MENU_NODES['Reativação']).toBe('automacoes.campanhas');
+      expect(ROUTE_NODES.crm_journey).toBe('automacoes.jornada');
+      expect(MENU_NODES.Builder).toBe('configuracoes.paineis');
+    });
+
+    it('a chave antiga ainda responde pela nova', () => {
+      expect(canonicalNode('crm.campanhas')).toBe('automacoes.campanhas');
+      expect(canonicalNode('crm.jornada')).toBe('automacoes.jornada');
+      expect(canonicalNode('crm')).toBe('crm');
     });
   });
 });

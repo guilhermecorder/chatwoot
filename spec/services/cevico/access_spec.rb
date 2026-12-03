@@ -62,13 +62,66 @@ RSpec.describe Cevico::Access do
     end
   end
 
+  # 🧹 item 458 (03/12): Jornada e Campanha WhatsApp saíram de baixo do CRM
+  describe 'menu enxuto das meninas' do
+    it 'Jornada, Campanha e Metas ficam em Nada por padrão, mesmo com CRM = editar', :aggregate_failures do
+      expect(catalog.parent_of('automacoes.campanhas')).to eq('automacoes')
+      expect(catalog.parent_of('automacoes.jornada')).to eq('automacoes')
+      expect(catalog.exist?('crm.campanhas')).to be(false)
+
+      access = access_for(agent)
+      expect(access.level('automacoes.campanhas')).to eq('none')
+      expect(access.level('automacoes.jornada')).to eq('none')
+      expect(access.level('metas')).to eq('none')
+      expect(access.level('metas.ferramentas')).to eq('none')
+      # o Meu Painel continua lendo a meta do mês
+      expect(catalog.requirement_for('crm/goal_plans', 'show')).to eq(%w[inicio view])
+      expect(catalog.requirement_for('crm/goal_plans', 'upsert')).to eq(%w[metas edit])
+
+      perms!('tree' => { agent.id.to_s => { 'crm' => 'edit' } })
+      expect(access_for(agent).level('automacoes.campanhas')).to eq('none')
+    end
+
+    it 'Automações marcada abre Jornada e Campanha junto (herança do pai novo)' do
+      perms!('tree' => { agent.id.to_s => { 'automacoes' => 'view' } })
+      expect(access_for(agent).level('automacoes.jornada')).to eq('view')
+    end
+
+    it 'marcação antiga (crm.campanhas / crm.jornada) da pessoa ou do papel continua valendo', :aggregate_failures do
+      perms!('tree' => { agent.id.to_s => { 'crm.campanhas' => 'edit' } },
+             'roles' => [{ 'id' => 'r_j', 'name' => 'Jornada', 'tree' => { 'crm.jornada' => 'view' } }],
+             'role_by_user' => { agent.id.to_s => 'r_j' })
+      access = access_for(agent)
+      expect(access.level('automacoes.campanhas')).to eq('edit')
+      expect(access.level('crm.campanhas')).to eq('edit') # quem ainda chama pela chave antiga
+      expect(access.level('automacoes.jornada')).to eq('view')
+
+      payload = described_class.admin_payload(account)
+      expect(payload[:users].find { |u| u[:user_id] == agent.id }[:tree]).to eq('automacoes.campanhas' => 'edit')
+      expect(payload[:roles].first['tree']).to eq('automacoes.jornada' => 'view')
+    end
+
+    it 'quem ainda está no modelo antigo (menu padrão com Metas) não ganha Metas', :aggregate_failures do
+      perms!('menu' => { agent.id.to_s => %w[crm conversation calls agenda goals canned] })
+      access = access_for(agent)
+      expect(access.level('metas')).to eq('none')
+      expect(access.level('respostas')).to eq('edit')
+      expect(access.legacy_tree).not_to have_key('metas')
+    end
+
+    it 'a chave nova vence a antiga quando as duas estão gravadas' do
+      expect(catalog.canonical_tree('crm.campanhas' => 'edit', 'automacoes.campanhas' => 'none'))
+        .to eq('automacoes.campanhas' => 'none')
+    end
+  end
+
   describe 'atendente' do
     it 'sem configuração usa o padrão do catálogo', :aggregate_failures do
       access = access_for(agent)
       expect(access.level('crm')).to eq('edit')
       expect(access.level('crm.funis')).to eq('none')
       expect(access.level('relatorios.crm')).to eq('none')
-      expect(access.level('metas')).to eq('view')
+      expect(access.level('metas')).to eq('none') # 🧹 item 458: padrão passou a Nada
       expect(access.level('tarefas')).to eq('none')
       expect(access.level('configuracoes.acessos')).to eq('none')
       expect(access.can?('crm', :view)).to be(true)
@@ -83,14 +136,14 @@ RSpec.describe Cevico::Access do
       expect(access.level('relatorios.medicos')).to eq('none')
       expect(access.level('relatorios.gasto_whatsapp')).to eq('none') # admin-only nunca é concedido
       expect(access.level('crm')).to eq('view')
-      expect(access.level('crm.campanhas')).to eq('view') # herda do pai (view), não o padrão (none)
+      expect(access.level('crm.formularios')).to eq('view') # herda do pai (view), não o padrão (none)
       expect(access.edit?('crm')).to be(false)
     end
 
     # 🔐 revisão 12/10 (#19/#245/#299): nó `explicit` não herda do pai
     it 'crm.funis não herda: CRM = editar (próprio, papel ou legado) não abre; só marcação própria', :aggregate_failures do
       expect(catalog.explicit?('crm.funis')).to be(true)
-      expect(catalog.explicit?('crm.campanhas')).to be(false)
+      expect(catalog.explicit?('crm.formularios')).to be(false)
 
       perms!('tree' => { agent.id.to_s => { 'crm' => 'edit' } })
       expect(access_for(agent).level('crm')).to eq('edit')

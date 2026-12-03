@@ -70,7 +70,7 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
   before_action -> { require_access('agenda.bloqueios', :edit) }, only: %i[update_blocked_days update_agenda_locks]
   before_action -> { require_access('configuracoes.precos', :edit) }, only: [:update_price_table]
   # 📣 item 380: editar as mensagens prontas da Reativação = quem cria/dispara campanhas
-  before_action -> { require_access('crm.campanhas', :edit) }, only: [:update_reactivation_message]
+  before_action -> { require_access('automacoes.campanhas', :edit) }, only: [:update_reactivation_message]
   # Rodada 2: ler o domínio público = nó "Domínio público" da árvore (só admin)
   before_action -> { require_access('configuracoes.dominio', :view) }, only: [:public_domain]
   # conceder acesso NUNCA é delegável (evita escalada de privilégio): só admin
@@ -2537,7 +2537,7 @@ class Api::V1::Accounts::Crm::SettingsController < Api::V1::Accounts::BaseContro
   def sanitize_access_tree(raw)
     raw = raw.respond_to?(:to_unsafe_h) ? raw.to_unsafe_h : raw.to_h
     raw.each_with_object({}) do |(key, level), out|
-      key = key.to_s
+      key = Cevico::AccessCatalog.canonical(key) # 🧹 item 458: nó que mudou de lugar
       level = level.to_s
       next unless Cevico::AccessCatalog.exist?(key) && Cevico::AccessCatalog::LEVELS.include?(level)
       next if Cevico::AccessCatalog.admin_only?(key)

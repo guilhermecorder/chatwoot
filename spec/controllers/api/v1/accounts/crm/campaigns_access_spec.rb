@@ -1,8 +1,8 @@
 require 'rails_helper'
 
 # 🛡️ Rodada 6 da auditoria — "Rede de segurança" (#255): só quem EDITA
-# "Campanha WhatsApp" cria ou dispara campanha (o atendente, por padrão, só
-# vê); e uma clínica não dispara a campanha de outra.
+# "Campanha WhatsApp" cria ou dispara campanha (o atendente, por padrão, nem
+# vê — item 458); e uma clínica não dispara a campanha de outra.
 RSpec.describe 'CEVICO campanhas WhatsApp — quem pode criar e disparar', type: :request do
   include ActiveJob::TestHelper
 
@@ -36,14 +36,20 @@ RSpec.describe 'CEVICO campanhas WhatsApp — quem pode criar e disparar', type:
     expect(response).to have_http_status(:forbidden)
     expect(campaign.reload).to be_draft
 
-    # mas continua VENDO as campanhas (padrão do catálogo: ver)
+    # 🧹 item 458: sem marcação o atendente nem VÊ as campanhas (padrão: Nada)
+    get base, headers: agent.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:forbidden)
+
+    # com "ver" (marcação antiga crm.campanhas ainda vale) ele lê, mas não dispara
+    CrmSetting.find_or_create_by!(account: account)
+              .update!(agent_permissions: { 'tree' => { agent.id.to_s => { 'crm.campanhas' => 'view' } } })
     get base, headers: agent.create_new_auth_token, as: :json
     expect(response).to have_http_status(:success)
   end
 
   it 'com a concessão "editar", o atendente cria e dispara', :aggregate_failures do
     CrmSetting.find_or_create_by!(account: account)
-              .update!(agent_permissions: { 'tree' => { agent.id.to_s => { 'crm.campanhas' => 'edit' } } })
+              .update!(agent_permissions: { 'tree' => { agent.id.to_s => { 'automacoes.campanhas' => 'edit' } } })
 
     post base, params: { campaign: new_campaign }, headers: agent.create_new_auth_token, as: :json
     expect(response).to have_http_status(:created)
