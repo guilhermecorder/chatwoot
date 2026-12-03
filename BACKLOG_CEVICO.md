@@ -10539,3 +10539,9 @@ Ele: "a gente vai enviar as mensagens de forma manual para pacientes selecionado
 - **Oftalmofácil:** FICA FORA (decisão dele, 03/12: "Ficam fora"): paciente do parceiro nem aparece na lista, e o envio é recusado se alguém tentar; a pesquisa nunca sai pela caixa 12.
 - **Depende de configuração em produção (com OK dele):** ligar o `atendente_pos_op` ao vivo nas caixas 1, 2, 5, 6, 7 SEM colunas (só pega quem recebeu a pesquisa) e copiar o modelo para 1, 2, 5, 7 (só existe na caixa 6). O bloco "A pesquisa em cada número" da tela mostra as duas coisas por número.
 **Sem migration.** **Reversão:** imagem anterior.
+
+## 460 — Modelo "abordagem_geral" para todas as meninas, com o nome de quem envia já preenchido (03/12/2026)
+Ele: "construa essa mensagem modelo aqui… que é uma abordagem geral… para todas as meninas, para todas as caixas de entrada". Texto: "Olá. Aqui é a {{1}} da CEVICO. / Gostaria de falar sobre: {{2}} / Podemos iniciar nossa conversa?" com botões Sim / Não.
+- **Na Meta (03/12 ~21h35, pelo sistema, uma caixa por vez):** `abordagem_geral`, MARKETING, pt_BR, nas caixas 1 GOOGLE, 2 INSTAGRAM, 5 INSTAGRAM 3, 6 ORGÂNICO, 7 INSTAGRAM 2. Caixa 12 (Oftalmofácil) fora: o texto fala "da CEVICO" e a caixa 12 só fala pelo parceiro (mesma regra dos modelos de reabordagem, item 437).
+- **Código:** ao escolher um modelo com "Aqui é a/o {{N}}", o campo já vem com o nome de quem está logada (grafia oficial: Elizângela, Natália; "Guilherme, da CEVICO" vira "Guilherme"). Dá para trocar antes de enviar; não apaga o que já foi digitado. Vale na conversa, na nova conversa e em campanhas (`WhatsAppTemplateParser` + `helper/cevicoSenderName.js`).
+**Sem migration.** **Reversão:** imagem `:ab2369f`.

@@ -15,6 +15,8 @@ import { useI18n } from 'vue-i18n';
 
 import { isWhatsAppComplete } from '@chatwoot/utils';
 import Input from 'dashboard/components-next/input/Input.vue';
+import { useStore } from 'dashboard/composables/store';
+import { prefillSender } from 'dashboard/helper/cevicoSenderName';
 import {
   buildTemplateParameters,
   allKeysRequired,
@@ -47,6 +49,8 @@ const emit = defineEmits(['sendMessage', 'resetTemplate', 'back']);
 const { t } = useI18n();
 
 const processedParams = ref({});
+// 👋 item 460: "Aqui é a {{1}}" já vem com o nome de quem está logada
+const store = useStore();
 
 const languageLabel = computed(() => {
   return `${t('WHATSAPP_TEMPLATES.PARSER.LANGUAGE')}: ${props.template.language || DEFAULT_LANGUAGE}`;
@@ -129,9 +133,10 @@ const v$ = useVuelidate(
 );
 
 const initializeTemplateParameters = () => {
-  processedParams.value = buildTemplateParameters(
-    props.template,
-    hasMediaHeader.value
+  processedParams.value = prefillSender(
+    buildTemplateParameters(props.template, hasMediaHeader.value),
+    bodyText.value,
+    store?.getters?.getCurrentUser
   );
 };
 
