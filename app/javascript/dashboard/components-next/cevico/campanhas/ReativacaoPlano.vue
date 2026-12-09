@@ -13,6 +13,7 @@ import { useRoute } from 'vue-router';
 import { useAlert } from 'dashboard/composables';
 import { useStore, useMapGetter } from 'dashboard/composables/store';
 import CrmAPI from 'dashboard/api/crm';
+import { useCevicoAccess } from 'dashboard/composables/useCevicoAccess';
 import ReativacaoProximaFatia from './ReativacaoProximaFatia.vue';
 import ReativacaoFila from './ReativacaoFila.vue';
 import ReativacaoLotes from './ReativacaoLotes.vue';
@@ -27,13 +28,20 @@ const pipelines = useMapGetter('crm/getPipelines');
 // 👓 09/12: a fatia também pode ser uma ETIQUETA do contato (ex.: lote1_ticket_alto)
 const accountLabels = useMapGetter('labels/getLabels');
 const accountId = computed(() => route.params.accountId);
+// 👓 09/12: na ótica a tela fala de loja e exame de vista (a CEVICO segue igual)
+const { isClinic } = useCevicoAccess();
 
 const NAME_VAR = '{{contact.name}}';
-const FRENTES = [
+const FRENTES_CLINICA = [
   { key: 'padrao', label: 'Modelo padrão (refrativa)', required: true },
   { key: 'lentes', label: 'Lentes', required: false },
   { key: 'catarata', label: 'Catarata', required: false },
 ];
+const FRENTES_OTICA = [
+  { key: 'padrao', label: 'Modelo padrão', required: true },
+  { key: 'lentes', label: 'Lentes', required: false },
+];
+const FRENTES = computed(() => (isClinic.value ? FRENTES_CLINICA : FRENTES_OTICA));
 // as 6 colunas da campanha, na ordem de prioridade (item 380)
 const SUGGESTED = [
   { key: 'nao_fechou', label: 'Não Fechou Ainda', share: 30 },
@@ -625,7 +633,7 @@ const runNow = async () => {
           <p class="cv-label mt-5 mb-2">Fica de fora</p>
           <div class="flex flex-col sm:flex-row sm:flex-wrap gap-x-6 gap-y-2">
             <div class="flex items-center gap-2 text-xs text-n-slate-11">
-              quem conversou com a clínica nas últimas
+              quem conversou com a {{ isClinic ? 'clínica' : 'loja' }} nas últimas
               <input
                 v-model.number="plan.quiet_hours"
                 type="number"
@@ -650,7 +658,7 @@ const runNow = async () => {
             </div>
             <label class="flex items-center gap-2 text-xs text-n-slate-11 cursor-pointer select-none">
               <input v-model="plan.skip_future_appointment" type="checkbox" class="rounded border-n-weak" @change="touch" />
-              quem já tem consulta ou cirurgia marcada
+              {{ isClinic ? 'quem já tem consulta ou cirurgia marcada' : 'quem já tem exame de vista marcado' }}
             </label>
           </div>
 
@@ -750,7 +758,7 @@ const runNow = async () => {
               {{ simSummary }}{{ simulatedDirty ? ' (simule de novo)' : '' }}
             </span>
             <div class="ml-auto flex gap-2 flex-wrap">
-              <button class="cv-btn cv-btn-sm cv-btn-ghost" @click="suggestSlices">
+              <button v-if="isClinic" class="cv-btn cv-btn-sm cv-btn-ghost" @click="suggestSlices">
                 <span class="i-lucide-wand-sparkles text-sm" />
                 Sugerir fatias
               </button>
@@ -766,7 +774,8 @@ const runNow = async () => {
           </p>
 
           <p v-if="!slices.length" class="text-sm text-n-slate-10 py-4 text-center">
-            Nenhuma fatia ainda. Clique em “Sugerir fatias” para começar com as 6 colunas da campanha.
+            <template v-if="isClinic">Nenhuma fatia ainda. Clique em “Sugerir fatias” para começar com as 6 colunas da campanha.</template>
+            <template v-else>Nenhuma fatia ainda. Clique em “+ fatia” e escolha a coluna ou a etiqueta de quem vai receber.</template>
           </p>
 
           <div v-else class="space-y-3">

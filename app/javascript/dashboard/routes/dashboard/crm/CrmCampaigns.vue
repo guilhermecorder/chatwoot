@@ -16,7 +16,7 @@ import { relativeTime } from './helpers';
 
 const store = useStore();
 // 🔐 rodada 334: quem só VÊ campanhas não cria, envia, pausa nem apaga
-const { canEdit } = useCevicoAccess();
+const { canEdit, isClinic, word } = useCevicoAccess();
 const canEditCampaigns = computed(() => canEdit('crm.campanhas'));
 const router = useRouter();
 
@@ -91,10 +91,11 @@ const recurrenceSentence = computed(() => {
   ];
   const fora = [];
   if (Number(r.resend_after_days) > 0) fora.push(`quem recebeu esta campanha há menos de ${r.resend_after_days} dias`);
-  if (Number(r.quiet_hours) > 0) fora.push(`quem conversou com a clínica nas últimas ${r.quiet_hours} h`);
-  if (r.skip_future_appointment) fora.push('quem já tem consulta ou cirurgia marcada');
+  const lugar = isClinic.value ? 'a clínica' : 'a loja';
+  if (Number(r.quiet_hours) > 0) fora.push(`quem conversou com ${lugar} nas últimas ${r.quiet_hours} h`);
+  if (r.skip_future_appointment) fora.push(isClinic.value ? 'quem já tem consulta ou cirurgia marcada' : 'quem já tem exame de vista marcado');
   if (Number(r.min_age_days) > 0) fora.push(`quem chegou há menos de ${r.min_age_days} dias`);
-  fora.push('quem pediu para parar, pacientes de parceiros');
+  fora.push(`quem pediu para parar, ${word('paciente_plural')} de parceiros`);
   return `${partes.join(', ')}. Fica de fora: ${fora.join('; ')}.`;
 });
 const isSubmitting = ref(false);
@@ -1399,6 +1400,7 @@ const statsLine = c => {
             </div>
 
             <button
+              v-if="isClinic"
               type="button"
               class="w-full text-left rounded-lg px-3 py-2 border border-dashed text-xs flex items-center gap-2 hover:bg-amber-500/10"
               style="border-color: rgba(245, 158, 11, 0.6); color: #92400E"
@@ -1439,7 +1441,7 @@ const statsLine = c => {
                   dias
                 </div>
                 <div class="flex items-center gap-2 text-xs text-n-slate-11">
-                  quem conversou com a clínica nas últimas
+                  quem conversou com a {{ isClinic ? 'clínica' : 'loja' }} nas últimas
                   <input v-model.number="recurrence.quiet_hours" type="number" min="0" max="720" class="w-16 border border-n-weak rounded-lg px-2 py-1 text-xs bg-n-solid-2 text-n-slate-12" @change="audiencePreview = null" />
                   horas
                 </div>
@@ -1450,7 +1452,7 @@ const statsLine = c => {
                 </div>
                 <label class="flex items-center gap-2 text-xs text-n-slate-11 cursor-pointer select-none">
                   <input v-model="recurrence.skip_future_appointment" type="checkbox" class="rounded border-n-weak" @change="audiencePreview = null" />
-                  quem já tem consulta ou cirurgia marcada
+                  {{ isClinic ? 'quem já tem consulta ou cirurgia marcada' : 'quem já tem exame de vista marcado' }}
                 </label>
                 <div class="flex items-center gap-2 text-xs text-n-slate-11">
                   e no máximo
@@ -1492,7 +1494,7 @@ const statsLine = c => {
               <span class="text-n-slate-9 font-normal">(para o painel de resultados)</span>
             </p>
             <div>
-              <p class="text-xs text-n-slate-10 mb-1.5">Colunas do CRM (ex: Cirurgia Realizada):</p>
+              <p class="text-xs text-n-slate-10 mb-1.5">Colunas do CRM (ex: {{ isClinic ? 'Cirurgia Realizada' : 'Pedido fechado' }}):</p>
               <ChipPicker
                 v-model="conversionStageIds"
                 :options="stageOptions"
@@ -1501,7 +1503,7 @@ const statsLine = c => {
               />
             </div>
             <div>
-              <p class="text-xs text-n-slate-10 mb-1.5">Etiquetas (ex: consulta-agendada):</p>
+              <p class="text-xs text-n-slate-10 mb-1.5">Etiquetas (ex: {{ isClinic ? 'consulta-agendada' : 'cliente_recorrente' }}):</p>
               <ChipPicker
                 v-model="conversionLabelIds"
                 :options="labelOptions"
