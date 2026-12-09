@@ -24,6 +24,8 @@ defineProps({
 const store = useStore();
 const route = useRoute();
 const pipelines = useMapGetter('crm/getPipelines');
+// 👓 09/12: a fatia também pode ser uma ETIQUETA do contato (ex.: lote1_ticket_alto)
+const accountLabels = useMapGetter('labels/getLabels');
 const accountId = computed(() => route.params.accountId);
 
 const NAME_VAR = '{{contact.name}}';
@@ -100,7 +102,10 @@ const load = async () => {
     isLoading.value = false;
   }
 };
-onMounted(load);
+onMounted(() => {
+  load();
+  store.dispatch('labels/get');
+});
 
 // ── estado do plano ─────────────────────────────────────────────────────
 const exists = computed(() => Boolean(payload.value?.exists));
@@ -155,6 +160,22 @@ const homeStages = computed(() => {
   return home ? allStages.value.filter(s => s.pipeline_id === home) : allStages.value;
 });
 const stageName = id => allStages.value.find(s => s.id === Number(id))?.name || '';
+const labelOptions = computed(() =>
+  [...(accountLabels.value || [])].map(l => l.title).sort((a, b) => a.localeCompare(b))
+);
+// o que a fatia escolhe: "s:<id da coluna>" ou "l:<etiqueta>"
+const sliceTarget = slice => (slice.etiqueta ? `l:${slice.etiqueta}` : `s:${Number(slice.stage_id) || 0}`);
+const setSliceTarget = (slice, value) => {
+  if (value.startsWith('l:')) {
+    slice.etiqueta = value.slice(2);
+    slice.stage_id = 0;
+  } else {
+    slice.etiqueta = '';
+    slice.stage_id = Number(value.slice(2)) || 0;
+  }
+  touch();
+};
+const hasTarget = slice => Number(slice.stage_id) > 0 || Boolean(slice.etiqueta);
 const findStageByName = label => {
   const wanted = label.trim().toLowerCase();
   return (
@@ -183,6 +204,7 @@ const addSlice = () => {
   plan.value.slices.push({
     key: `f${Date.now().toString(36)}`,
     stage_id: 0,
+    etiqueta: '',
     share: 0,
     templates: {},
   });
@@ -195,7 +217,7 @@ const removeSlice = idx => {
 const sliceSim = slice => (simulation.value?.slices || []).find(r => r.key === slice.key) || null;
 const sliceLabel = slice => {
   const sug = SUGGESTED.find(s => s.key === slice.key);
-  return sug?.label || slice.label || stageName(slice.stage_id) || 'Fatia';
+  return sug?.label || slice.label || stageName(slice.stage_id) || (slice.etiqueta ? `etiqueta ${slice.etiqueta}` : '') || 'Fatia';
 };
 
 // ── modelos da caixa padrão ─────────────────────────────────────────────
@@ -278,7 +300,7 @@ const previewParts = (slice, frente) => {
 
 // ── prontidão ───────────────────────────────────────────────────────────
 const readySlices = computed(() =>
-  slices.value.filter(s => Number(s.stage_id) > 0 && Number(s.share) > 0 && s.templates?.padrao)
+  slices.value.filter(s => hasTarget(s) && Number(s.share) > 0 && s.templates?.padrao)
 );
 const canActivate = computed(
   () => exists.value && !isDirty.value && shareSum.value === 100 && readySlices.value.length > 0
@@ -287,7 +309,7 @@ const activateHint = computed(() => {
   if (!exists.value) return 'Salve o plano antes de ativar.';
   if (isDirty.value) return 'Salve as alterações antes de ativar.';
   if (shareSum.value !== 100) return 'As porcentagens precisam somar 100.';
-  if (!readySlices.value.length) return 'Defina pelo menos uma fatia com coluna, porcentagem e modelo padrão.';
+  if (!readySlices.value.length) return 'Defina pelo menos uma fatia com coluna ou etiqueta, porcentagem e modelo padrão.';
   return '';
 });
 
@@ -757,13 +779,18 @@ const runNow = async () => {
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="plano-prio">{{ idx + 1 }}</span>
                 <select
-                  :value="slice.stage_id || 0"
+                  :value="sliceTarget(slice)"
                   class="cv-input !h-9 min-w-0 flex-1 basis-48"
-                  :class="{ 'plano-input-warn': !slice.stage_id }"
-                  @change="slice.stage_id = Number($event.target.value); touch()"
+                  :class="{ 'plano-input-warn': !hasTarget(slice) }"
+                  @change="setSliceTarget(slice, $event.target.value)"
                 >
-                  <option :value="0">— escolha a coluna —</option>
-                  <option v-for="s in homeStages" :key="s.id" :value="s.id">{{ s.name }}</option>
+                  <option value="s:0">— escolha a coluna ou a etiqueta —</option>
+                  <optgroup label="Colunas do funil">
+                    <option v-for="s in homeStages" :key="s.id" :value="`s:${s.id}`">{{ s.name }}</option>
+                  </optgroup>
+                  <optgroup v-if="labelOptions.length" label="Etiquetas (quem tem a etiqueta)">
+                    <option v-for="l in labelOptions" :key="l" :value="`l:${l}`">{{ l }}</option>
+                  </optgroup>
                 </select>
                 <div class="flex items-center gap-1">
                   <input
@@ -784,9 +811,9 @@ const runNow = async () => {
                   <span class="i-lucide-x text-sm" />
                 </button>
               </div>
-              <p v-if="!slice.stage_id" class="plano-note plano-note-amber mt-2">
+              <p v-if="!hasTarget(slice)" class="plano-note plano-note-amber mt-2">
                 <span class="i-lucide-info text-sm flex-shrink-0" />
-                Coluna “{{ sliceLabel(slice) }}” não encontrada no funil: escolha uma ou remova a fatia.
+                Coluna “{{ sliceLabel(slice) }}” não encontrada no funil: escolha uma coluna ou uma etiqueta, ou remova a fatia.
               </p>
 
               <!-- números da fatia -->

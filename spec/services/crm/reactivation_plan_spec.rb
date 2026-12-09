@@ -64,7 +64,45 @@ RSpec.describe Crm::ReactivationPlan do
       slices = [{ 'stage_id' => 0 }, { 'stage_id' => 5, 'share' => '150', 'templates' => { 'padrao' => { 'template_params' => {} } } }]
       cfg = described_class.normalize('daily_cap' => '99999', 'hour_from' => 10, 'hour_to' => 8, 'order' => 'x', 'slices' => slices)
       expect(cfg).to include('daily_cap' => 300, 'hour_from' => 10, 'hour_to' => 11, 'order' => 'recent', 'weekdays_only' => true)
-      expect(cfg['slices']).to eq([{ 'key' => 'col5', 'stage_id' => 5, 'share' => 0, 'templates' => {} }])
+      expect(cfg['slices']).to eq([{ 'key' => 'col5', 'stage_id' => 5, 'etiqueta' => '', 'share' => 0, 'templates' => {} }])
+    end
+
+    # 👓 09/12: fatia por etiqueta, sem coluna
+    it 'aceita fatia só por etiqueta e limpa o nome da etiqueta' do
+      cfg = described_class.normalize('slices' => [{ 'etiqueta' => ' Lote1_Ticket_Alto ', 'share' => 100 }, { 'etiqueta' => '' }])
+      expect(cfg['slices']).to eq([{ 'key' => 'et_lote1_ticket_alto', 'stage_id' => 0, 'etiqueta' => 'lote1_ticket_alto',
+                                     'share' => 100, 'templates' => {} }])
+    end
+  end
+
+  # 👓 09/12: lote por etiqueta (lote1_ticket_alto na ótica)
+  describe 'fatia por etiqueta' do
+    let(:aquisicao) { account.crm_pipelines.create!(name: 'Aquisição') }
+    let(:novo) { aquisicao.stages.create!(name: 'Novo contato', position: 1) }
+
+    it 'pega só quem tem a etiqueta, uma vez por pessoa, e cruza com a coluna quando as duas vêm juntas' do
+      ana = card!('Ana', '+5511999990011', nao_fechou)
+      ana.update!(label_list: %w[lote1_ticket_alto base_s1])
+      Crm::Contact.create!(pipeline: aquisicao, stage: novo, contact: ana) # Ana tem card nos dois funis
+      bia = card!('Bia', '+5511999990012', orcamento)
+      bia.update!(label_list: ['lote1_ticket_alto'])
+      card!('Caio', '+5511999990013', nao_fechou) # sem a etiqueta
+      fatia = { 'etiqueta' => 'lote1_ticket_alto', 'share' => 100, 'templates' => { 'padrao' => tpl } }
+      cfg = described_class.normalize(raw.merge('slices' => [fatia]))
+      mother = described_class.upsert!(account, cfg, user: admin)
+      slice = cfg['slices'].first
+
+      expect(described_class.pool(mother, cfg, slice).pluck(:contact_id)).to contain_exactly(ana.id, bia.id)
+      sim = described_class.simulate(mother, cfg)
+      expect(sim[:slices].first).to include(key: 'et_lote1_ticket_alto', pool: 2, stage_name: 'etiqueta lote1_ticket_alto')
+
+      junto = slice.merge('stage_id' => orcamento.id)
+      expect(described_class.pool(mother, cfg, junto).pluck(:contact_id)).to eq([bia.id])
+      expect(described_class.slice_name(junto, { orcamento.id => orcamento.name })).to eq('Envio de Orçamento · etiqueta lote1_ticket_alto')
+
+      batch = Crm::ReactivationBatch.plan(mother, force: true)
+      expect(batch[:rows].map { |r| [r[:contact_id], r[:stage_name]] })
+        .to contain_exactly([ana.id, 'etiqueta lote1_ticket_alto'], [bia.id, 'etiqueta lote1_ticket_alto'])
     end
   end
 

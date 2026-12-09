@@ -94,7 +94,7 @@ class Api::V1::Accounts::Crm::ReactivationPlansController < Api::V1::Accounts::B
     params.require(:plan).permit(
       :daily_cap, :hour_from, :hour_to, :weekdays_only, :inbox_daily_cap, :route_by_origin, :default_inbox_id,
       :max_open_conversations, :quiet_hours, :skip_future_appointment, :min_age_days, :order,
-      :approval, :test_mode, test_phones: [], slices: [:key, :stage_id, :share, { templates: {} }]
+      :approval, :test_mode, test_phones: [], slices: [:key, :stage_id, :etiqueta, :share, { templates: {} }]
     ).to_h
   end
 end

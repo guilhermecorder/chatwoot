@@ -38,7 +38,8 @@ module Cevico::ReactivationMessages # rubocop:disable Metrics/ModuleLength
   end
 
   def publicos(account = nil)
-    Array(load(path_for(account))['publicos']).sort_by { |p| p['prioridade'].to_i }
+    # empate de prioridade: vale a ordem do arquivo
+    Array(load(path_for(account))['publicos']).each_with_index.sort_by { |p, i| [p['prioridade'].to_i, i] }.map(&:first)
   end
 
   # { id => { 'publico' => key, 'frente' => key, 'titulo' => …, 'texto' => … } }
@@ -66,7 +67,7 @@ module Cevico::ReactivationMessages # rubocop:disable Metrics/ModuleLength
     names = editor_names(account, edits)
     data = load(path_for(account))
     stages = house_stages(account, data.dig('campanha', 'funil_regex'))
-    list = publicos(account).map { |publico| publico_payload(publico, edits, names, stages) }
+    list = publicos(account).map { |publico| publico_payload(publico, edits, names, stages, account) }
     all = list.flat_map { |p| p[:mensagens].values.flatten }
     { campanha: data['campanha'] || {}, frentes: Array(data['frentes']), publicos: list,
       totais: { publicos: list.size, mensagens: all.size, editadas: all.count { |m| m[:editado] } } }
@@ -98,14 +99,28 @@ module Cevico::ReactivationMessages # rubocop:disable Metrics/ModuleLength
     end
   end
 
-  def publico_payload(publico, edits, names, stages)
+  def publico_payload(publico, edits, names, stages, account = nil)
     mensagens = (publico['mensagens'] || {}).transform_values do |list|
       Array(list).map { |msg| message_json(msg, edits[msg['id'].to_s], names) }
     end
     publico.except('mensagens').symbolize_keys.merge(
       mensagens: mensagens,
-      funil: publico['colunas_regex'].present? ? stages_count(publico['colunas_regex'], stages) : stage_count(publico['coluna_regex'], stages)
+      funil: publico_funil(publico, stages, account)
     )
+  end
+
+  # 👓 09/12: o público pode ser uma ETIQUETA (etiqueta: lote1_ticket_alto) em vez de coluna
+  def publico_funil(publico, stages, account)
+    return label_count(publico['etiqueta'], account) if publico['etiqueta'].present?
+    return stages_count(publico['colunas_regex'], stages) if publico['colunas_regex'].present?
+
+    stage_count(publico['coluna_regex'], stages)
+  end
+
+  def label_count(title, account)
+    return nil if account.nil?
+
+    { stage_id: nil, stage_name: "etiqueta #{title}", etiqueta: title, cards: account.contacts.tagged_with(title.to_s).count }
   end
 
   def message_json(msg, edit, names)

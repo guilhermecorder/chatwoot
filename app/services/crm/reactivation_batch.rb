@@ -64,7 +64,7 @@ module Crm::ReactivationBatch # rubocop:disable Metrics/ModuleLength
     slices.to_h do |s|
       rows = Plan.pool(mother, cfg, s, now: now).pluck(:contact_id, 'contacts.name', 'contacts.phone_number', :procedure_of_interest, :stage_moved_at)
       [s['key'], rows.map do |id, name, phone, proc, moved|
-        { contact_id: id, name: name, phone: phone, procedure: proc, moved_at: moved, stage_name: stages[s['stage_id']] }
+        { contact_id: id, name: name, phone: phone, procedure: proc, moved_at: moved, stage_name: Plan.slice_name(s, stages) }
       end]
     end
   end

@@ -367,18 +367,19 @@ onMounted(load);
                 <span class="reativacao-prio">
                   Prioridade {{ p.prioridade }}
                 </span>
-                <span class="cv-chip" :title="`Coluna do CRM: ${p.coluna}`">
-                  <span class="i-lucide-columns-3 text-xs" />
+                <span class="cv-chip" :title="p.etiqueta ? `Etiqueta: ${p.etiqueta}` : `Coluna do CRM: ${p.coluna}`">
+                  <span :class="p.etiqueta ? 'i-lucide-tag' : 'i-lucide-columns-3'" class="text-xs" />
                   {{ p.funil?.stage_name || p.coluna }}
                 </span>
                 <span v-if="p.funil" class="cv-chip">
                   <span class="i-lucide-users text-xs" />
                   {{ p.funil.cards }}
-                  {{ p.funil.cards === 1 ? 'pessoa' : 'pessoas' }} na coluna
+                  {{ p.funil.cards === 1 ? 'pessoa' : 'pessoas' }}
+                  {{ p.etiqueta ? 'com a etiqueta' : 'na coluna' }}
                   hoje
                 </span>
                 <span v-else class="cv-chip opacity-70">
-                  coluna não encontrada no funil
+                  {{ p.etiqueta ? 'etiqueta não encontrada' : 'coluna não encontrada no funil' }}
                 </span>
               </div>
               <h2

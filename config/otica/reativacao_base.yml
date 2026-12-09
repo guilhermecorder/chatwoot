@@ -52,6 +52,29 @@ frentes:
     icone: i-lucide-glasses
 
 publicos:
+  # 👓 09/12: LOTE 1 da projeção da base (Central → "Quanto a base pode vender"). Não é
+  # coluna, é ETIQUETA: lote1_ticket_alto foi posta em 09/12 em 433 contatos = última
+  # compra há 1 a 3 anos E valor da última compra de R$ 1.000 ou mais (quase todos de
+  # multifocal). No plano de envio, a fatia escolhe "Etiquetas → lote1_ticket_alto".
+  # As duas mensagens são RASCUNHO: o Guilherme ajusta na tela antes de virar modelo.
+  - key: lote1
+    prioridade: 0
+    titulo: "Lote 1: quem investiu R$ 1.000 ou mais (1 a 3 anos)"
+    sub: Última compra há 1 a 3 anos e de R$ 1.000 ou mais. É o grupo com a maior chance de voltar e o maior ticket (a maioria usa multifocal). O convite é conferir o grau e conhecer a lente nova, com atenção de cliente da casa. RASCUNHO.
+    coluna: "Etiqueta lote1_ticket_alto"
+    etiqueta: lote1_ticket_alto
+    mensagens:
+      padrao:
+        - id: otica_base_lote1_conferir_grau
+          titulo: Conferir o grau com a Fabi
+          texto: |-
+            Oi, {{nome}}! Aqui é a Val, da Sua Ótica, do Jardim Cachoeira. Você fez um óculos muito bom com a gente faz um tempo. Depois de um ou dois anos o grau costuma mudar, e a lente deixa de entregar tudo o que entregava. Quer que eu separe um horário com a Fabi pra conferir o seu grau, com a atenção de cliente da casa?
+            Se preferir não receber mensagens, responda SAIR.
+        - id: otica_base_lote1_lente_nova
+          titulo: Estou chamando primeiro quem fez lente boa
+          texto: |-
+            Oi, {{nome}}! Aqui é a Val, da Sua Ótica. Estou chamando primeiro os clientes que fizeram lente boa com a gente, porque chegou uma lente digital com o campo de visão bem maior. Como está o seu óculos hoje: enxerga bem de perto e de longe, ou já está cansando?
+            Se preferir não receber mensagens, responda SAIR.
   # 👓 30/11 (noite): CAMPANHA DE DEZEMBRO. As duas mensagens abaixo foram DITADAS pelo
   # Guilherme e ficam nas palavras dele (só saiu tropeço de fala). Valem para as quatro
   # colunas de quem não compra há mais de 1 ano (colunas_regex soma as quatro); na coluna

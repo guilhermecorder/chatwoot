@@ -21,7 +21,10 @@
 #   max_open_conversations  pula a hora se houver mais conversas abertas que isto (0 = ignora)
 #   quiet_hours / skip_future_appointment / min_age_days  mesmas regras do item 379
 #   order                   'recent' (quem se moveu há menos tempo primeiro) | 'oldest'
-#   slices[]                { key, stage_id, share (%), templates: { padrao|lentes|catarata => { template_params, message_preview } } }
+#   slices[]                { key, stage_id, etiqueta, share (%), templates: { padrao|lentes|catarata => { template_params, message_preview } } }
+#                           👓 09/12: a fatia pode ser uma COLUNA (stage_id), uma ETIQUETA do contato
+#                           (etiqueta, ex.: lote1_ticket_alto) ou as duas juntas (quem está na coluna E
+#                           tem a etiqueta). Só etiqueta = um card por pessoa, de qualquer funil.
 #
 # Cada pessoa recebe UMA mensagem no plano inteiro (quem já está nos
 # destinatários da família nunca entra de novo).
@@ -75,17 +78,31 @@ module Crm::ReactivationPlan # rubocop:disable Metrics/ModuleLength
       next unless s.is_a?(Hash)
 
       s = s.deep_stringify_keys
-      stage_id = s['stage_id'].to_i
-      next if stage_id <= 0
+      stage_id = [s['stage_id'].to_i, 0].max
+      etiqueta = label_title(s['etiqueta'])
+      next if stage_id.zero? && etiqueta.blank?
 
       templates = (s['templates'].is_a?(Hash) ? s['templates'] : {}).each_with_object({}) do |(frente, t), out|
         next unless FRENTES.include?(frente.to_s) && t.is_a?(Hash) && t['template_params'].is_a?(Hash) && t.dig('template_params', 'name').present?
 
         out[frente.to_s] = { 'template_params' => t['template_params'], 'message_preview' => t['message_preview'].to_s }
       end
-      { 'key' => s['key'].to_s.presence || "col#{stage_id}", 'stage_id' => stage_id,
+      { 'key' => s['key'].to_s.presence || (stage_id.positive? ? "col#{stage_id}" : "et_#{etiqueta}"),
+        'stage_id' => stage_id, 'etiqueta' => etiqueta,
         'share' => clamp(s['share'], 0, 0..100), 'templates' => templates }
     end
+  end
+
+  # etiqueta como o sistema guarda (minúscula, sem espaço); vazio = fatia só por coluna
+  def label_title(value)
+    value.to_s.strip.downcase.gsub(/\s+/, '_').gsub(/[^\p{L}\p{N}_-]/, '').first(64)
+  end
+
+  # nome da fatia nas telas: "Coluna", "etiqueta x" ou "Coluna · etiqueta x"
+  def slice_name(slice, stage_names)
+    stage = slice['stage_id'].to_i.positive? ? stage_names[slice['stage_id'].to_i] : nil
+    label = slice['etiqueta'].present? ? "etiqueta #{slice['etiqueta']}" : nil
+    [stage, label].compact.join(' · ').presence
   end
 
   def clamp(value, default, range)
@@ -165,15 +182,27 @@ module Crm::ReactivationPlan # rubocop:disable Metrics/ModuleLength
 
   # ── a fatia de cada coluna ───────────────────────────────────────────────
   # cards da coluna com telefone, fora quem já recebeu no plano e fora das regras
-  def pool(mother, cfg, slice, now: Time.current, limit: POOL_LIMIT)
+  def pool(mother, cfg, slice, now: Time.current, limit: POOL_LIMIT) # rubocop:disable Metrics/AbcSize
     account = mother.account
-    scope = Crm::Contact.joins(:contact).where(stage_id: slice['stage_id']).where.not(contacts: { phone_number: [nil, ''] })
+    scope = Crm::Contact.joins(:contact).where(contacts: { account_id: account.id }).where.not(contacts: { phone_number: [nil, ''] })
+    scope = scope.where(stage_id: slice['stage_id']) if slice['stage_id'].to_i.positive?
+    scope = by_label(scope, account, slice) if slice['etiqueta'].present?
     scope = scope.where.not(contact_id: recipients_ever(mother).select(:contact_id))
     excluded = excluded_contact_ids(account, cfg, now)
     scope = scope.where.not(contact_id: excluded) if excluded.any?
     scope = scope.where('contacts.created_at <= ?', now - cfg['min_age_days'].days) if cfg['min_age_days'].positive?
     order = cfg['order'] == 'oldest' ? 'crm_contacts.stage_moved_at ASC NULLS LAST' : 'crm_contacts.stage_moved_at DESC NULLS LAST'
     scope.reorder(Arel.sql("#{order}, crm_contacts.id ASC")).limit(limit)
+  end
+
+  # 👓 09/12: quem tem a etiqueta; sem coluna, fica UM card por pessoa (o menor id),
+  # porque o contato pode ter card no funil de aquisição e no de pós-venda
+  def by_label(scope, account, slice)
+    tagged = account.contacts.tagged_with(slice['etiqueta']).select(:id)
+    scope = scope.where(contact_id: tagged)
+    return scope if slice['stage_id'].to_i.positive?
+
+    scope.where(id: Crm::Contact.where(contact_id: tagged).group(:contact_id).select('MIN(crm_contacts.id)'))
   end
 
   def pool_rows(mother, cfg, slice, now: Time.current, limit: POOL_LIMIT)
@@ -342,12 +371,12 @@ module Crm::ReactivationPlan # rubocop:disable Metrics/ModuleLength
   # ── para a tela ──────────────────────────────────────────────────────────
   def simulate(mother, cfg, now: Time.current) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     slices = cfg['slices']
-    stages = Crm::Stage.joins(:pipeline).where(crm_pipelines: { account_id: mother.account_id }, id: slices.pluck('stage_id')).index_by(&:id)
+    stages = Crm::Stage.joins(:pipeline).where(crm_pipelines: { account_id: mother.account_id }, id: slices.pluck('stage_id')).pluck(:id, :name).to_h
     total_share = slices.sum { |s| s['share'] }
     rows = slices.map do |s|
       pool_size = mother.persisted? ? pool(mother, cfg, s, now: now, limit: POOL_LIMIT).count : 0
       per_day = (cfg['daily_cap'] * s['share'] / 100.0).round
-      { key: s['key'], stage_id: s['stage_id'], stage_name: stages[s['stage_id']]&.name, share: s['share'],
+      { key: s['key'], stage_id: s['stage_id'], etiqueta: s['etiqueta'], stage_name: slice_name(s, stages), share: s['share'],
         pool: pool_size, per_day: per_day, days: per_day.positive? ? (pool_size / per_day.to_f).ceil : nil,
         sent: (mother.stats || {}).dig('slices', s['key']).to_i,
         templates: s['templates'].transform_values { |t| t.dig('template_params', 'name') } }
