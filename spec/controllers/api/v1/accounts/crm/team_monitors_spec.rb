@@ -65,6 +65,22 @@ RSpec.describe 'Dashboard dos Agentes 2.0 API', type: :request do
     end
   end
 
+  # 🔧 10/12: na produção WEB e SIDEKIQ são contêineres separados; o guardado precisa estar no Redis que os dois veem
+  it 'guarda no Redis compartilhado: o que um processo grava o outro lê, e a trava do cálculo vale uma vez só',
+     :aggregate_failures do
+    web = Crm::TeamMonitorCache.redis_store
+    sidekiq = Crm::TeamMonitorCache.redis_store
+    chave = ['cevico_team_monitor_teste', account.id]
+
+    sidekiq.write(chave, { people: [{ id: 1 }] }, expires_in: 1.hour)
+    expect(web.read(chave)).to eq(people: [{ id: 1 }])
+    expect(web.write([*chave, 'calculando'], true, unless_exist: true, expires_in: 3.minutes)).to be_truthy
+    expect(sidekiq.write([*chave, 'calculando'], true, unless_exist: true, expires_in: 3.minutes)).to be_falsey
+  ensure
+    web&.delete(chave)
+    web&.delete([*chave, 'calculando'])
+  end
+
   it 'marca a entrada no sistema do dia (uma linha por pessoa por dia)', :aggregate_failures do
     get url, headers: admin.create_new_auth_token, as: :json
     get url, headers: admin.create_new_auth_token, as: :json

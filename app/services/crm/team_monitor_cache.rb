@@ -6,6 +6,10 @@
 #     "Últimos 7 dias" (só a equipe, sem administradores), então a tela quase sempre já acha pronto;
 #   · período que não está pronto e é longo (mais de 8 dias) é calculado em segundo plano (Crm::TeamMonitorJob) e a
 #     tela recebe `calculando: true` e pergunta de novo; período curto calcula na hora, como antes.
+# 🔧 10/12/2026 — o guardado mora no REDIS. Antes ia para o Rails.cache, que na produção é uma pasta no disco de cada
+# contêiner: o SIDEKIQ calculava e guardava no disco dele, o WEB nunca achava e a tela ficava em "calculando" até
+# desistir ("Não consegui carregar"). Quebrou de vez em 09/12, quando "Este mês" passou de 8 dias e deixou de ser
+# calculado na hora pelo WEB. O Redis é o mesmo para os dois, então o que um guarda o outro acha.
 module Crm::TeamMonitorCache
   module_function
 
@@ -18,6 +22,18 @@ module Crm::TeamMonitorCache
   MAX_DAYS = 400 # "Este ano" cabe; mais que isso é pesado demais para a tela
   WARM_PRESETS = %w[last_month month last7].freeze
 
+  # onde fica guardado: o Redis que WEB e SIDEKIQ dividem ($alfred já é um ConnectionPool, por isso `pool: false`,
+  # como no rack_attack). Nos testes, o Rails.cache (que cada teste troca por uma memória).
+  def store
+    return Rails.cache if Rails.env.test?
+
+    @store ||= redis_store
+  end
+
+  def redis_store
+    ActiveSupport::Cache::RedisCacheStore.new(redis: $alfred, pool: false, namespace: 'team_monitor') # rubocop:disable Style/GlobalVars
+  end
+
   # o período pedido, cortado em 400 dias
   def clamp(since, until_at)
     [[since, until_at - MAX_DAYS.days].max, until_at]
@@ -28,7 +44,7 @@ module Crm::TeamMonitorCache
   end
 
   def read(account, since, until_at, admins)
-    Rails.cache.read(key(account, since, until_at, admins))
+    store.read(key(account, since, until_at, admins))
   end
 
   def closed?(until_at)
@@ -42,22 +58,22 @@ module Crm::TeamMonitorCache
   # calcula e guarda
   def build!(account, since, until_at, admins)
     payload = compute(account, since, until_at, admins)
-    Rails.cache.write(key(account, since, until_at, admins), payload,
-                      expires_in: closed?(until_at) ? CLOSED_TTL : OPEN_TTL)
+    store.write(key(account, since, until_at, admins), payload,
+                expires_in: closed?(until_at) ? CLOSED_TTL : OPEN_TTL)
     payload
   end
 
   # pede o cálculo em segundo plano (uma vez só por período, mesmo com várias telas abertas)
   def enqueue(account, since, until_at, admins)
     lock = [*key(account, since, until_at, admins), 'calculando']
-    return false unless Rails.cache.write(lock, true, unless_exist: true, expires_in: LOCK_TTL)
+    return false unless store.write(lock, true, unless_exist: true, expires_in: LOCK_TTL)
 
     Crm::TeamMonitorJob.perform_later(account.id, since.to_i, until_at.to_i, admins)
     true
   end
 
   def release(account, since, until_at, admins)
-    Rails.cache.delete([*key(account, since, until_at, admins), 'calculando'])
+    store.delete([*key(account, since, until_at, admins), 'calculando'])
   end
 
   # os mesmos períodos da régua padrão (Crm::ResolvesPeriod), para a chave bater com a da tela
