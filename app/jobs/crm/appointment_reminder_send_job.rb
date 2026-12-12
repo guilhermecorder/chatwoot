@@ -225,6 +225,14 @@ class Crm::AppointmentReminderSendJob < ApplicationJob # rubocop:disable Metrics
     free = free_value_reason(template, task, rcfg, partner: partner)
     return skip(run, task, free) if free
 
+    # 💳 item 463 (11/12): o modelo da caixa traz um R$ diferente do valor da consulta
+    # (caixa INSTAGRAM com "R$ 150" FIXO no texto) → não sai; a equipe confirma à mão
+    fixed = fixed_value_reason(inbox, template, task, rcfg)
+    if fixed
+      warn_fixed_value!(account, contact, task, regua, fixed) unless shadow
+      return skip(run, task, fixed)
+    end
+
     if shadow
       run['sent'] << entry_for(task, contact, template: template&.dig('template_params', 'name'), partner: partner, inbox: inbox,
                                               general: template&.dig('general'), model: template&.dig('model'),
@@ -453,6 +461,68 @@ class Crm::AppointmentReminderSendJob < ApplicationJob # rubocop:disable Metrics
 
     type = Crm::ReminderModels::MODALITY_LABELS[task.modality] || task.modality.presence || 'este tipo'
     "valor \"#{value}\" não cabe no modelo padrão (que fala em R$) — cadastre um modelo de #{type} em modelos personalizados"
+  end
+
+  # 💳 item 463 (11/12, Natália e Elisângela: "tá subindo o valor padrão"): a
+  # Terezinha (glaucoma, R$ 350 no card) recebeu "R$ 150". O valor do card
+  # estava certo; o modelo confirmacao_consulta_paulista da caixa INSTAGRAM (e o
+  # do Tatuapé, em português) foi aprovado na Meta com "R$ 150" ESCRITO no texto,
+  # sem a lacuna {{4}} — o sistema não tem onde pôr o valor. Varredura 24/11–
+  # 11/12: as 98 confirmações dessa caixa saíram com R$ 150, inclusive pós-op
+  # "sem custo" e retorno R$ 0. Agora o texto FINAL (corpo do modelo na Meta,
+  # com as lacunas preenchidas) é conferido: se ele fala em R$ e nenhum R$ dele
+  # é o valor da consulta, não sai — fica nas puladas com o motivo e a equipe
+  # recebe uma tarefa para confirmar à mão. Modelo sem R$ nenhum não é conferido.
+  MONEY_IN_TEXT = /R\$\s*([\d.]+(?:,\d{1,2})?)/
+
+  def fixed_value_reason(inbox, template, task, rcfg) # rubocop:disable Metrics/CyclomaticComplexity
+    return nil if template.nil?
+
+    amounts = rendered_text(inbox, template, task, rcfg).scan(MONEY_IN_TEXT).flatten
+                                                        .filter_map { |raw| Crm::AppointmentPrice.to_number(raw) }.uniq
+    return nil if amounts.empty?
+
+    value = appointment_value(task, rcfg)
+    number = Crm::AppointmentPrice.to_number(value)
+    return nil if number && amounts.include?(number)
+
+    said = amounts.map { |n| "R$ #{Crm::AppointmentPrice.money(n)}" }.join(' / ')
+    wanted = number ? "R$ #{Crm::AppointmentPrice.money(number)}" : "\"#{value}\""
+    "o modelo #{template.dig('template_params', 'name')} desta caixa diria #{said} e a consulta é #{wanted} " \
+      '(valor fixo no texto do modelo) — confirme à mão'
+  end
+
+  # o texto que o paciente leria: corpo do modelo aprovado na Meta (o da
+  # caixa, mesmo nome e idioma) com as lacunas preenchidas; sem o modelo
+  # sincronizado, a prévia guardada no card do lembrete
+  def rendered_text(inbox, template, task, rcfg)
+    params = template['template_params'] || {}
+    body = personalized_params(params, task, rcfg, template['message_preview']).dig('processed_params', 'body') || {}
+    source = meta_body(inbox, params).presence || template['message_preview'].to_s
+    source.gsub(/\{\{\s*(\d+)\s*\}\}/) { body[Regexp.last_match(1)].to_s }
+  end
+
+  def meta_body(inbox, params) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    channel = inbox&.channel
+    list = channel.respond_to?(:message_templates) ? channel.message_templates : nil
+    found = Array(list).find do |tpl|
+      tpl['name'] == params['name'] && (params['language'].blank? || tpl['language'] == params['language'])
+    end
+    Array(found&.dig('components')).find { |part| part['type'] == 'BODY' }&.dig('text').to_s
+  end
+
+  # tarefa para a equipe UMA vez por consulta e régua (a régua roda a cada 15 min)
+  FIXED_WARN_KEY = 'cevico:lembrete:valor_fixo:%<task>s:%<regua>s'.freeze
+
+  def warn_fixed_value!(account, contact, task, regua, reason)
+    return unless Redis::Alfred.set(format(FIXED_WARN_KEY, task: task.id, regua: regua), 1, nx: true, ex: 3.days.to_i)
+
+    conversation = account.conversations.where(contact_id: contact.id).order(last_activity_at: :desc).first
+    Crm::HandoffTask.open!(account: account, contact: contact, conversation: conversation, agent_key: Crm::HandoffTask::CONFIRMATION_KEY,
+                           motivo: 'Confirmação NÃO enviada: valor do modelo diferente da consulta',
+                           detalhes: "Consulta #{task.due_at&.in_time_zone(TZ)&.strftime('%d/%m %H:%M')} · #{reason}.")
+  rescue StandardError => e
+    Rails.logger.warn "[CEVICO lembretes] aviso do valor fixo (consulta #{task.id}): #{e.message}"
   end
 
   # 💰 item 324: o valor sai de Crm::AppointmentPrice — lançado à mão no card

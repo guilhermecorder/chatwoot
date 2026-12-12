@@ -633,6 +633,7 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
       - Paciente (cadastro): #{contact&.name.presence || 'sem nome'} · telefone deste WhatsApp: #{phone || 'desconhecido (peça o número antes de agendar)'}
       - Coluna do paciente no CRM: #{card_stage_name || 'sem card (contato novo)'}
       - Consulta futura já marcada: #{future_appointment_text}
+      #{known_patient_line}
       #{attention_lines}
       #{team_offer_line}
       #{OTHER_PERSON_RULE unless voice?}
@@ -642,6 +643,22 @@ class Crm::ResponderAgentService # rubocop:disable Metrics/ClassLength
 
       #{Crm::AgendaSlots.rules_block(@account)}
     CTX
+  end
+
+  # 🩺 item 463: consultas e cirurgias do PASSADO (também em cadastro parecido) +
+  # a regra do paciente antigo. Só nos atendentes que marcam consulta nova.
+  KNOWN_PATIENT_KEYS = %w[atendente_agendamento atendente_pos].freeze
+
+  def known_patient
+    return @known_patient if defined?(@known_patient)
+
+    @known_patient = KNOWN_PATIENT_KEYS.include?(@agent_key) && !voice? ? Crm::KnownPatient.check(@account, @conversation.contact) : nil
+  end
+
+  public :known_patient # o job usa na trava do paciente antigo
+
+  def known_patient_line
+    known_patient ? Crm::KnownPatient.context_line(known_patient) : ''
   end
 
   # 🙋 item 453: a equipe ofereceu dia/horário na conversa (lido pelo sistema, Crm::TeamOffer)

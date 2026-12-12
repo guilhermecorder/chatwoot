@@ -421,6 +421,11 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
     # eco — não tenta reservar de novo (a vaga agora é da própria consulta)
     tool_done = Array(result[:acoes]).any? { |a| a['ferramenta'] == 'remarcar_consulta' && a['ok'] }
     wants_booking = result[:agendar] && !tool_done
+    # 🩺 item 463: paciente antigo (histórico ou o que ele contou) não recebe valor
+    # nem agendamento da IA — frase fixa, a equipe assume (Vaneide, 11/12)
+    old_patient = old_patient_reason(conversation, service, result, agent_key, wants_booking)
+    return old_patient_handoff!(account, conversation, result, agent_key, trigger_message_id, old_patient, cfg, service) if old_patient
+
     # ORDEM SEGURA: agendar (trava + confere + grava) ANTES de confirmar ao paciente
     booked = wants_booking ? book!(account, conversation, result, agent_key, cfg) : nil
     if wants_booking && booked != true
@@ -665,6 +670,53 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
     nil
   end
 
+  # ── 🩺 item 463: TRAVA DO PACIENTE ANTIGO ─────────────────────────────
+  # Felipe (08/12): operado de catarata há 1 ano, pediu "exame de avaliação";
+  # a IA ofereceu avaliação de R$ 150 e, depois de ele contar da cirurgia,
+  # marcou como avaliação nova. Regra da equipe: retorno é com a equipe —
+  # médico, valor (tabela de retorno) e exames. A trava NÃO depende do modelo
+  # obedecer o prompt: se a resposta da IA tem valor em R$ ou um agendamento e
+  # o paciente é antigo (Crm::KnownPatient) ou contou que é, a resposta da IA
+  # não sai: vai a frase fixa e a conversa passa para a equipe.
+  OLD_PATIENT_SAYS = /
+    j[aá]\s+(sou|fui)\s+paciente | j[aá]\s+operei | me\s+operei | operei\s+(com|a[ií]|aqui|na\s+cevico) |
+    fiz\s+(a\s+|minha\s+|uma\s+)?cirur?gias? | (ano|anos|m[eê]s|meses)\s+(de|da)\s+(minha\s+)?cirur?gia |
+    j[aá]\s+consultei | meu\s+retorno | consulta\s+de\s+retorno | revis[aã]o\s+(anual|da\s+cirur?gia)
+  /ix
+  PRICE_IN_REPLY = /R\$\s*\d|\d\s*reais\b/i
+  OLD_PATIENT_TEXT = 'Que bom falar com você de novo! Como você já é nosso paciente, vou confirmar com a equipe qual médico ' \
+                     'te acompanha, o valor e se precisa de exames, e já te respondemos por aqui. 💙'.freeze
+
+  # o motivo da trava (texto para a tarefa) ou nil
+  def old_patient_reason(conversation, service, result, agent_key, wants_booking) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    return nil unless Crm::ResponderAgentService::KNOWN_PATIENT_KEYS.include?(agent_key)
+
+    price = Array(result[:mensagens]).any? { |text| text.to_s.match?(PRICE_IN_REPLY) }
+    return nil unless wants_booking || price
+
+    info = service.respond_to?(:known_patient) ? service.known_patient : Crm::KnownPatient.check(conversation.account, conversation.contact)
+    return "histórico: #{info[:lines].first(2).join('; ')}#{' (cadastro parecido)' if info[:via] == :parecido}" if info&.dig(:known)
+
+    said = patient_said_old(conversation)
+    said && "o paciente disse: \"#{said.truncate(80)}\""
+  end
+
+  # a fala do paciente (últimos 7 dias) em que ele conta que já é paciente
+  def patient_said_old(conversation)
+    conversation.messages.where(message_type: :incoming, private: false).where('created_at > ?', 7.days.ago)
+                .order(id: :desc).limit(30).pluck(:content).find { |text| text.to_s.match?(OLD_PATIENT_SAYS) }
+  end
+
+  def old_patient_handoff!(account, conversation, result, agent_key, trigger_message_id, reason, cfg, service) # rubocop:disable Metrics/ParameterLists
+    send_replies(conversation, [OLD_PATIENT_TEXT], trigger_message_id, agent_key)
+    handoff = result.merge(chamar_humano: true, mensagens: [OLD_PATIENT_TEXT],
+                           leitura: 'Paciente antigo: definir médico, valor do retorno e exames (IA não passou valor nem agendou)')
+    hand_over!(conversation, handoff, agent_key, trigger_message_id: trigger_message_id)
+    log_event(account, agent_key, conversation, 'paciente_antigo', reason.to_s.truncate(200))
+    track_experiment(conversation, agent_key, cfg, service, 'reply' => true, 'handoff' => true)
+    nil
+  end
+
   SLOT_TAKEN_TEXT = 'Poxa, esse horário acabou de ser preenchido. Me diz outro período que você prefere, que eu vejo o mais próximo pra você?'.freeze
   # a IA mandou agendar sem dia/hora: pede o que falta (dizer que "o horário
   # foi preenchido" seria mentira — ninguém pegou vaga nenhuma)
@@ -713,9 +765,10 @@ class Crm::ResponderAgentJob < ApplicationJob # rubocop:disable Metrics/ClassLen
                   unit: ag[:unidade], procedure: ag[:procedimento], doctor: doctor,
                   # 👪 item 431: o número de quem agendou fica na consulta como contato de referência
                   booked_by: (other ? requester : nil), relation: ag[:parentesco],
+                  # item 463: `other && …` com other = false gravava "false" na observação
                   notes: ["Agendado pelo #{agent_name(agent_key)} (WhatsApp)",
-                          other && "👪 #{Crm::PatientLink.summary(requester, patient)}",
-                          team && Crm::TeamOffer.note_text(team)].compact.join("\n") },
+                          other ? "👪 #{Crm::PatientLink.summary(requester, patient)}" : nil,
+                          team ? Crm::TeamOffer.note_text(team) : nil].compact.join("\n") },
         contact: patient, conversation: conversation, new_only: other && patient.phone_number.blank?
       )
       # a Agenda não gravou (:skipped — conta sem criador, por exemplo): sem

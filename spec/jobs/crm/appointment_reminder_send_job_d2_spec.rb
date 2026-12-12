@@ -920,4 +920,86 @@ RSpec.describe Crm::AppointmentReminderSendJob do
       expect(Message.outgoing.where(inbox_id: wa_inbox.id)).to be_empty
     end
   end
+
+  # 💳 item 463 (11/12): a Terezinha (R$ 350 no card) recebeu "R$ 150" — o modelo da
+  # caixa INSTAGRAM foi aprovado na Meta com o valor ESCRITO no texto, sem {{4}}
+  describe 'valor fixo no texto do modelo da caixa (item 463)' do # rubocop:disable RSpec/MultipleMemoizedHelpers
+    let(:sources) { [] }
+    let(:channel) do
+      create(:channel_whatsapp, account: account, provider: 'whatsapp_cloud', sync_templates: false, validate_provider_config: false)
+    end
+    let(:fixed_body) { "Paciente: {{1}}\nData: {{2}} às {{3}}\n💳 Valor da avaliação: R$ 150 à vista\nEstacionamento: R$ 20" }
+    let(:open_body) { "Paciente: {{1}}\nData: {{2}} às {{3}}\n💳 Valor da avaliação: R$ {{4}} à vista\nEstacionamento: R$ 20" }
+    let(:skipped) { settings.reload.agenda_config.dig('appointment_reminders_state', 'd2', 'skipped') || [] }
+    let(:team_tasks) { account.tasks.where(task_type: Crm::HandoffTask::TASK_TYPE) }
+
+    def meta_body!(body)
+      channel.update_columns(message_templates: [ # rubocop:disable Rails/SkipsModelValidations
+                               { 'name' => 'confirmacao_consulta_paulista', 'language' => 'en', 'status' => 'APPROVED',
+                                 'category' => 'UTILITY', 'components' => [{ 'type' => 'BODY', 'text' => body }] }
+                             ])
+    end
+
+    before do
+      allow(Crm::TemplateSource).to receive(:new).and_wrap_original do |m, *args|
+        sources << args
+        m.call(*args)
+      end
+      settings.agenda_config['appointment_reminders']['d2']['inbox_id'] = channel.inbox.id
+      settings.save!
+    end
+
+    it 'modelo com R$ 150 fixo e consulta de R$ 350: não sai, fica nas puladas e a equipe ganha UMA tarefa', :aggregate_failures do
+      meta_body!(fixed_body)
+      terezinha = contact_named('Terezinha Glaucoma', '+5511999990463')
+      consulta(terezinha, '2026-09-28 13:00', procedure: 'CONSULTA GLAUCOMA | 1° VEZ | R$350', description: 'Valor: R$350 avista')
+      described_class.perform_now(now)
+
+      expect(sources).to be_empty
+      expect(skipped.first['why']).to include('R$ 150,00', 'R$ 350,00', 'confirmacao_consulta_paulista')
+      expect(team_tasks.count).to eq(1)
+      expect(team_tasks.first.title).to include('Confirmação NÃO enviada')
+
+      described_class.perform_now(tz.parse('2026-09-26 10:20')) # a régua roda de novo na mesma hora
+      expect(sources).to be_empty
+      expect(team_tasks.count).to eq(1)
+      expect(team_tasks.first.description.scan('Confirmação NÃO enviada').size).to eq(1)
+    end
+
+    it 'modelo com R$ 150 fixo e consulta de R$ 0 (retorno combinado): também não sai' do
+      meta_body!(fixed_body)
+      consulta(contact_named('Retorno Zerado', '+5511999990464'), '2026-09-28 09:00', description: 'Valor: 0,00')
+      described_class.perform_now(now)
+
+      expect(sources).to be_empty
+    end
+
+    it 'modelo com R$ 150 fixo e consulta de R$ 150: sai normalmente', :aggregate_failures do
+      meta_body!(fixed_body)
+      consulta(contact_named('Avaliação Comum', '+5511999990465'), '2026-09-28 09:00')
+      described_class.perform_now(now)
+
+      expect(sources.size).to eq(1)
+      expect(team_tasks.count).to eq(0)
+    end
+
+    it 'modelo com a lacuna {{4}}: o valor do card entra e sai normalmente (o R$ do estacionamento não atrapalha)',
+       :aggregate_failures do
+      meta_body!(open_body)
+      consulta(contact_named('Glaucoma Certo', '+5511999990466'), '2026-09-28 13:00', procedure: 'CONSULTA GLAUCOMA | R$350')
+      described_class.perform_now(now)
+
+      expect(sources.size).to eq(1)
+      expect(sources.first[3].dig('processed_params', 'body', '4')).to eq('350,00')
+    end
+
+    it 'sem o modelo sincronizado, confere pela prévia guardada no card do lembrete' do
+      settings.agenda_config['appointment_reminders']['d2']['units']['paulista']['message_preview'] = 'Oi {{1}}, avaliação R$150 à vista'
+      settings.save!
+      consulta(contact_named('Sem Sincronizar', '+5511999990467'), '2026-09-28 13:00', procedure: 'CONSULTA | R$300')
+      described_class.perform_now(now)
+
+      expect(sources).to be_empty
+    end
+  end
 end

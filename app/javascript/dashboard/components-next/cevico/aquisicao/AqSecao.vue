@@ -11,6 +11,9 @@
 // moldura (fundo + contorno) que segura o cabeçalho E o conteúdo dela; no
 // nivel 3 o fio de cima leva a cor (`cor`, ex.: a da fonte). padraoAberta
 // deixa fechar por padrão o que não precisa abrir de cara.
+// 🧭 item 462 (11/12), ele: o "Quem responder agora" do Meu Painel 3 vira a
+// mesma sanfona ("os gestores não precisam olhar para isso"). `guarda` = a
+// gaveta do navegador onde a escolha fica lembrada (o Painel 3 usa a dele).
 import { ref } from 'vue';
 import {
   GUARDA,
@@ -30,18 +33,20 @@ const props = defineProps({
   fixa: { type: Boolean, default: false },
   // a cor do fio de cima e do ícone (nivel 3); vazio = azul da marca
   cor: { type: String, default: '' },
+  // onde lembrar aberta/fechada (localStorage); vazio = a do Aquisição
+  guarda: { type: String, default: GUARDA.abertas },
 });
 
 const aberta = ref(
   props.fixa ||
-    estaAberta(lerGuardado(GUARDA.abertas, {}), props.id, props.padraoAberta)
+    estaAberta(lerGuardado(props.guarda, {}), props.id, props.padraoAberta)
 );
 const alternar = () => {
   if (props.fixa) return;
   aberta.value = !aberta.value;
   guardar(
-    GUARDA.abertas,
-    comSecao(lerGuardado(GUARDA.abertas, {}), props.id, aberta.value)
+    props.guarda,
+    comSecao(lerGuardado(props.guarda, {}), props.id, aberta.value)
   );
 };
 const corpoId = `aq-sec-${props.id}`;

@@ -11,6 +11,12 @@
 // sugerida já escrita; nada é enviado sozinho. Respondeu ou marcou visto:
 // o caso sai da lista com uma pipoca de ✅; zerou as oportunidades, chuva
 // de festa.
+// 🪗 item 462 (11/12/2026), ele: "a primeira parte dos leads quentes… seja a
+// sanfona… a gente possa recolher, porque os gestores… não precisam olhar
+// para isso". Agora é a MESMA sanfona do Painel Aquisição (AqSecao): começa
+// aberta, tocar no título recolhe e a escolha fica lembrada neste navegador.
+// Fechada, o resumo (quentes / mornos / frios em aberto) segue à vista; a
+// lista continua atualizando por trás para o resumo não mentir.
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAlert } from 'dashboard/composables';
@@ -23,6 +29,7 @@ import SkeletonPiece from 'dashboard/components-next/cevico/SkeletonPiece.vue';
 import ConversationChatModal from 'dashboard/routes/dashboard/crm/components/ConversationChatModal.vue';
 import P3CardPaciente from 'dashboard/components-next/cevico/painel3/P3CardPaciente.vue';
 import P3Ajuda from 'dashboard/components-next/cevico/painel3/P3Ajuda.vue';
+import AqSecao from 'dashboard/components-next/cevico/aquisicao/AqSecao.vue';
 import {
   TEMPERATURAS,
   TEMP_INFO,
@@ -140,6 +147,10 @@ const VAZIO = {
   aberto: 'Ninguém esperando. Bom trabalho.',
   visto: 'Nenhum caso visto ainda.',
 };
+// o resumo da faixa da sanfona: só quando a lista existe de verdade
+const temResumo = computed(
+  () => !carregando.value && !erro.value && ligado.value
+);
 const textoVazio = computed(() =>
   filtro.value === 'todos' ? VAZIO[aba.value] : TEMP_INFO[filtro.value].vazio
 );
@@ -251,11 +262,28 @@ const copiar = async row => {
 
 <template>
   <!-- eslint-disable vue/no-bare-strings-in-template, @intlify/vue-i18n/no-raw-text -->
-  <section aria-labelledby="p3-acao-titulo">
-    <h2 id="p3-acao-titulo" class="p3-titulo mb-6">
-      Quem responder agora
-      <span class="p3-l2">Comece pelos mais quentes.</span>
-    </h2>
+  <AqSecao
+    id="acao"
+    guarda="cevico.painel3.abertas"
+    titulo="Quem responder agora"
+    subtitulo="Comece pelos mais quentes."
+    icone="i-lucide-message-circle-reply"
+  >
+    <template v-if="temResumo" #resumo>
+      <span class="p3a-resumo-total tabular-nums">
+        {{ abertos.length }} em aberto
+      </span>
+      <span
+        v-for="t in TEMPERATURAS"
+        :key="t"
+        class="p3-pilula p3-pilula-temp p3a-resumo"
+        :class="TEMP_INFO[t].classe"
+      >
+        <span :class="TEMP_INFO[t].icone" aria-hidden="true" />
+        <b class="tabular-nums">{{ contagemAbertos[t] }}</b>
+        {{ TEMP_INFO[t].plural }}
+      </span>
+    </template>
 
     <p v-if="erro === 'sem_acesso'" class="p3-vidro p3-vidro-pad p3-sub m-0">
       A lista de agendamento não está liberada para você. O resto do painel
@@ -386,10 +414,24 @@ const copiar = async row => {
         @enviou="aoResponder"
       />
     </Teleport>
-  </section>
+  </AqSecao>
 </template>
 
 <style scoped>
+/* mais forte que a pílula do kit (.cv-page.p3 .p3-pilula) */
+.cv-page.p3 .p3-pilula.p3a-resumo {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 0.8rem;
+}
+.p3a-resumo-total {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--p3-tinta-2);
+}
+:global(.dark .cv-page.p3 .p3a-resumo-total) {
+  color: #cbd5e1;
+}
 .p3a-ic {
   color: var(--p3-t-letra);
 }
